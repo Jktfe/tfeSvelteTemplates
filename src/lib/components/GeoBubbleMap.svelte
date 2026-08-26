@@ -403,4 +403,3 @@
 
 <!-- [CR] Component uses LayerChart + d3-geo (justified dependencies for geo viz). -->
 <!-- [CR] RFO Review 27.12.25: Subtle hover effects only. OPTIONAL/USEFUL for completeness. -->
-<!-- RFO Review: 27.12.25 -->

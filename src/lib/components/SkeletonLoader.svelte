@@ -17,7 +17,9 @@
 
   ♿ ACCESSIBILITY
   • Sets aria-hidden="true" because it's purely decorative
-  • Parent should communicate loading state via aria-busy or a sr-only message
+  • Optional announceLabel prop renders a visually-hidden loading message for
+    screen readers — saves every consumer hand-rolling their own sr-only text
+  • Parent should still communicate completion via aria-busy or live region
   • Honours prefers-reduced-motion — animation stops automatically
 
   📦 DEPENDENCIES
@@ -30,6 +32,7 @@
   <SkeletonLoader shape="text" width="60%" />
   <SkeletonLoader animation="shimmer" />
   <SkeletonLoader animation="none" />           (static placeholder)
+  <SkeletonLoader announceLabel="Loading dashboard…" />  (SR announcement)
 
   📋 PROPS
   | Prop      | Type                              | Default  | Description |
@@ -39,6 +42,7 @@
   | height    | string                            | undef    | CSS height — defaults vary by shape |
   | radius    | string                            | undef    | Override border-radius |
   | animation | 'pulse' \| 'shimmer' \| 'none'      | 'pulse'  | Loading animation style |
+  | announceLabel | string                      | undef    | sr-only loading message (off when unset) |
   | class     | string                            | ''       | Extra classes |
 
   ============================================================
@@ -54,6 +58,9 @@
 		height?: string;
 		radius?: string;
 		animation?: SkeletonAnimation;
+		/** Visually-hidden loading announcement for screen readers. Off when unset,
+		 *  so existing consumers see zero behavioural change. */
+		announceLabel?: string;
 		class?: string;
 	}
 
@@ -63,6 +70,7 @@
 		height,
 		radius,
 		animation = 'pulse',
+		announceLabel,
 		class: extraClass = ''
 	}: Props = $props();
 
@@ -86,8 +94,25 @@
 	style:border-radius={resolvedRadius}
 	aria-hidden="true"
 ></span>
+{#if announceLabel}
+	<span class="sr-only" role="status">{announceLabel}</span>
+{/if}
 
 <style>
+	/* Visually hidden but announced by screen readers (self-contained —
+	 * the project deliberately keeps every component's CSS scoped). */
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
 	.skeleton {
 		display: inline-block;
 		background-color: #e5e7eb;

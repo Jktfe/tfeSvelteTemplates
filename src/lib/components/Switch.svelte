@@ -46,7 +46,8 @@
 		class: className = ''
 	}: Props = $props();
 
-	const inputId = $derived(id ?? `switch-${Math.random().toString(36).slice(2, 9)}`);
+	const uid = $props.id();
+	const inputId = $derived(id ?? `switch-${uid}`);
 
 	function toggle() {
 		if (disabled) return;

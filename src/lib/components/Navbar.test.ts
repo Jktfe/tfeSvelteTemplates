@@ -437,5 +437,38 @@ describe('Navbar', () => {
 			const categoriesWrapper = document.querySelector('.panel-categories');
 			expect(categoriesWrapper).toBeInTheDocument();
 		});
+
+		it('renders a search input for filtering', () => {
+			render(Navbar, { props: { menuCategories: sampleCategories } });
+			expect(screen.getByLabelText('Search navigation')).toBeInTheDocument();
+		});
+
+		it('typing filters items to a flat result list with category badges', async () => {
+			render(Navbar, { props: { menuCategories: sampleCategories } });
+			const input = screen.getByLabelText('Search navigation');
+			await fireEvent.input(input, { target: { value: 'sunburst' } });
+			const results = document.querySelectorAll('.panel-search-result');
+			expect(results.length).toBe(1);
+			expect(results[0].textContent).toContain('Sunburst');
+			expect(results[0].textContent).toContain('Data Visualisation');
+		});
+
+		it('shows an empty-state message when nothing matches', async () => {
+			render(Navbar, { props: { menuCategories: sampleCategories } });
+			await fireEvent.input(screen.getByLabelText('Search navigation'), {
+				target: { value: 'zzz-no-such-thing' }
+			});
+			expect(document.querySelector('.panel-search-empty')).toBeInTheDocument();
+		});
+
+		it('Escape clears the query and restores the category tree', async () => {
+			render(Navbar, { props: { menuCategories: sampleCategories } });
+			const input = screen.getByLabelText('Search navigation');
+			await fireEvent.input(input, { target: { value: 'sun' } });
+			expect(document.querySelector('.panel-search-result')).toBeInTheDocument();
+			await fireEvent.keyDown(input, { key: 'Escape' });
+			expect(document.querySelector('.panel-search-result')).not.toBeInTheDocument();
+			expect(document.querySelector('.panel-category')).toBeInTheDocument();
+		});
 	});
 });

@@ -48,6 +48,7 @@
   ===========================================================
 -->
 <script lang="ts">
+
 	interface ComboOption {
 		value: string;
 		label: string;
@@ -72,10 +73,14 @@
 		placeholder = 'Search…',
 		emptyMessage = 'No matches',
 		disabled = false,
-		id = `combobox-${Math.random().toString(36).slice(2, 9)}`,
+		id = '',
 		label = 'Combobox',
 		class: className = ''
 	}: Props = $props();
+
+	// SSR↔hydration-stable base id (Svelte 5.20+ $props.id) for aria wiring.
+	const uid = $props.id();
+	const resolvedId = $derived(id || `combobox-${uid}`);
 
 	// Local UI state. The selection itself lives in the bindable `value` prop.
 	let query = $state('');
@@ -98,6 +103,10 @@
 	// Fast lookup from value -> label for rendering chips and the single-select display.
 	const labelByValue = $derived(new Map(options.map((o) => [o.value, o.label])));
 
+	// Precomputed lowercase lookup, built once per options change rather than
+	// re-lowercasing every label on every keystroke. Big win for large option lists.
+	const lowerLabelByValue = $derived(new Map(options.map((o) => [o.value, o.label.toLowerCase()])));
+
 	// In single mode the input shows the chosen label until the user starts typing.
 	const filterText = $derived.by(() => {
 		if (multiple) return query;
@@ -107,17 +116,18 @@
 	});
 
 	// Filter the options by the current query. In multi mode we hide already-chosen rows.
+	// Uses the precomputed lowercase map so filtering stays O(1) per option per keystroke.
 	const filtered = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		return options.filter((o) => {
 			if (multiple && selectedValues.includes(o.value)) return false;
-			return q === '' ? true : o.label.toLowerCase().includes(q);
+			return q === '' ? true : (lowerLabelByValue.get(o.value) ?? o.label).includes(q);
 		});
 	});
 
 	const activeDescendantId = $derived(
 		open && activeIndex >= 0 && activeIndex < filtered.length
-			? `${id}-opt-${activeIndex}`
+			? `${resolvedId}-opt-${activeIndex}`
 			: undefined
 	);
 
@@ -237,7 +247,7 @@
 	class:is-disabled={disabled}
 	onfocusout={onFocusOut}
 >
-	<span id="{id}-label" class="cb-visually-hidden">{label}</span>
+	<span id="{resolvedId}-label" class="cb-visually-hidden">{label}</span>
 
 	<div class="cb-field" class:is-open={open}>
 		{#if multiple}
@@ -284,9 +294,9 @@
 			type="text"
 			role="combobox"
 			aria-expanded={open}
-			aria-controls="{id}-listbox"
+			aria-controls="{resolvedId}-listbox"
 			aria-activedescendant={activeDescendantId}
-			aria-labelledby="{id}-label"
+			aria-labelledby="{resolvedId}-label"
 			aria-autocomplete="list"
 			autocomplete="off"
 			{placeholder}
@@ -299,13 +309,13 @@
 	</div>
 
 	{#if open}
-		<ul class="cb-listbox" id="{id}-listbox" role="listbox" aria-label={label}>
+		<ul class="cb-listbox" id="{resolvedId}-listbox" role="listbox" aria-label={label}>
 			{#if filtered.length === 0}
 				<li class="cb-empty" role="presentation">{emptyMessage}</li>
 			{:else}
 				{#each filtered as option, i (option.value)}
 					<li
-						id="{id}-opt-{i}"
+						id="{resolvedId}-opt-{i}"
 						class="cb-option"
 						class:is-active={i === activeIndex}
 						role="option"

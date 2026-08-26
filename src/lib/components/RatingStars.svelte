@@ -78,6 +78,7 @@
 -->
 
 <script lang="ts">
+
 	interface Props {
 		value?: number;
 		max?: number;
@@ -105,7 +106,8 @@
 	}: Props = $props();
 
 	// Auto-generate a stable group name so multiple RatingStars on a page don't collide.
-	let groupName = $derived(name ?? `rating-${Math.random().toString(36).slice(2, 9)}`);
+	const uid = $props.id();
+	let groupName = $derived(name ?? `rating-${uid}`);
 
 	// Hover preview: when the user is hovering, show that count instead of the real value.
 	let hoverValue = $state<number | null>(null);

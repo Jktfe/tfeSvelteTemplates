@@ -19,7 +19,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { cn } from '$lib/utils';
+	import { cn, uniqueId } from '$lib/utils';
 	import type {
 		UploadDropzoneItem,
 		UploadDropzoneProps,
@@ -237,11 +237,7 @@
 	}
 
 	function createId() {
-		if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-			return crypto.randomUUID();
-		}
-
-		return `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+		return uniqueId('upload');
 	}
 
 	function formatBytes(bytes: number) {

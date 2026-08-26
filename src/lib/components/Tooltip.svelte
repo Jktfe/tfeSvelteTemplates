@@ -112,7 +112,8 @@
 		tip
 	}: Props = $props();
 
-	let tooltipId = $derived(id ?? `tooltip-${Math.random().toString(36).slice(2, 9)}`);
+	const uid = $props.id();
+	let tooltipId = $derived(id ?? `tooltip-${uid}`);
 
 	let visible = $state(false);
 	let showTimer: ReturnType<typeof setTimeout> | undefined;

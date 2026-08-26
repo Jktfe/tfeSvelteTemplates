@@ -87,4 +87,17 @@ describe('SkeletonLoader', () => {
 		const el = container.querySelector('.skeleton') as HTMLElement;
 		expect(el.classList.contains('custom-skeleton')).toBe(true);
 	});
+
+	it('renders no sr-only announcement by default', () => {
+		const { container } = render(SkeletonLoader);
+		expect(container.querySelector('.sr-only')).toBeNull();
+	});
+
+	it('renders a visually-hidden status message when announceLabel is set', () => {
+		const { container } = render(SkeletonLoader, { announceLabel: 'Loading dashboard…' });
+		const el = container.querySelector('.sr-only') as HTMLElement;
+		expect(el).toBeTruthy();
+		expect(el.getAttribute('role')).toBe('status');
+		expect(el.textContent).toBe('Loading dashboard…');
+	});
 });

@@ -213,7 +213,8 @@
 		}
 	}
 
-	const arrowheadId = `gsap-gantt-arrowhead-${Math.random().toString(36).slice(2, 10)}`;
+	const uid = $props.id();
+	const arrowheadId = `gsap-gantt-arrowhead-${uid}`;
 
 	function play() {
 		if (played || !rootEl || !gsapInstance) return;

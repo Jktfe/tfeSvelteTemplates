@@ -179,7 +179,8 @@
 	});
 
 	// Unique ID for gradients
-	const gradientId = `spike-gradient-${Math.random().toString(36).slice(2, 9)}`;
+	const uid = $props.id();
+	const gradientId = `spike-gradient-${uid}`;
 
 	// Background features
 	const bgFeatures = $derived(geojson?.features || []);
@@ -411,4 +412,3 @@
 
 <!-- [CR] Component uses LayerChart + d3-geo (justified dependencies for spike viz). -->
 <!-- [CR] RFO Review 27.12.25: Subtle hover effects only. OPTIONAL/USEFUL for completeness. -->
-<!-- RFO Review: 27.12.25 -->

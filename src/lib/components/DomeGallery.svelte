@@ -1486,4 +1486,3 @@
 
 <!-- [CR] Component reviewed. Zero dependencies, pure Svelte 5 implementation. -->
 <!-- [CR] RFO Review 27.12.25: Documented intentional design decisions vs apparent optimisations. -->
-<!-- RFO Review: 27.12.25 -->

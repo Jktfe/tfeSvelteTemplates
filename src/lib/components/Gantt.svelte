@@ -260,7 +260,8 @@
 	// Per-instance marker id so multiple Gantts on one page don't share an
 	// SVG <marker> definition (which would otherwise fail with duplicate ids
 	// and let arrowheads collide across instances).
-	const arrowheadId = `gantt-arrowhead-${Math.random().toString(36).slice(2, 10)}`;
+	const uid = $props.id();
+	const arrowheadId = `gantt-arrowhead-${uid}`;
 </script>
 
 <div

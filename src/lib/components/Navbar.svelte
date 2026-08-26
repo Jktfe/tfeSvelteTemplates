@@ -63,6 +63,7 @@
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
+	import Fuse from 'fuse.js';
 	import type { NavbarProps } from '$lib/types';
 	import { authClient } from '$lib/auth-client';
 	import { lockScroll } from '$lib/scrollLock';
@@ -146,6 +147,50 @@
 	// =========================================================================
 
 	let isPanelOpen = $state(false);
+
+	// [CR] Panel search: fuse.js fuzzy-filters the flattened catalog as you type.
+	//      Empty query shows the full tree — zero behavioural change until typed.
+	// [NTL] 133+ items in a flat menu is a firehose; this is the pressure valve.
+	let searchQuery = $state('');
+
+	interface SearchableItem {
+		label: string;
+		href: string;
+		icon?: string;
+		active?: boolean;
+		category: string;
+	}
+
+	// [CR] Flatten once per menuCategories change, not per keystroke
+	const flatItems: SearchableItem[] = $derived(
+		menuCategories.flatMap((category) =>
+			category.items.map((item) => ({ ...item, category: category.name }))
+		)
+	);
+
+	const fuse = $derived(
+		new Fuse(flatItems, {
+			keys: ['label', 'category'],
+			threshold: 0.35,
+			ignoreLocation: true
+		})
+	);
+
+	// [NTL] Lazily searched: the fuse index only works when there's a query
+	const searchResults: SearchableItem[] = $derived(
+		searchQuery.trim() === '' ? [] : fuse.search(searchQuery.trim()).map((r) => r.item)
+	);
+
+	let searching = $derived(searchQuery.trim() !== '');
+
+	function handleSearchKeydown(event: KeyboardEvent) {
+		// Escape clears the search FIRST; the panel's own Esc-to-close still works
+		// once the query is empty (we stop propagation only when we consumed it).
+		if (event.key === 'Escape' && searchQuery !== '') {
+			event.stopPropagation();
+			searchQuery = '';
+		}
+	}
 
 	let panelClass = $derived(isPanelOpen ? 'panel open' : 'panel');
 	let hamburgerClass = $derived(isPanelOpen ? 'hamburger-button open' : 'hamburger-button');
@@ -367,6 +412,39 @@
 >
 	<div class="panel-content">
 		{#if menuCategories.length > 0}
+			<!-- Search: fuzzy-filter the whole catalog (fuse.js). Empty query = full tree. -->
+			<div class="panel-search" role="search">
+				<input
+					type="search"
+					placeholder="Search components…"
+					aria-label="Search navigation"
+					bind:value={searchQuery}
+					onkeydown={handleSearchKeydown}
+				/>
+			</div>
+
+			{#if searching}
+				<!-- Flat results while searching; category shown as a badge -->
+				<div class="panel-categories" aria-live="polite">
+					{#each searchResults as result (result.href)}
+						<a
+							href={result.href}
+							class="panel-category-link panel-search-result"
+							class:active={result.active}
+							aria-current={result.active ? 'page' : undefined}
+							onclick={closePanel}
+						>
+							{#if result.icon}
+								<span class="panel-category-icon" aria-hidden="true">{result.icon}</span>
+							{/if}
+							<span class="panel-category-name">{result.label}</span>
+							<span class="panel-search-badge">{result.category}</span>
+						</a>
+					{:else}
+						<p class="panel-search-empty">No components match “{searchQuery}”.</p>
+					{/each}
+				</div>
+			{:else}
 			<!-- Categorised navigation (preferred) -->
 			<div class="panel-categories">
 				{#each menuCategories as category, categoryIndex (category.name)}
@@ -449,6 +527,7 @@
 					</div>
 				{/each}
 			</div>
+			{/if}
 		{:else if menuItems && menuItems.length > 0}
 			<!-- Legacy flat menu (for backwards compatibility) -->
 			<ul class="panel-menu">
@@ -960,6 +1039,46 @@
 		padding: 1rem 0;
 	}
 
+	/* Panel search — the pressure valve for a 130+ item catalog */
+	.panel-search {
+		padding: 0 1rem 0.75rem;
+	}
+
+	.panel-search input {
+		width: 100%;
+		padding: 0.5rem 0.75rem;
+		border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+		border-radius: 8px;
+		background: color-mix(in srgb, currentColor 5%, transparent);
+		color: inherit;
+		font-size: 0.9rem;
+		outline: none;
+	}
+
+	.panel-search input:focus-visible {
+		border-color: currentColor;
+		box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 20%, transparent);
+	}
+
+	.panel-search-badge {
+		margin-left: auto;
+		font-size: 0.7rem;
+		opacity: 0.55;
+		letter-spacing: 0.02em;
+	}
+
+	.panel-search-result {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.panel-search-empty {
+		padding: 0.5rem 1rem;
+		font-size: 0.85rem;
+		opacity: 0.65;
+	}
+
 	.panel-menu {
 		list-style: none;
 		margin: 0;
@@ -1278,4 +1397,3 @@
 
 <!-- Claude is happy that this file is mint. Signed off 19.11.25. -->
 
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

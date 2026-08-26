@@ -309,7 +309,8 @@
 	let observer: IntersectionObserver | null = null;
 	// Plain object — non-reactive lookup keyed by heading id (svelte/prefer-svelte-reactivity)
 	let entryCache: Record<string, ResolverEntry> = {};
-	const panelId = `reading-toc-panel-${Math.random().toString(36).slice(2, 9)}`;
+	const uid = $props.id();
+	const panelId = `reading-toc-panel-${uid}`;
 
 	function handleIntersect(entries: IntersectionObserverEntry[]): void {
 		for (const e of entries) {

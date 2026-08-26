@@ -35,6 +35,7 @@
 -->
 
 <script lang="ts">
+
 	type Option = {
 		value: string;
 		label: string;
@@ -62,7 +63,7 @@
 		activeBg = '#ffffff',
 		activeText = '#1f2937',
 		ariaLabel = 'Segmented control',
-		name = `segmented-${Math.random().toString(36).slice(2, 9)}`,
+		name = '',
 		onChange,
 		class: className = ''
 	}: Props = $props();
@@ -71,6 +72,11 @@
 	// findIndex returns -1 when value isn't in options yet — clamp to 0
 	// so the indicator doesn't fly off-screen during initial render.
 	let activeIndex = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
+
+	// SSR↔hydration-stable group name (Svelte 5.20+ $props.id) so radio-group
+	// wiring doesn't mismatch between server and client.
+	const uid = $props.id();
+	const resolvedName = $derived(name || `segmented-${uid}`);
 
 	function handleChange(newValue: string) {
 		value = newValue;
@@ -88,7 +94,7 @@
 		<label class="segment" class:active={value === option.value}>
 			<input
 				type="radio"
-				{name}
+				name={resolvedName}
 				value={option.value}
 				checked={value === option.value}
 				onchange={() => handleChange(option.value)}

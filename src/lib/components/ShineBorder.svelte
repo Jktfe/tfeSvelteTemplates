@@ -158,4 +158,3 @@
 <!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
 <!-- [CR] RFO Review 27.12.25: prefers-reduced-motion support identified as NEEDED (simple CSS fix) -->
 <!-- Signed off: 26.12.25 -->
-<!-- RFO Review: 27.12.25 -->

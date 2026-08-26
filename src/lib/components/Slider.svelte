@@ -93,7 +93,8 @@
 		class: className = ''
 	}: Props = $props();
 
-	const inputId = $derived(id ?? `slider-${Math.random().toString(36).slice(2, 9)}`);
+	const uid = $props.id();
+	const inputId = $derived(id ?? `slider-${uid}`);
 	const percent = $derived(((value - min) / (max - min)) * 100);
 	const displayValue = $derived(formatValue ? formatValue(value) : String(value));
 

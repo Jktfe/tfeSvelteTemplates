@@ -17,6 +17,35 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/svelte';
 import { afterEach, vi } from 'vitest';
 
+// happy-dom in this stack doesn't expose a working localStorage (Node 22's
+// built-in needs --localstorage-file), so provide a tiny in-memory Storage
+// for every test. Persistence components (CookieBanner, RecentlyViewed,
+// volume prefs…) get a deterministic store without per-file stubs.
+class MemoryStorage {
+	private map = new Map<string, string>();
+	getItem(key: string) {
+		return this.map.has(key) ? this.map.get(key)! : null;
+	}
+	setItem(key: string, value: string) {
+		this.map.set(key, String(value));
+	}
+	removeItem(key: string) {
+		this.map.delete(key);
+	}
+	clear() {
+		this.map.clear();
+	}
+	get length() {
+		return this.map.size;
+	}
+	key(index: number) {
+		return [...this.map.keys()][index] ?? null;
+	}
+}
+if (typeof globalThis.localStorage === 'undefined') {
+	vi.stubGlobal('localStorage', new MemoryStorage());
+}
+
 type TweenVars = {
 	onComplete?: () => void;
 	onUpdate?: (this: { targets: () => unknown[] }) => void;
