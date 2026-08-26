@@ -199,6 +199,11 @@
 	{/snippet}
 </ComponentPageShell>
 
+<!-- Mount a live CommandK so the demo actually responds to the
+     ⌘K hotkey. Without this mount the dialog is only documented,
+     never reachable in the running app. -->
+<CommandK sections={demoSections} onNavigate={onNavigate} />
+
 <style>
 	.ck-demo {
 		display: grid;

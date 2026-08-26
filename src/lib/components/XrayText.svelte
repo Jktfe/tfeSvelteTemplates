@@ -146,9 +146,12 @@
 			}
 		}
 
-		// url-encoded SVG data URI. The black fill is the "kept" area
-		// in the mask; everything else is transparent (the cut-through).
-		const encoded = `data:image/svg+xml;utf8,${svg.replace(/#/g, '%23').replace(/"/g, "'")}`;
+		// URL-encode the whole SVG so attribute quotes + special chars
+		// don't break the data URI. Wrapping the result in url("...")
+		// inside a `style="--xray-mask: ..."` attribute is safe because
+		// attribute values use double quotes, so the URI's own double
+		// quotes are percent-encoded.
+		const encoded = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 		return encoded;
 	}
 
@@ -158,7 +161,7 @@
 	// Inline style for the masked layer. The mask image is set via
 	// a CSS custom property so it composes cleanly with the global
 	// theme tokens.
-	const maskedStyle = $derived(`--xray-mask: url('${maskUri}')`);
+	const maskedStyle = $derived(`--xray-mask: url("${maskUri}")`);
 
 	function open() {
 		if (revealOn === 'hover') isOpen = true;

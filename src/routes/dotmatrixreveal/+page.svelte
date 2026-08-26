@@ -9,10 +9,9 @@
 	let trigger = $state<'hover' | 'scroll'>('hover');
 	let replay = $state(0);
 
-	// Placeholder image pair — gradients keep the demo self-contained (no network).
-	// The effect reads best when the two frames differ boldly.
-	const a = '/img/ada.jpg';
-	const b = '/img/grace.jpg';
+	// Self-contained demo pair (static/img, zero network). Bold contrast reads best.
+	const a = '/img/reveal-day.svg';
+	const b = '/img/reveal-night.svg';
 
 	const codeExplanation =
 		'DotMatrixReveal keeps both images loaded, then paints the hover image onto a canvas through a per-cell mask: each grid cell grows a square from its centre as the reveal frontier (a radius springing outward from the cursor) sweeps past. Only cells near the frontier are drawn, rAF idles at rest, and a ~4k-cell guard coarsens the grid on huge containers. Keyboard focus plays the centred reveal; prefers-reduced-motion swaps the canvas for a plain crossfade.';
@@ -49,7 +48,7 @@
 			</div>
 			{#key replay}
 				<div class="dmr-stage">
-					<DotMatrixReveal src={a} hoverSrc={b} alt="Portrait reveal — Ada to Grace" {cellSize} {trigger} />
+					<DotMatrixReveal src={a} hoverSrc={b} alt="Day scene reveals to night scene" {cellSize} {trigger} />
 				</div>
 			{/key}
 			<p class="dmr-hint">Both frames share one alt — the reveal is pure delight, never extra information.</p>
@@ -58,7 +57,7 @@
 		<section class="dmr-section">
 			<h4>Variant — coarse cells, scroll trigger</h4>
 			<div class="dmr-stage">
-				<DotMatrixReveal src={b} hoverSrc={a} alt="Scroll reveal — Grace to Ada" cellSize={28} trigger="scroll" />
+				<DotMatrixReveal src={b} hoverSrc={a} alt="Night scene reveals to day scene on scroll" cellSize={28} trigger="scroll" />
 			</div>
 		</section>
 	{/snippet}
