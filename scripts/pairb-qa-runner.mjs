@@ -1,3 +1,4 @@
+// @ts-nocheck — QA tooling script, not product code
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 

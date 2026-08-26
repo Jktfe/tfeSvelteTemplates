@@ -1,3 +1,4 @@
+// @ts-nocheck — QA tooling script, not product code
 /**
  * Pair B Interaction Smoke Test
  *

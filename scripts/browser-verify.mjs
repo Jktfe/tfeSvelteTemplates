@@ -1,3 +1,4 @@
+// @ts-nocheck — QA tooling script, not product code
 // INTERACTIVE browser verification for the overnight components.
 // Not status-and-pixels: hover/click/focus the live demo, assert computed
 // styles changed, THEN screenshot. Uses the locally installed Chromium.
