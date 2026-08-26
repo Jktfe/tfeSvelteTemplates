@@ -190,6 +190,85 @@ export const componentCategories: ComponentCatalogCategory[] = [
   <p>Drawer content. Press Escape or click outside to close.</p>
 </Drawer>`
 			}),
+			component('SplitView', '/splitview', '◫', 'Resizable two-pane layout with pointer drag, keyboard nudging, and persistable size.', {
+				themeSupport: 'dual',
+				usage: `<script lang="ts">
+  import SplitView from '$lib/components/SplitView.svelte';
+
+  let sidebarWidth = $state(280);
+</script>
+
+<SplitView
+  bind:primarySize={sidebarWidth}
+  minPrimary={180}
+  maxPrimary={520}
+  ariaLabel="Resize file tree"
+>
+  {#snippet primary()}
+    <nav>File tree, sidebar, filters — whatever fits.</nav>
+  {/snippet}
+  {#snippet secondary()}
+    <main>Main content fills the rest.</main>
+  {/snippet}
+</SplitView>`
+			}),
+			component('SpecularSurface', '/specularsurface', '✨', 'Cursor-tracked specular highlight wrapper.', {
+				themeSupport: 'dual',
+				usage: `<script lang="ts">
+  import SpecularSurface from '$lib/components/SpecularSurface.svelte';
+</script>
+
+<SpecularSurface intensity="normal" mode="auto">
+  <div class="card">
+    <h2>Lit by the cursor</h2>
+    <p>Move your pointer across this card to see the highlight follow.</p>
+  </div>
+</SpecularSurface>`
+			}),
+			component('XrayText', '/xraytext', '🩻', 'Mask-image punch-through text reveal with hover, click, and always modes.', {
+				themeSupport: 'dual',
+				usage: `<script lang="ts">
+  import XrayText from '$lib/components/XrayText.svelte';
+</script>
+
+<XrayText
+  text="CLASSIFIED"
+  revealText="HELLO"
+  pattern="dots"
+  density="normal"
+  revealOn="hover"
+/>`
+			}),
+			component('CommandK', '/commandk', '⌘K', 'Global ⌘K / Ctrl+K site launcher — navigation + action registry, current-route aware via SvelteKit.', {
+				themeSupport: 'dual',
+				usage: `<script lang="ts">
+  import CommandK from '$lib/components/CommandK.svelte';
+</script>
+
+<CommandK
+  sections={[
+    {
+      id: 'navigation',
+      label: 'Navigation',
+      items: [
+        { id: 'home', label: 'Home', href: '/', keywords: 'index landing root' },
+        { id: 'components', label: 'Components directory', href: '/components', keywords: 'catalog browse' }
+      ]
+    },
+    {
+      id: 'actions',
+      label: 'Actions',
+      items: [
+        {
+          id: 'theme-toggle',
+          label: 'Toggle theme',
+          action: () => console.log('toggle')
+        }
+      ]
+    }
+  ]}
+/>`
+			}),
 			component('Breadcrumbs', '/breadcrumbs', '🍞', 'Hierarchical path navigation with smart truncation.', {
 				usage: `<script lang="ts">
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
@@ -243,6 +322,14 @@ export const componentCategories: ComponentCatalogCategory[] = [
 				agentHint:
 					'Use a target selector for rendered articles or pass headings for static data; keep the real anchor links for no-JS navigation.'
 			}),
+			component('ScrollShadows', '/scrollshadows', '🌫️', 'Automatically cast edge shadows that fade in and out to indicate scrollable overflow.', {
+				usage: `
+  import ScrollShadows from '$lib/components/ScrollShadows.svelte';
+
+  <ScrollShadows direction="vertical" shadowSize="40px">
+    <div class="content-list">...</div>
+  </ScrollShadows>`
+			}),
 			component('ScrollProgressBar', '/scrollprogressbar', '📜', 'Viewport reading-progress indicator.', {
 				usage: `<script lang="ts">
   import ScrollProgressBar from '$lib/components/ScrollProgressBar.svelte';
@@ -262,7 +349,12 @@ export const componentCategories: ComponentCatalogCategory[] = [
 		icon: '🎛️',
 		summary: 'Form fields, selectors, menus, and compact interaction controls.',
 		components: [
-			component('Combobox', '/combobox', '🔎', 'Typeahead select with filtering, keyboard navigation, and an optional multi-select chip mode.', {
+			component('TactileButton', '/tactilebutton', '🔘', 'Spring-based 3D button with realistic physical compression and SVG shockwave.', {
+					usage: `<TactileButton onclick={() => console.log('clicked')}>
+  Shockwave Click
+</TactileButton>`
+				}),
+				component('Combobox', '/combobox', '🔎', 'Typeahead select with filtering, keyboard navigation, and an optional multi-select chip mode.', {
 				themeSupport: 'dual',
 				usage: `<script lang="ts">
   import Combobox from '$lib/components/Combobox.svelte';
@@ -552,6 +644,34 @@ export const componentCategories: ComponentCatalogCategory[] = [
 </Tooltip>`,
 				agentHint:
 					'Wrap any focusable trigger; pass plain text or a `tip` snippet for rich content. Dark-aware via three CSS custom properties (--tooltip-fg / --tooltip-bg / --tooltip-shadow) that flip under prefers-color-scheme: dark.'
+			}),
+			component('GestureGate', '/gesturegate', '✍️', 'Draw-a-shape-to-unlock content gate — circle/check/line recognition, zero deps, keyboard bypass.', {
+				themeSupport: 'dual',
+				relatedFiles: ['src/lib/components/GestureGate.test.ts'],
+				usage: `<script lang="ts">
+  import GestureGate from '$lib/components/GestureGate.svelte';
+
+  let unlocked = $state(false);
+</script>
+
+<GestureGate shape="circle" revealEffect="frost" onUnlock={() => (unlocked = true)}>
+  <p>This content stays frosted until the visitor draws a circle (or presses Enter).</p>
+</GestureGate>`,
+				agentHint:
+				'Veils children behind a frosted overlay until a drawn gesture passes geometric recognition (closure + winding + roundness). Canvas is a focusable role=button with Enter/Space bypass — the gesture is never the only path. Custom matcher prop for exotic shapes.'
+			}),
+			component('VelocityCurl', '/velocitycurl', '🌊', 'Scroll-velocity skew wrapper — content bends with fling speed, settles with fast-attack/slow-release smoothing.', {
+				themeSupport: 'dual',
+				relatedFiles: ['src/lib/components/VelocityCurl.test.ts'],
+				usage: `<script lang="ts">
+  import VelocityCurl from '$lib/components/VelocityCurl.svelte';
+</script>
+
+<VelocityCurl amount={2.5} mode="skew">
+  <article>Long scrollable content that flexes as you fling it.</article>
+</VelocityCurl>`,
+				agentHint:
+					'Drop-in wrapper; the sampler is exported from the module script for tests. Idle-off (rAF only while scrolling); reduced-motion never attaches the listener. Mode rotateX adds a perspective flex.'
 			})
 		]
 	},
@@ -560,6 +680,9 @@ export const componentCategories: ComponentCatalogCategory[] = [
 		icon: '🔔',
 		summary: 'Status, loading, profile, and empty-state primitives.',
 		components: [
+			component('CookieBanner', '/cookiebanner', '🍪', 'GDPR-compliant cookie consent banner with localStorage persistence.', {
+				usage: `<CookieBanner storageKey="tfe-consent" />`
+			}),
 			component('NotificationCentre', '/notificationcentre', '🔔', 'Bell trigger with a dropdown inbox: unread badge, grouping, and mark-as-read.', {
 				themeSupport: 'dual',
 				usage: `<script lang="ts">
@@ -883,7 +1006,14 @@ export const componentCategories: ComponentCatalogCategory[] = [
 						'Keyboard arrows are intentionally scoped to focus inside the deck; do not attach global arrow handlers.'
 				}
 			),
-			component('BentoGrid', '/bentogrid', '🍱', 'Responsive grid system for modern layouts.', {
+			component('MasonryGrid', '/masonrygrid', '🧱', 'Pure CSS multi-column masonry layout.', {
+					usage: `<MasonryGrid columns={3} gap="1rem">
+  {#each items as item}
+    <div class="item">{item}</div>
+  {/each}
+</MasonryGrid>`
+				}),
+				component('BentoGrid', '/bentogrid', '🍱', 'Responsive grid system for modern layouts.', {
 				usage: `<script lang="ts">
   import BentoGrid from '$lib/components/BentoGrid.svelte';
   import type { BentoItem } from '$lib/types';
@@ -948,6 +1078,23 @@ export const componentCategories: ComponentCatalogCategory[] = [
   </div>
 </ScratchToReveal>`
 			}),
+			component('DotMatrixReveal', '/dotmatrixreveal', '🎞️', 'Image hover/scroll reveal through a cursor-tracked grid of growing squares — the award-site dot-matrix signature, zero-dep Canvas 2D.', {
+				themeSupport: 'dual',
+				relatedFiles: ['src/lib/components/DotMatrixReveal.test.ts'],
+				usage: `<script lang="ts">
+  import DotMatrixReveal from '$lib/components/DotMatrixReveal.svelte';
+</script>
+
+<DotMatrixReveal
+  src="/img/product-front.jpg"
+  hoverSrc="/img/product-back.jpg"
+  alt="Hover to see the reverse"
+  cellSize={14}
+  trigger="hover"
+/>`,
+				agentHint:
+					'Per-cell radial reveal over two images; hover mode tracks the cursor, scroll mode plays once from centre. Keyboard focus triggers the centred reveal; prefers-reduced-motion swaps to a plain crossfade. ~4k-cell guard protects the frame budget.'
+			}),
 			component('StreamShowcase', '/streamshowcase', '📺', 'Editorial carousel for streaming-style shelves.', {
 				source: 'src/lib/components/StreamShowcase/StreamShowcase.svelte',
 				relatedFiles: [
@@ -1001,7 +1148,12 @@ export const componentCategories: ComponentCatalogCategory[] = [
 						'Use this for editorial or product storytelling where scroll position drives a multi-phase card choreography.'
 				}
 			),
-			component('MagicCard', '/magiccard', '✨', 'Card spotlight driven by pointer position.', {
+			component('LiquidGlassCard', '/liquidglasscard', '💧', 'A card that refracts the background beneath it using SVG displacement mapping and follows the cursor.', {
+					usage: `<LiquidGlassCard>
+  <div class="content">Content</div>
+</LiquidGlassCard>`
+				}),
+				component('MagicCard', '/magiccard', '✨', 'Card spotlight driven by pointer position.', {
 				themeSupport: 'dual',
 				relatedFiles: ['src/lib/utils.ts', 'src/lib/components/MagicCard.test.ts'],
 				usage: `<script lang="ts">
@@ -1322,7 +1474,10 @@ export const componentCategories: ComponentCatalogCategory[] = [
 		icon: '📊',
 		summary: 'Tables, charts, hierarchy, graph, and relationship visualisations.',
 		components: [
-			component('Sparkline', '/sparkline', '〰️', 'Tiny inline SVG trend line for tables, stat cards, and dashboards.', {
+			component('AgenticStepper', '/agenticstepper', '🤖', 'Multi-path non-linear workflow stepper designed for agentic tasks.', {
+					usage: `<AgenticStepper {steps} {paths} />`
+				}),
+				component('Sparkline', '/sparkline', '〰️', 'Tiny inline SVG trend line for tables, stat cards, and dashboards.', {
 				themeSupport: 'dual',
 				usage: `<script lang="ts">
   import Sparkline from '$lib/components/Sparkline.svelte';
@@ -1547,7 +1702,22 @@ export const componentCategories: ComponentCatalogCategory[] = [
 		icon: '🖼️',
 		summary: 'Image comparison, galleries, and portfolio-grade presentation.',
 		components: [
-			component('BeforeAfter', '/beforeafter', '↔️', 'Draggable before/after image comparison.', {
+			component('ComicReader', '/comicreader', '📖', 'Guided camera panning between specific target panels.', {
+					usage: `<ComicReader panels={[{ id: 'p1', ariaLabel: 'Panel 1' }]}>
+  <div class="comic-page">
+    <div id="p1">Panel 1</div>
+  </div>
+</ComicReader>`
+				}),
+				component('CinematicPreloader', '/cinematicpreloader', '🎬', 'Awwwards-style full-viewport curtain reveal.', {
+					usage: `<CinematicPreloader duration={2000} color="#0f172a">
+  <App />
+</CinematicPreloader>`
+				}),
+				component('NegativeDevelop', '/negativedevelop', '🎞️', 'Images enter the viewport as inverted film negatives and slowly develop into color.', {
+					usage: `<NegativeDevelop src="/photo.jpg" alt="A photo" duration={4000} />`
+				}),
+				component('BeforeAfter', '/beforeafter', '↔️', 'Draggable before/after image comparison.', {
 				usage: `<script lang="ts">
   import BeforeAfter from '$lib/components/BeforeAfter.svelte';
 </script>
@@ -1558,6 +1728,36 @@ export const componentCategories: ComponentCatalogCategory[] = [
   beforeAlt="Before retouching"
   afterAlt="After retouching"
 />`
+			}),
+			component('AudioPlayer', '/audioplayer', '🎵', 'Themeable HTML5 audio player — play/pause, scrub, volume, cover art, announced error states.', {
+				themeSupport: 'dual',
+				relatedFiles: ['src/lib/components/AudioPlayer.test.ts'],
+				usage: `<script lang="ts">
+  import AudioPlayer from '$lib/components/AudioPlayer.svelte';
+</script>
+
+<AudioPlayer
+  src="/audio/episode-01.mp3"
+  title="Episode 1"
+  artist="The Show"
+  preload="metadata"
+/>`,
+				agentHint:
+					'Native HTMLAudioElement bindings; playing derives from the element paused property (single source of truth). Autoplay-block + load errors surface via role=alert. Theming via --ap-* tokens with dark flip. Cover art via prop or cover snippet.'
+			}),
+			component('WaveformSeekBar', '/waveformseekbar', '🌊', 'Live AnalyserNode waveform that IS the seek bar — click/drag to seek, keyboard model, zero-dep.', {
+				themeSupport: 'dual',
+				relatedFiles: ['src/lib/components/WaveformSeekBar.test.ts'],
+				usage: `<script lang="ts">
+  import WaveformSeekBar from '$lib/components/WaveformSeekBar.svelte';
+
+  let audioEl: HTMLAudioElement;
+</script>
+
+<audio bind:this={audioEl} src="/audio/episode-01.mp3" preload="metadata"></audio>
+<WaveformSeekBar audio={audioEl} mode="waveform" height={72} />`,
+				agentHint:
+				'SoundCloud-signature click-to-seek waveform. Live AnalyserNode render (waveform or bars mode); degrades to seek-only without Web Audio. Pass audioCtx when pairing with AudioPlayer (one context per page). role=slider + full keyboard model.'
 			}),
 			component('DomeGallery', '/domegallery', '🎪', '3D spherical image gallery.', {
 				usage: `<script lang="ts">
@@ -1589,7 +1789,13 @@ export const componentCategories: ComponentCatalogCategory[] = [
 		icon: '✏️',
 		summary: 'Examples that benefit from real persistence and public demo data.',
 		components: [
-			component('Editor', '/editor', '✏️', 'CRUD editor backed by database data when configured.', {
+			component('TerminalWindow', '/terminalwindow', '💻', 'Co-pilot terminal window with auto-typing sequences.', {
+					usage: `<TerminalWindow title="bash" lines={[
+  { type: 'command', text: 'npm run dev' },
+  { type: 'output', text: 'VITE v5.0.0 ready in 320 ms' }
+]} />`
+				}),
+				component('Editor', '/editor', '✏️', 'CRUD editor backed by database data when configured.', {
 				themeSupport: 'dual',
 				source: 'src/lib/components/Editor.svelte',
 				docs: 'src/lib/components/Editor.md',

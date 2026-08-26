@@ -37,11 +37,28 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/Pagination.md',
 	'src/lib/components/ReadingTOC.md',
 	'src/lib/components/ScrollProgressBar.md',
+	'src/lib/components/CommandK.md',
+	'src/lib/components/SplitView.md',
 
 	// Controls & Input
 	'src/lib/components/forms/Forms.md',
 	'src/lib/components/PinInput.md',
 	'src/lib/components/UploadDropzone.md',
+
+	// Overnight-build batch (Pair A) — 2026-08-26
+	'src/lib/components/GestureGate.md',
+	'src/lib/components/DotMatrixReveal.md',
+	'src/lib/components/VelocityCurl.md',
+	'src/lib/components/AudioPlayer.md',
+	'src/lib/components/WaveformSeekBar.md',
+	'src/lib/components/ScrollShadows.md',
+	'src/lib/components/NegativeDevelop.md',
+	'src/lib/components/CinematicPreloader.md',
+	'src/lib/components/ComicReader.md',
+	'src/lib/components/AgenticStepper.md',
+	'src/lib/components/LiquidGlassCard.md',
+	'src/lib/components/TactileButton.md',
+	'src/lib/components/TerminalWindow.md',
 	'src/lib/components/Switch.md',
 	'src/lib/components/Slider.md',
 	'src/lib/components/SegmentedControl.md',
@@ -83,6 +100,7 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/Countdown.md',
 	'src/lib/components/CountUp.md',
 	'src/lib/components/Timeline.md',
+	'src/lib/components/XrayText.md',
 
 	// Cards & Layout
 	'src/lib/components/CardStack.md',
@@ -122,6 +140,7 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/CRTScreen.md',
 	'src/lib/components/HoloCard.md',
 	'src/lib/components/ElectricBorder.md',
+	'src/lib/components/SpecularSurface.md',
 
 	// Data & Visualisation
 	'src/lib/components/DataGrid.md',
