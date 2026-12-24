@@ -66,7 +66,9 @@ export default defineConfig({
 		// Tell Vitest how to resolve SvelteKit aliases
 		alias: {
 			$lib: '/src/lib',
-			$app: '/node_modules/@sveltejs/kit/src/runtime/app'
+			$app: '/node_modules/@sveltejs/kit/src/runtime/app',
+			// SvelteKit makes this one up as it runs, so tests need a stand-in
+			'$env/dynamic/public': '/src/lib/testing/envStub.ts'
 		},
 
 		// Coverage reporting (optional but nice to have)
