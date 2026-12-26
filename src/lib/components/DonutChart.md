@@ -2,105 +2,90 @@
 
 ## What Does It Do? (Plain English)
 
-DonutChart turns an array of `{ label, value, colour }` into a ring of coloured wedges,
-drawn entirely with SVG. It works out each slice's share of the whole, paints it as an arc,
-and lists every slice in a legend with its raw value and computed percentage. Hovering or
-tab-focusing a wedge raises it slightly and pops a tooltip; in donut mode the empty middle
-shows a headline figure (a total, a target, whatever you pass as `centreLabel`).
-
-The same component renders a pie chart: there is no separate "pie" mode flag. A pie is simply
-a donut whose ring is as thick as its radius, so the hole disappears. Set `thickness` to
-half the `size` (or larger) and you get a solid pie; leave it small and you get a donut.
+The ring is the picture, and the list beside it is the chart. The ring shows at a glance which share is biggest. The list says each name, number and percentage in ordinary text, so anybody can read it, with a mouse or without.
 
 ## How It Works (Pseudo-Code)
 
 ```
-total = sum(max(0, value) for each slice)
-
+total = every number above zero, added up
 for each slice:
-    fraction   = slice.value / total
-    arcLength  = fraction * circumference        # of the centre-line circle
-    visible    = arcLength - gap                 # shrink so wedges read as separate
-    draw a full <circle> with:
-        stroke-dasharray  = "visible (circumference - visible)"
-        stroke-dashoffset = -cursorSoFar         # rotate this wedge into place
-    cursorSoFar += arcLength
-
-rotate the whole <g> by -90deg so slice 0 starts at 12 o'clock
+  share = its number / total
+  draw one circle, and paint only that share of it
+  add a row to the list
+point at a slice or a row with a mouse: fade the other slices
 ```
 
-Every wedge is the *same* full circle; only its dash pattern differs. The `dasharray` makes
-just `visible` units of stroke paint, and `dashoffset` slides that painted segment around the
-ring so each slice lands after the previous one.
+## One Circle for Each Slice
 
-## The Core Concept: One Circle, Many Dashes
+Every slice is the same circle. `pathLength="100"` tells SVG to treat it as 100 long, so a slice with a 40% share is painted for 40 and left blank for 60. `stroke-dashoffset` turns it to start where the last one ended. There are no angles to work out.
 
-A naïve donut draws SVG `<path>` arcs with trigonometry for each wedge's start/end points.
-DonutChart avoids that maths entirely. It stacks N identical `<circle>` elements, all sharing
-the same centre and radius, and uses `stroke-dasharray` / `stroke-dashoffset` to reveal a
-different slice of each. Because a circle's circumference is a known constant
-(`2 × π × r`), turning a percentage into a dash length is a single multiply — no `sin`/`cos`,
-no path-string building, no rounding artefacts where arcs meet.
+A pie is the same circle, half as wide, with a line as thick as the whole circle.
 
-This is also why donut-vs-pie is a continuous knob rather than two code paths: `thickness`
-maps straight to the SVG `stroke-width`, and a thick enough stroke fills the hole.
+## Awkward Numbers
 
-## CSS Animation Strategy
-
-Raising a slice is a `transform: scale(1.06)` on the focused/hovered `<circle>`, with
-`transform-box: fill-box` and `transform-origin: center` so it scales out from its own
-centre rather than the SVG origin. Non-active slices fade to `opacity: 0.4` so the raised
-wedge stands out. All of this lives in the `transition` shorthand and is fully removed
-under `@media (prefers-reduced-motion: reduce)`, leaving an instant state change.
+- Shares are whole percentages that always add up to 100. Three equal slices read 34%, 33% and 33%.
+- A share too small to round to 1% reads `<1%`, and still gets a sliver of the ring.
+- A number below zero, or not a number, is listed but not drawn. There is a warning while you are developing.
+- When everything is zero you see an empty ring.
 
 ## State Flow Diagram
 
 ```
-            hover / focus slice i ──► active = i
-                                        │
-            ┌───────────────────────────┼───────────────────────────┐
-            ▼                           ▼                           ▼
-   slice i scales up            other slices dim           tooltip + centre
-   (.donut__seg--active)        (.donut__seg--dim)         show slice i details
-
-            mouseleave / blur ──► active = null ──► all slices return to rest,
-                                                    centre shows centreLabel again
+ [ all slices bright ] ── mouse over a slice or row ──▶ [ that one bright, the rest faded ]
+          ▲                                                        │
+          └──────────────────── mouse leaves ──────────────────────┘
 ```
 
 ## Props Reference
 
-| Prop          | Type           | Default          | Description                                                        |
-|---------------|----------------|------------------|--------------------------------------------------------------------|
-| `data`        | `DonutSlice[]` | `[]`             | Slices, each `{ label: string; value: number; colour: string }`.   |
-| `thickness`   | `number`       | `26`             | Ring thickness in px. When `>= size / 2` the hole closes (pie).    |
-| `size`        | `number`       | `220`            | Chart width and height in px.                                       |
-| `centreLabel` | `string`       | `''`             | Headline shown in the donut hole. Ignored in pie mode.             |
-| `centreSub`   | `string`       | `''`             | Smaller caption beneath the centre label.                          |
-| `showLegend`  | `boolean`      | `true`           | Render the legend (values + percentages) next to the chart.        |
-| `gap`         | `number`       | `1.5`            | Gap between slices, as a percent of the circumference.             |
-| `ariaLabel`   | `string`       | auto-generated   | Override the figure's `aria-label`; defaults to a slice summary.   |
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `data` | `DonutSlice[]` | required | Each has a `label`, a `value` and a `colour`. |
+| `ariaLabel` | `string` | `'Donut chart'` | What the chart shows. Screen readers say it. |
+| `pie` | `boolean` | `false` | A solid circle instead of a ring. |
+| `centre` | `string` | `''` | A word under the total in the middle of the ring. |
+| `format` | `(n: number) => string` | `1,250,000` | Changes how numbers are written. |
 
 ## Edge Cases
 
-| Situation                         | Behaviour                                                                 |
-|-----------------------------------|--------------------------------------------------------------------------|
-| `data` empty or `total === 0`     | Renders just the faint track circle; legend and tooltip suppressed.      |
-| Negative values                   | Clamped to `0` via `Math.max(0, value)` before totalling.                |
-| Very thin slice + large `gap`     | Gap is clamped to half the slice so the wedge never vanishes completely. |
-| `thickness >= size / 2`           | Treated as a solid pie; the centre label is hidden (no hole to fill).    |
-| Single slice                      | Fills the whole ring (one wedge at 100%).                                |
-| Duplicate labels                  | Keyed by `label + index`, so repeats still render distinctly.            |
+It reads best with eight slices or fewer. Past about 160, the gaps are longer than the slices and the ring turns into one colour.
+
+| Situation | What happens |
+| --- | --- |
+| One slice | A whole ring, with no gap in it. |
+| Two neighbours the same colour | A thin gap keeps them apart. |
+| Two slices with the same name | Both are shown. |
+| A long name | It wraps onto more lines. |
+| A small space | The list moves under the ring. |
+| On a phone | Nothing lights up, as there is nothing hidden to show. |
+| JavaScript is off | Everything shows. Only the lighting up is missing. |
+
+## Coming From the Old Version
+
+| Before | Now |
+| --- | --- |
+| `thickness`, set to half of `size` for a pie | `pie` |
+| `size` | Gone. Set `--dial` in CSS; it starts at 220px. |
+| `centreLabel` and `centreSub` | The total shows by itself. `centre` is the word under it. |
+| `ariaLabel`, which replaced the whole summary | `ariaLabel` names the chart. The list says the rest. |
+| `showLegend` | Gone. The list is how you read the chart. |
+| `gap` | Gone. There is always a thin one. |
+| `--donut-surface`, `--donut-text` and the rest | `--paper`, `--ink`, `--quiet` and `--line` |
 
 ## Dependencies
 
-Zero external dependencies. Pure Svelte 5 runes, scoped CSS, and inline SVG. No charting
-library, no canvas, no icon set.
+None.
+
+## Theming
+
+It follows `data-theme` on the page or a section, and the system setting when there is neither. Set any of these on `body .donut.donut`: `--paper` (the background), `--ink` (names and numbers), `--quiet` (percentages), `--line` (the empty ring) and `--dial` (how big the ring is). Your slice colours stay just as you give them. See [Theming](../../../docs/THEMING.md).
 
 ## File Structure
 
 ```
-src/lib/components/DonutChart.svelte   — component (arc maths, legend, tooltip, a11y)
-src/lib/components/DonutChart.md       — this explainer (rendered in the page shell)
-src/lib/components/DonutChart.test.ts  — vitest + @testing-library/svelte coverage
-src/routes/donutchart/+page.svelte     — demo page (donut, pie, and live variants)
+src/lib/components/DonutChart.svelte   — the chart
+src/lib/components/DonutChart.md       — this guide
+src/lib/components/DonutChart.test.ts  — the list, sums and awkward numbers
+tests/donutchart.spec.ts               checks it in real browsers
+src/routes/donutchart/+page.svelte     — the demo
 ```

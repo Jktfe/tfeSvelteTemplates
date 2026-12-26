@@ -1,433 +1,323 @@
 <!--
-  ===========================================================
-  TAG INPUT
-  ===========================================================
-  WHAT — A token / chip input: type to add tags, Backspace to remove the last one,
-         paste a comma- or newline-separated list to add many at once, with dedupe and a max count.
+  TagInput — type some words, and they turn into tags.
 
-  FEATURES
-    - Enter or comma commits the current text as a chip
-    - Backspace on an empty input removes the last chip (one press to arm, second to delete)
-    - Paste splits on commas and newlines, then dedupes against existing chips
-    - Case-insensitive dedupe (optional), max count cap, and a validate(tag) hook to reject input
-    - Bindable value: string[] flows both ways
-    - Each chip carries a remove button labelled "Remove <tag>"
+  Enter or a comma adds a tag, and so does leaving the box. You can paste a whole
+  list. Backspace in an empty box puts the last tag back, as words you can change.
+  If a tag isn't allowed, it says why, and nothing you typed is lost.
 
-  ACCESSIBILITY
-    - The chip list is a role="list"; each chip is role="listitem"
-    - The wrapper is role="group" with an aria-label so screen readers announce the control
-    - Remove buttons have descriptive aria-labels; full keyboard operation throughout
-    - Visible :focus-visible ring; honours prefers-reduced-motion (chip entrance animation removed)
-    - aria-live region announces rejections (duplicate / invalid / limit reached)
-
-  DEPENDENCIES — Zero external dependencies. Pure Svelte 5 runes + scoped CSS + inline SVG.
-
-  USAGE
-    <script lang="ts">
-      let tags = $state<string[]>(['design', 'svelte']);
-    </script>
-    <TagInput bind:value={tags} placeholder="Add a tag…" max={8} />
-
-  PROPS
-    | Prop            | Type                         | Default          | Description                                   |
-    |-----------------|------------------------------|------------------|-----------------------------------------------|
-    | value           | string[] (bindable)          | []               | The committed tags                            |
-    | placeholder     | string                       | 'Add a tag…'     | Placeholder for the text input                |
-    | max             | number                       | Infinity         | Maximum number of tags allowed                |
-    | caseSensitive   | boolean                      | false            | Treat differently-cased tags as distinct      |
-    | disabled        | boolean                      | false            | Disable the whole control                     |
-    | ariaLabel       | string                       | 'Tags'           | Accessible name for the group                  |
-    | validate        | (tag: string) => boolean     | () => true       | Return false to reject a candidate tag        |
-  ===========================================================
+  No dependencies beyond Svelte 5.20.
+  Start with:
+    <TagInput bind:value={fillings} label="What's in the sandwich?" />
 -->
-<script lang="ts">
-	interface Props {
-		/** The committed tags. Bindable, flows both ways. */
+<script lang="ts" module>
+	export interface TagInputProps {
+		/** The question, or the name of the list. Everybody sees it. */
+		label: string;
+		/** The tags. Use bind:value. */
 		value?: string[];
-		/** Placeholder for the text input. */
+		/** Shown in the empty box. */
 		placeholder?: string;
-		/** Maximum number of tags allowed. */
+		/** The most tags there can be. */
 		max?: number;
-		/** Treat differently-cased tags as distinct when deduping. */
-		caseSensitive?: boolean;
-		/** Disable the whole control. */
+		/** Say why a tag isn't allowed, such as "Too long". Return nothing if it's fine. */
+		check?: (tag: string) => string | false | undefined;
+		/** In a form, every tag is sent under this name. */
+		name?: string;
 		disabled?: boolean;
-		/** Accessible name for the group. */
-		ariaLabel?: string;
-		/** Return false to reject a candidate tag (e.g. regex/length checks). */
-		validate?: (tag: string) => boolean;
-	}
-
-	let {
-		value = $bindable([]),
-		placeholder = 'Add a tag…',
-		max = Infinity,
-		caseSensitive = false,
-		disabled = false,
-		ariaLabel = 'Tags',
-		validate = () => true
-	}: Props = $props();
-
-	// The live text the user is typing before it becomes a chip.
-	let draft = $state('');
-	// When the input is empty, the first Backspace "arms" deletion of the last chip;
-	// a second Backspace removes it. This guards against accidental loss while typing fast.
-	let armedForDelete = $state(false);
-	// Short-lived message announced politely when input is rejected.
-	let notice = $state('');
-
-	let inputEl = $state<HTMLInputElement | null>(null);
-
-	const atCapacity = $derived(value.length >= max);
-
-	/** Normalise a tag for comparison — trims, and lowercases unless caseSensitive. */
-	function key(tag: string): string {
-		const trimmed = tag.trim();
-		return caseSensitive ? trimmed : trimmed.toLowerCase();
-	}
-
-	/** True if the tag already exists (by the dedupe key). */
-	function exists(tag: string): boolean {
-		const k = key(tag);
-		return value.some((t) => key(t) === k);
-	}
-
-	/** Try to add one tag. Returns a reason string when rejected, or '' on success. */
-	function tryAdd(raw: string): string {
-		const tag = raw.trim();
-		if (!tag) return '';
-		if (value.length >= max) return `Limit of ${max} tags reached`;
-		if (exists(tag)) return `"${tag}" is already added`;
-		if (!validate(tag)) return `"${tag}" is not allowed`;
-		value = [...value, tag];
-		return '';
-	}
-
-	/** Commit the current draft (Enter / comma / blur). */
-	function commitDraft() {
-		const reason = tryAdd(draft);
-		if (reason) {
-			notice = reason;
-		} else {
-			draft = '';
-			notice = '';
-		}
-	}
-
-	/** Add many candidates from a pasted string, splitting on commas and newlines. */
-	function addMany(text: string) {
-		const parts = text
-			.split(/[\n,]+/)
-			.map((p) => p.trim())
-			.filter(Boolean);
-		let lastReason = '';
-		for (const part of parts) {
-			const reason = tryAdd(part);
-			if (reason) lastReason = reason;
-		}
-		notice = lastReason;
-	}
-
-	function removeAt(index: number) {
-		value = value.filter((_, i) => i !== index);
-		notice = '';
-	}
-
-	function handleKeydown(event: KeyboardEvent) {
-		if (disabled) return;
-
-		if (event.key === 'Enter' || event.key === ',') {
-			event.preventDefault();
-			commitDraft();
-			armedForDelete = false;
-			return;
-		}
-
-		if (event.key === 'Backspace' && draft === '' && value.length > 0) {
-			if (armedForDelete) {
-				removeAt(value.length - 1);
-				armedForDelete = false;
-			} else {
-				// First press arms; the chip highlights so the user sees what's next.
-				armedForDelete = true;
-			}
-			event.preventDefault();
-			return;
-		}
-
-		// Any other key cancels the armed state.
-		armedForDelete = false;
-	}
-
-	function handlePaste(event: ClipboardEvent) {
-		if (disabled) return;
-		const text = event.clipboardData?.getData('text') ?? '';
-		// Only intercept multi-value pastes; single values fall through to normal typing.
-		if (/[\n,]/.test(text)) {
-			event.preventDefault();
-			addMany(text);
-			draft = '';
-		}
-	}
-
-	/** Clicking anywhere in the field focuses the text input for a natural feel. */
-	function focusInput() {
-		if (!disabled) inputEl?.focus();
 	}
 </script>
 
-<div
-	class="tag-input"
-	class:tag-input--disabled={disabled}
-	role="group"
-	aria-label={ariaLabel}
-	aria-disabled={disabled}
->
-	<ul class="tag-input__list" role="list">
-		{#each value as tag, index (key(tag) + index)}
-			<li class="tag-input__chip" class:is-armed={armedForDelete && index === value.length - 1} role="listitem">
-				<span class="tag-input__chip-label">{tag}</span>
-				<button
-					type="button"
-					class="tag-input__remove"
-					aria-label={`Remove ${tag}`}
-					{disabled}
-					onclick={() => {
-						removeAt(index);
-						focusInput();
-					}}
-				>
-					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
-						<path
-							d="M3.5 3.5l9 9M12.5 3.5l-9 9"
-							stroke="currentColor"
-							stroke-width="1.75"
-							stroke-linecap="round"
-							fill="none"
-						/>
-					</svg>
-				</button>
-			</li>
-		{/each}
+<script lang="ts">
+	import { flushSync, tick } from 'svelte';
 
-		<li class="tag-input__field" role="presentation">
-			<input
-				bind:this={inputEl}
-				bind:value={draft}
-				class="tag-input__text"
-				type="text"
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				placeholder={atCapacity ? '' : placeholder}
-				disabled={disabled || atCapacity}
-				aria-label={ariaLabel ? `${ariaLabel}, add new` : 'Add new tag'}
-				onkeydown={handleKeydown}
-				onpaste={handlePaste}
-				onblur={commitDraft}
-			/>
-		</li>
-	</ul>
+	let { label, value = $bindable([]), placeholder = '', max = Infinity, check, name, disabled = false }: TagInputProps = $props();
 
-	{#if atCapacity && !disabled}
-		<p class="tag-input__hint">Maximum of {max} reached.</p>
-	{/if}
+	const uid = $props.id();
+	const start = $state.snapshot(value); // A form's reset button goes back to this. A copy, as the page can add to its own list.
+	let whole: HTMLElement;
+	let box: HTMLInputElement;
+	/** What's in the box, before it's a tag. */
+	let words = $state('');
+	/** The last tag that was refused, and why. */
+	let refused = '';
+	let reason = $state('');
 
-	<!-- Polite, visually hidden announcer for rejections. -->
-	<p class="tag-input__sr" role="status" aria-live="polite">{notice}</p>
+	const split = (text: string) => text.split(/[,\n]/).map((part) => part.trim()).filter(Boolean);
+
+	function whyNot(tag: string) {
+		if (value.some((other) => other.toLowerCase() === tag.toLowerCase())) return `You’ve already got “${tag}”.`;
+		if (value.length >= max) return `That’s all ${max}. Take one out first.`;
+		return check?.(tag) || '';
+	}
+
+	/** Turns the words into tags. Any that are refused stay in the box, to be changed. */
+	function add() {
+		const all = split(words);
+		words = reason = '';
+		for (const tag of all) {
+			const why = whyNot(tag);
+			if (why) {
+				refused = tag;
+				reason = why;
+				words += `${tag}, `; // The comma keeps the next word apart, for people who type without looking up.
+			} else {
+				value = [...value, tag];
+			}
+		}
+	}
+
+	function typed(event: Event) {
+		if (!split(words).includes(refused)) reason = ''; // They've changed it, so stop telling them off.
+		// Look for a comma here, not in keydown, as many phones don't say which key was pressed.
+		const { data, isComposing } = event as InputEvent;
+		if (data?.includes(',') && !isComposing) add();
+	}
+
+	function pasted(event: ClipboardEvent) {
+		const text = event.clipboardData?.getData('text') ?? '';
+		if (!/[,\n]/.test(text.trim())) return; // It isn't a list, so paste it as usual.
+		event.preventDefault();
+		// Like any paste, it replaces whatever was selected.
+		words = `${words.slice(0, box.selectionStart!)},${text},${words.slice(box.selectionEnd!)}`;
+		add();
+	}
+
+	function pressed(event: KeyboardEvent) {
+		// In Japanese and Chinese, Enter also picks a word from a menu. 229 is how Safari says so.
+		if (event.isComposing || event.keyCode === 229) return;
+		if (event.key === 'Tab') add();
+		// In an empty box, Enter sends the form as usual. Holding it a moment too long doesn't.
+		if (event.key === 'Enter' && (words.trim() || event.repeat)) {
+			event.preventDefault();
+			add();
+		}
+		// Holding Backspace to clear a word mustn't carry on into the tags.
+		if (event.key === 'Backspace' && !words && value.length && !event.repeat) {
+			event.preventDefault();
+			words = value[value.length - 1];
+			value = value.slice(0, -1);
+			reason = '';
+		}
+	}
+
+	/** Waits a moment, so the whole page has had its chance to call the reset off. */
+	function reset(event: Event) {
+		if (event.target !== box.form) return;
+		setTimeout(() => {
+			if (event.defaultPrevented) return;
+			value = start;
+			words = reason = '';
+		});
+	}
+
+	/** Selecting words can end outside the box. That isn't leaving it, so remember where the press began. */
+	let startedHere = false;
+
+	/**
+	 * Adds a half-typed word when somebody presses something else, such as Save.
+	 * This runs just before Save's own click. Any sooner, and a new tag could push
+	 * Save out from under the mouse.
+	 */
+	function pressedElsewhere(event: MouseEvent) {
+		if (words && !startedHere && !whole.contains(event.target as Node)) flushSync(add);
+		startedHere = false;
+	}
+
+	async function remove(at: number) {
+		value = value.filter((_, i) => i !== at);
+		reason = '';
+		await tick();
+		// Keep the keyboard's place: on the next tag, or the last one, or the box.
+		const buttons = whole.querySelectorAll('button');
+		(buttons[Math.min(at, buttons.length - 1)] ?? box).focus();
+	}
+</script>
+
+<svelte:window
+	onpointerdowncapture={(event) => (startedHere = whole.contains(event.target as Node))}
+	onclickcapture={pressedElsewhere}
+/>
+<svelte:document onreset={reset} />
+
+<div class={['tag-input', { off: disabled }]} bind:this={whole}>
+	<label for="{uid}-box">{label}</label>
+	<!-- Pressing the space between tags goes to the box, as you'd expect. -->
+	<div
+		class="field"
+		role="presentation"
+		onclick={(event) => event.target === event.currentTarget && box.focus()}
+	>
+		<ul role="list" aria-label={label}>
+			<!-- Counted, not named: removing one then leaves its neighbours alone, and two the same can't crash it. -->
+			{#each value as tag, i (i)}
+				<li>
+					<span>{tag}</span>
+					{#if !disabled}
+						<!-- Holding Enter would take the next tag as well, and the one after that. -->
+						<button
+							type="button"
+							aria-label="Remove {tag}"
+							onclick={() => remove(i)}
+							onkeydown={(event) => event.repeat && event.preventDefault()}
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+						</button>
+						{#if name}<input type="hidden" {name} value={tag} />{/if}
+					{/if}
+				</li>
+			{/each}
+		</ul>
+		<input
+			id="{uid}-box"
+			type="text"
+			autocomplete="off"
+			enterkeyhint="done"
+			{placeholder}
+			{disabled}
+			aria-describedby="{uid}-why"
+			aria-invalid={reason ? 'true' : undefined}
+			bind:this={box}
+			bind:value={words}
+			oninput={typed}
+			onpaste={pasted}
+			onkeydown={pressed}
+		/>
+	</div>
+	<p id="{uid}-why" class={{ refused: reason }} role="status">{reason || (value.length >= max ? `That’s all ${max}.` : '')}</p>
 </div>
 
 <style>
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
 	.tag-input {
-		/* Light defaults — the dark block below flips chrome tokens. */
-		--ti-bg: #ffffff;
-		--ti-border: #d4d4d8;
-		--ti-border-focus: #6366f1;
-		--ti-ring: rgba(99, 102, 241, 0.35);
-		--ti-text: #1f2937;
-		--ti-placeholder: #9ca3af;
-		--ti-chip-bg: #eef2ff;
-		--ti-chip-text: #3730a3;
-		--ti-chip-border: #c7d2fe;
-		--ti-chip-armed-bg: #fee2e2;
-		--ti-chip-armed-text: #991b1b;
-		--ti-chip-armed-border: #fca5a5;
-		--ti-hint: #6b7280;
-
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-		width: 100%;
-		max-width: 100%;
-		font-family: inherit;
-		color: var(--ti-text);
+		color-scheme: light dark;
+		color: var(--tag-ink, light-dark(#1f2430, #eceef4));
+	}
+	:global([data-theme='light']) .tag-input {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .tag-input {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .tag-input {
+		color-scheme: light;
+	}
+	.off {
+		opacity: 0.6;
 	}
 
-	.tag-input__list {
+	label {
+		display: block;
+		margin-bottom: 0.375rem;
+		font-weight: 600;
+	}
+	.field {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem;
-		margin: 0;
-		padding: 0.4rem 0.5rem;
-		list-style: none;
-		background: var(--ti-bg);
-		border: 1px solid var(--ti-border);
-		border-radius: 0.6rem;
+		gap: 0.375rem;
+		padding: 0.375rem;
+		border: 1px solid light-dark(#80869a, #7b8196);
+		border-radius: 0.625rem;
+		background: var(--tag-field, light-dark(#ffffff, #1b1d24));
 		cursor: text;
-		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
-
-	/* Mirror the input's focus onto the whole field so it reads as one control. */
-	.tag-input__list:focus-within {
-		border-color: var(--ti-border-focus);
-		box-shadow: 0 0 0 3px var(--ti-ring);
+	/* The list steps aside, so tags and the box share the same lines. */
+	ul {
+		display: contents;
+		list-style: none;
 	}
-
-	.tag-input__chip {
-		display: inline-flex;
+	li {
+		display: flex;
 		align-items: center;
-		gap: 0.3rem;
-		padding: 0.2rem 0.3rem 0.2rem 0.6rem;
-		background: var(--ti-chip-bg);
-		color: var(--ti-chip-text);
-		border: 1px solid var(--ti-chip-border);
-		border-radius: 999px;
-		font-size: 0.85rem;
-		line-height: 1.3;
 		max-width: 100%;
-		animation: chip-in 0.16s ease;
-	}
-
-	.tag-input__chip.is-armed {
-		background: var(--ti-chip-armed-bg);
-		color: var(--ti-chip-armed-text);
-		border-color: var(--ti-chip-armed-border);
-	}
-
-	.tag-input__chip-label {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		max-width: 14rem;
-	}
-
-	.tag-input__remove {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.15rem;
-		height: 1.15rem;
-		padding: 0;
-		color: inherit;
-		background: transparent;
-		border: none;
-		border-radius: 999px;
-		cursor: pointer;
-		opacity: 0.7;
-		transition: opacity 0.12s ease, background-color 0.12s ease;
-	}
-
-	.tag-input__remove:hover {
-		opacity: 1;
-		background: rgba(0, 0, 0, 0.08);
-	}
-
-	.tag-input__remove:focus-visible {
-		outline: 2px solid var(--ti-border-focus);
-		outline-offset: 1px;
-		opacity: 1;
-	}
-
-	.tag-input__field {
-		flex: 1 1 6rem;
-		min-width: 6rem;
-	}
-
-	.tag-input__text {
-		width: 100%;
-		min-width: 4rem;
-		padding: 0.25rem 0.2rem;
-		font: inherit;
-		font-size: 0.9rem;
-		color: var(--ti-text);
-		background: transparent;
-		border: none;
-		outline: none;
-	}
-
-	.tag-input__text::placeholder {
-		color: var(--ti-placeholder);
-	}
-
-	.tag-input__text:disabled {
-		cursor: not-allowed;
-	}
-
-	.tag-input--disabled .tag-input__list {
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
-
-	.tag-input__hint {
 		margin: 0;
-		font-size: 0.78rem;
-		color: var(--ti-hint);
+		padding-inline-start: 0.625rem;
+		border: 1px solid transparent; /* High-contrast mode draws this in, so tags keep their edges. */
+		border-radius: 0.375rem;
+		background: var(--tag-paper, light-dark(#e4e9fb, #333a57));
+		cursor: default;
+	}
+	li span {
+		min-width: 0;
+		padding-block: 0.25rem;
+		padding-inline-end: 0.625rem;
+		overflow-wrap: anywhere;
+	}
+	li span:not(:last-child) {
+		padding-inline-end: 0;
 	}
 
-	/* Visually hidden but available to assistive tech. */
-	.tag-input__sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
+	button {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 1.75rem;
+		height: 1.75rem;
 		padding: 0;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-		white-space: nowrap;
 		border: 0;
+		border-radius: 0.375rem;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
 	}
-
-	@keyframes chip-in {
-		from {
-			opacity: 0;
-			transform: scale(0.9);
-		}
-		to {
-			opacity: 1;
-			transform: scale(1);
-		}
+	svg {
+		width: 1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.75;
+		stroke-linecap: round;
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.tag-input__list,
-		.tag-input__remove {
-			transition: none;
-		}
-		.tag-input__chip {
-			animation: none;
+	@media (hover: hover) {
+		button:hover {
+			background: light-dark(#0000001a, #ffffff26);
 		}
 	}
-
-	@media (prefers-color-scheme: dark) {
-		.tag-input {
-			--ti-bg: #18181b;
-			--ti-border: #3f3f46;
-			--ti-border-focus: #818cf8;
-			--ti-ring: rgba(129, 140, 248, 0.35);
-			--ti-text: #e4e4e7;
-			--ti-placeholder: #71717a;
-			--ti-chip-bg: #312e81;
-			--ti-chip-text: #c7d2fe;
-			--ti-chip-border: #4338ca;
-			--ti-chip-armed-bg: #450a0a;
-			--ti-chip-armed-text: #fca5a5;
-			--ti-chip-armed-border: #7f1d1d;
-			--ti-hint: #a1a1aa;
+	/* Big enough for a thumb. */
+	@media (pointer: coarse) {
+		button {
+			width: 2.75rem;
+			height: 2.75rem;
 		}
+	}
 
-		.tag-input__remove:hover {
-			background: rgba(255, 255, 255, 0.12);
+	input[type='text'] {
+		flex: 1 1 8rem;
+		box-sizing: border-box;
+		min-width: 0;
+		min-height: 1.75rem;
+		padding: 0.25rem;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-size: max(1rem, 16px); /* Any smaller, and an iPhone zooms in. */
+	}
+	input::placeholder {
+		color: light-dark(#5b6172, #a9afbd);
+		opacity: 1;
+	}
+	button:focus-visible {
+		outline: 3px solid;
+	}
+	/* The whole field lights up, instead of the box inside it. */
+	@supports selector(:has(*)) {
+		input:focus-visible {
+			outline: none;
 		}
+		.field:has(input:focus-visible) {
+			outline: 3px solid;
+		}
+	}
+
+	/* Its line is always there, so nothing below jumps when it speaks. */
+	p {
+		min-height: 1.5em;
+		margin: 0.25rem 0 0;
+		font-size: 0.875rem;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	.refused {
+		color: light-dark(#b01530, #ff9dac);
+		font-weight: 600;
 	}
 </style>

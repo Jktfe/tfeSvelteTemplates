@@ -9,69 +9,57 @@
 
 	const shell = catalogShellPropsForSlug('/expandingcard')!;
 
-	// A long-form expanded body to demonstrate how the component handles
-	// substantially more text than the default. The compact face stays terse
-	// so the size delta is the entire story.
-	const longExpandedText =
-		'Long-form expanded text stress-tests the layout. The compact face stays terse — just a tag-line — but once the user clicks, the card pivots to the horizontal layout and reveals every paragraph below. This is where you put the marketing prose: who it is for, what problem it solves, why this approach beats the alternative, the trade-offs you have made, and what the user gets when they sign up. The crossfade transition handles the morph for you, so all you have to think about is editorial pacing.';
-
-	const usageSnippet = `<script>
-  import ExpandingCard from '$lib/components/ExpandingCard.svelte';
-</${'script'}>
-
-<ExpandingCard
-  imageSrc="https://example.com/image.jpg"
-  imageAlt="Description"
-  heading="Card Title"
-  compactText="Short preview text"
-  expandedText="Detailed description with more information"
-  bgColor="bg-lime-100"
-/>`;
+	let open = $state(true);
 
 	const codeExplanation =
-		'ExpandingCard uses Svelte\'s built-in crossfade transition to morph the image, heading and copy between a compact (vertical) and expanded (horizontal) layout. Each ExpandingCard owns its open state — click the card to toggle.';
+		"The card is the browser's own <details> element, which already opens, closes, works from the keyboard and tells screen readers what it's doing. The rest is CSS. A container query checks how much space the card has: with plenty, the second page unfolds to the side, and otherwise it unfolds downwards.";
 </script>
 
 <svelte:head>
 	<title>ExpandingCard — TFE / Svelte Templates</title>
 	<meta
 		name="description"
-		content="Interactive card with expandable layouts using Svelte crossfade transitions."
+		content="A card that unfolds to tell you more, to the side or downwards. Built on the details element."
 	/>
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
 	{codeExplanation}
-	tags={['Svelte 5', 'Crossfade', 'Click', 'Tailwind', 'Theme-aware']}
+	tags={['Svelte 5', 'CSS only', 'Accessible', 'Theme-aware']}
 >
 	{#snippet demo()}
 		<div class="ec-status">
-			<DatabaseStatus usingDatabase={data.usingDatabase} />
+			<DatabaseStatus
+				usingDatabase={data.usingDatabase}
+				source={data.dataSource}
+				message={data.dataSourceMessage}
+			/>
 		</div>
 
 		<section class="ec-section">
 			<header class="ec-section__header">
-				<h3>Default — square cover image</h3>
-				<p>The flagship configuration: ~1:1 image, short compact body, crossfade on click.</p>
+				<h3>Unfold it</h3>
+				<p>Click the card, or press Enter or Space. This one starts open, with <code>bind:open</code>.</p>
 			</header>
 			<div class="ec-stage">
 				<ExpandingCard
-					imageSrc="https://i.pinimg.com/564x/b3/7c/fa/b37cfa52ac8e142ffe42772712f6e33d.jpg"
-					imageAlt="Saturn Artwork"
-					heading="Mumbai City"
-					compactText="Thank you Sikandar Bhide for this awesome element"
-					expandedText="Most of the edits are to update or remove the dependencies. but you started it all. Thank you!"
+					bind:open
+					bgColor="#fbf7ee"
+					imageSrc="/img/cardstack/city-lights.webp"
+					heading="City lights"
+					compactText="The best hour to see it"
+					expandedText="Come just after sunset, when the sky is still blue and the windows have started to glow. You have about twenty minutes before it's properly dark. Bring a coat: it's always windier up here than you expect."
 				/>
 			</div>
+			<p class="ec-state">The card is <code>{open ? 'open' : 'closed'}</code></p>
 		</section>
 
 		{#if data.expandingCards?.length}
 			<section class="ec-section">
 				<header class="ec-section__header">
-					<h3>Database content</h3>
-					<p>Cards loaded from Neon (or fallback constants when <code>DATABASE_URL</code> is absent).</p>
+					<h3>From the database</h3>
+					<p>These come from the database, or from sample data if there isn't one.</p>
 				</header>
 				<div class="ec-stack">
 					{#each data.expandingCards as card (card.heading)}
@@ -92,132 +80,46 @@
 
 		<section class="ec-section">
 			<header class="ec-section__header">
-				<h3>Background colours</h3>
-				<p>Same shape, four palette swaps via Tailwind <code>bgColor</code>.</p>
+				<h3>Colours</h3>
+				<p>Set <code>bgColor</code> to any CSS colour. These cards have less space, so they open downwards.</p>
 			</header>
 			<div class="ec-grid">
 				<div class="ec-stage ec-stage--inner">
 					<ExpandingCard
-						imageSrc="https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=400&h=400&fit=crop"
-						imageAlt="Forest"
-						heading="Forest Path"
-						compactText="Through emerald canopies"
-						expandedText="Wandering through ancient woods filled with life"
-						bgColor="bg-green-100"
+						imageSrc="/img/cardstack/forest-path.webp"
+						heading="The short cut"
+						compactText="Ten minutes, he said"
+						expandedText="Forty minutes later, still lovely, still lost."
+						bgColor="#eef0e6"
 					/>
 				</div>
 				<div class="ec-stage ec-stage--inner">
 					<ExpandingCard
-						imageSrc="https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=400&h=400&fit=crop"
-						imageAlt="Desert"
-						heading="Desert Dunes"
-						compactText="Golden sands sculpted by wind"
-						expandedText="Creating an ever-changing landscape of beauty"
-						bgColor="bg-orange-100"
+						imageSrc="/img/cardstack/desert-dunes.webp"
+						heading="No shade"
+						compactText="Bring the hat"
+						expandedText="The hat is on the kitchen table, two hundred miles away."
+						bgColor="#f4ead2"
 					/>
 				</div>
 				<div class="ec-stage ec-stage--inner">
 					<ExpandingCard
-						imageSrc="https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=400&h=400&fit=crop"
-						imageAlt="Ocean"
-						heading="Ocean Waves"
-						compactText="Rhythmic dance of nature"
-						expandedText="The timeless symphony of waves meeting shore"
-						bgColor="bg-cyan-100"
+						imageSrc="/img/cardstack/ocean-waves.webp"
+						heading="The sea, again"
+						compactText="It has not stopped"
+						expandedText="Still coming in. We checked twice."
+						bgColor="#e8ecf0"
 					/>
 				</div>
 				<div class="ec-stage ec-stage--inner">
 					<ExpandingCard
-						imageSrc="https://images.unsplash.com/photo-1531366936337-7c912a4589a7?w=400&h=400&fit=crop"
-						imageAlt="Aurora"
-						heading="Northern Lights"
-						compactText="Nature's light show"
-						expandedText="Ethereal colours painting the Arctic sky"
-						bgColor="bg-purple-100"
+						imageSrc="/img/cardstack/northern-lights.webp"
+						heading="The late show"
+						compactText="Worth staying up for"
+						expandedText="It started the moment everyone had gone to bed."
+						bgColor="#e9e6f0"
 					/>
 				</div>
-			</div>
-		</section>
-
-		<section class="ec-section">
-			<header class="ec-section__header">
-				<h3>Landscape image (16:9)</h3>
-				<p>
-					Forced 16:9 aspect via a wider crop — the card still composes correctly because the
-					inner <code>img</code> uses fixed Tailwind sizing that crops to fit.
-				</p>
-			</header>
-			<div class="ec-stage ec-stage--inner">
-				<ExpandingCard
-					imageSrc="https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1280&h=720&fit=crop"
-					imageAlt="Mountain panorama, 16:9 framing"
-					heading="Wide Vista"
-					compactText="Cinematic 16:9 framing"
-					expandedText="A landscape crop demonstrates that the card crops the image to the fixed inner frame, regardless of source aspect ratio."
-					bgColor="bg-sky-100"
-				/>
-			</div>
-		</section>
-
-		<section class="ec-section">
-			<header class="ec-section__header">
-				<h3>Portrait image (9:16)</h3>
-				<p>
-					Same component, an explicit 9:16 source. Useful for posters, magazine covers and
-					mobile-first hero imagery.
-				</p>
-			</header>
-			<div class="ec-stage ec-stage--inner">
-				<ExpandingCard
-					imageSrc="https://images.unsplash.com/photo-1531366936337-7c912a4589a7?w=720&h=1280&fit=crop"
-					imageAlt="Aurora portrait, 9:16 framing"
-					heading="Tall Story"
-					compactText="Vertical 9:16 source crop"
-					expandedText="Portrait imagery crops cleanly into the same fixed inner frame — the visible composition simply changes."
-					bgColor="bg-pink-100"
-				/>
-			</div>
-		</section>
-
-		<section class="ec-section">
-			<header class="ec-section__header">
-				<h3>Narrow column (320px)</h3>
-				<p>
-					The same card mounted inside a 320px-wide wrapper, simulating a sidebar or a phone
-					viewport. The inner Tailwind responsive classes keep the card legible.
-				</p>
-			</header>
-			<div class="ec-stage ec-stage--inner">
-				<div class="ec-narrow">
-					<ExpandingCard
-						imageSrc="https://images.unsplash.com/photo-1465146344425-f00d5f5c8f07?w=400&h=400&fit=crop"
-						imageAlt="Wildflowers"
-						heading="Side-bar Fit"
-						compactText="Lives happily in 320px"
-						expandedText="When the viewport (or wrapper) shrinks, the responsive Tailwind classes inside the card scale the image and tighten the spacing automatically."
-						bgColor="bg-yellow-100"
-					/>
-				</div>
-			</div>
-		</section>
-
-		<section class="ec-section">
-			<header class="ec-section__header">
-				<h3>Long-form expanded copy</h3>
-				<p>
-					Click to expand and see how a paragraph-length <code>expandedText</code> wraps inside
-					the horizontal layout.
-				</p>
-			</header>
-			<div class="ec-stage ec-stage--inner ec-stage--tall">
-				<ExpandingCard
-					imageSrc="https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?w=400&h=400&fit=crop"
-					imageAlt="Open notebook with pen"
-					heading="The long version"
-					compactText="Click to read the full pitch"
-					expandedText={longExpandedText}
-					bgColor="bg-stone-100"
-				/>
 			</div>
 		</section>
 	{/snippet}
@@ -236,38 +138,44 @@
 				<tr>
 					<td><code>imageSrc</code></td>
 					<td><code>string</code></td>
-					<td>placeholder</td>
-					<td>URL of the card image.</td>
-				</tr>
-				<tr>
-					<td><code>imageAlt</code></td>
-					<td><code>string</code></td>
-					<td><code>'Card Image'</code></td>
-					<td>Alt text for the image.</td>
+					<td>Required</td>
+					<td>The picture on the front.</td>
 				</tr>
 				<tr>
 					<td><code>heading</code></td>
 					<td><code>string</code></td>
-					<td><code>'Card Title'</code></td>
-					<td>Card heading text.</td>
+					<td>Required</td>
+					<td>The card's title.</td>
 				</tr>
 				<tr>
 					<td><code>compactText</code></td>
 					<td><code>string</code></td>
-					<td><code>'Hello Devs...'</code></td>
-					<td>Text shown in compact layout.</td>
+					<td>Required</td>
+					<td>A few words for the front of the card.</td>
 				</tr>
 				<tr>
 					<td><code>expandedText</code></td>
 					<td><code>string</code></td>
-					<td><code>'Yoo devs...'</code></td>
-					<td>Text shown in expanded layout.</td>
+					<td>Required</td>
+					<td>The rest of the story, on the page that unfolds.</td>
+				</tr>
+				<tr>
+					<td><code>imageAlt</code></td>
+					<td><code>string</code></td>
+					<td><code>''</code></td>
+					<td>What the picture shows. Leave it out if the picture is only decoration.</td>
 				</tr>
 				<tr>
 					<td><code>bgColor</code></td>
 					<td><code>string</code></td>
-					<td><code>'bg-lime-100'</code></td>
-					<td>Tailwind background class. Database values must be present in your CSS or safelist.</td>
+					<td><code>'#ecfccb'</code></td>
+					<td>Any CSS colour.</td>
+				</tr>
+				<tr>
+					<td><code>open</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>Whether the card is open. Use <code>bind:open</code> to follow or change it.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -320,9 +228,6 @@
 		min-height: clamp(300px, 42vw, 380px);
 		padding: clamp(12px, 3vw, 18px);
 	}
-	.ec-stage--tall {
-		min-height: clamp(380px, 58vw, 520px);
-	}
 	.ec-stack {
 		display: grid;
 		gap: 12px;
@@ -332,8 +237,8 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 		gap: 12px;
 	}
-	.ec-narrow {
-		width: 100%;
-		max-width: 320px;
+	.ec-state {
+		margin: 0;
+		color: var(--fg-2);
 	}
 </style>

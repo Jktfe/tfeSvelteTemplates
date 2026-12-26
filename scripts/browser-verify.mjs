@@ -1,4 +1,3 @@
-// @ts-nocheck — QA tooling script, not product code
 // INTERACTIVE browser verification for the overnight components.
 // Not status-and-pixels: hover/click/focus the live demo, assert computed
 // styles changed, THEN screenshot. Uses the locally installed Chromium.
@@ -14,26 +13,24 @@ const exe = path.join(
 );
 
 // Per-route interaction probes: run AFTER load, BEFORE screenshot.
+/** @type {Record<string, (page: import('@playwright/test').Page) => Promise<string[]>>} */
 const probes = {
 	'/gesturegate': async (page) => {
-		// Draw a circle on the first gate canvas
-		const canvas = page.locator('.gate-canvas').first();
-		const box = await canvas.boundingBox();
-		if (!box) return ['no canvas found'];
+		// Draw a circle on the first gate
+		const gate = page.locator('.gate').first();
+		const box = await gate.locator('svg.pad').boundingBox();
+		if (!box) return ['no drawing pad found'];
 		const cx = box.x + box.width / 2;
 		const cy = box.y + box.height / 2;
-		const r = Math.min(box.width, box.height) * 0.25;
+		const r = box.width * 0.35;
 		await page.mouse.move(cx + r, cy);
 		await page.mouse.down();
 		for (let a = 0; a <= Math.PI * 2 + 0.01; a += Math.PI / 16) {
 			await page.mouse.move(cx + r * Math.cos(a), cy + r * Math.sin(a));
 		}
 		await page.mouse.up();
-		await page.waitForTimeout(1200);
-		// playground gate was 1 of 4 canvases; unlock unmounts its canvas (4 → 3)
-		const remaining = await page.locator('.gate-canvas').count();
-		const state = await page.locator('.gg-state').textContent().catch(() => '');
-		return remaining === 3 && state.includes('unlocked') ? [] : [`gate did not unlock (canvases=${remaining}, state="${state?.trim()}")`];
+		await page.waitForTimeout(1500);
+		return (await gate.evaluate((el) => el.classList.contains('open'))) ? [] : ['gate did not open'];
 	},
 	'/dotmatrixreveal': async (page) => {
 		const el = page.locator('.dot-matrix').first();
@@ -43,7 +40,7 @@ const probes = {
 		await page.waitForTimeout(900);
 		return [];
 	},
-	'/velocitycurl': async (page) => {
+	'/wobble': async (page) => {
 		await page.evaluate(() => window.scrollTo({ top: 600 }));
 		await page.waitForTimeout(400);
 		return [];
@@ -99,13 +96,12 @@ const probes = {
 const targets = [
 	['GestureGate', '/gesturegate'],
 	['DotMatrixReveal', '/dotmatrixreveal'],
-	['VelocityCurl', '/velocitycurl'],
+	['Wobble', '/wobble'],
 	['WaveformSeekBar', '/waveformseekbar'],
 	['ScrollShadows', '/scrollshadows'],
 	['NegativeDevelop', '/negativedevelop'],
 	['CinematicPreloader', '/cinematicpreloader'],
 	['ComicReader', '/comicreader'],
-	['AgenticStepper', '/agenticstepper'],
 	['LiquidGlassCard', '/liquidglasscard'],
 	['TactileButton', '/tactilebutton'],
 	['TerminalWindow', '/terminalwindow'],
@@ -119,6 +115,7 @@ const results = [];
 
 for (const [name, route] of targets) {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+	/** @type {string[]} */
 	const errors = [];
 	page.on('console', (m) => {
 		if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text().slice(0, 180));
@@ -128,7 +125,7 @@ for (const [name, route] of targets) {
 	page.on('response', (r) => {
 		if (r.status() === 404) {
 			const url = r.url();
-			if (!(route === '/audioplayer' && url.includes('does-not-exist.mp3'))) {
+			if (!(route === '/audioplayer' && url.includes('neighbours.mp3'))) {
 				errors.push(`404: ${url.slice(-80)}`);
 			}
 		}

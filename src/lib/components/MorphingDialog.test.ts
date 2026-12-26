@@ -1,100 +1,73 @@
-/**
- * ============================================================
- * MorphingDialog Tests
- * ============================================================
- *
- * These tests verify that MorphingDialog works correctly as a
- * shared-element transition modal component.
- *
- * What we're checking:
- *   - It renders the trigger element without crashing
- *   - The dialog is hidden by default
- *   - Clicking the trigger opens the dialog
- *   - The dialog has correct ARIA attributes
- *   - The close button is present and functional
- *   - The trigger has correct aria-expanded state
- *
- * Run these tests:
- *   bun run test                       - Run once
- *   bun run test:watch                 - Watch mode
- *   bun run test -- MorphingDialog     - Just this file
- *
- * ============================================================
- */
-
-import { render, screen } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
+// The movement, the keyboard and the themes need a real browser, so they're in tests/morphingdialog.spec.ts.
+import { render, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
-import MorphingDialogTest from './MorphingDialogTest.svelte';
+import Harness from './MorphingDialogTestHarness.test.svelte';
+
+function setup(props = {}) {
+	const view = render(Harness, props);
+	return { ...view, dialog: view.container.querySelector('dialog')!, trigger: view.getByText('Open dialog') };
+}
 
 describe('MorphingDialog', () => {
-	// First things first — does it render the trigger?
-	it('renders the trigger element', () => {
-		render(MorphingDialogTest);
-		const trigger = screen.getByText('Open Dialog');
-		expect(trigger).toBeInTheDocument();
+	it('opens when you press the button', async () => {
+		const { dialog, trigger } = setup();
+		expect(dialog.open).toBe(false);
+		await fireEvent.click(trigger);
+		expect(dialog.open).toBe(true);
 	});
 
-	// The dialog should not be visible initially
-	it('does not show dialog by default', () => {
-		render(MorphingDialogTest);
-		const dialog = screen.queryByRole('dialog');
-		expect(dialog).not.toBeInTheDocument();
+	it('has a name, and the browser can open it without us', () => {
+		const { dialog, trigger } = setup();
+		expect(dialog.getAttribute('aria-label')).toBe('A goose');
+		expect(trigger.getAttribute('command')).toBe('show-modal');
+		expect(trigger.getAttribute('commandfor')).toBe(dialog.id);
 	});
 
-	// Trigger should have correct ARIA attributes
-	it('trigger has aria-expanded=false initially', () => {
-		render(MorphingDialogTest);
-		const trigger = screen.getByText('Open Dialog');
-		expect(trigger).toHaveAttribute('aria-expanded', 'false');
-		expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+	it.each([
+		['its close button', (dialog: HTMLElement) => fireEvent.click(dialog.querySelector('button')!)],
+		['Esc', (dialog: HTMLElement) => fireEvent(dialog, new Event('cancel', { cancelable: true }))],
+		[
+			'a press outside',
+			async (dialog: HTMLElement) => {
+				await fireEvent.pointerDown(dialog);
+				await fireEvent.click(dialog);
+			}
+		]
+	])('closes with %s', async (_, close) => {
+		const { dialog } = setup({ open: true });
+		expect(dialog.open).toBe(true);
+		await close(dialog);
+		expect(dialog.open).toBe(false);
 	});
 
-	// Clicking the trigger should open the dialog
-	it('opens dialog when trigger is clicked', async () => {
-		const user = userEvent.setup();
-		render(MorphingDialogTest);
-
-		const trigger = screen.getByText('Open Dialog');
-		await user.click(trigger);
-
-		// Dialog should now be in the DOM
-		const dialog = screen.getByRole('dialog');
-		expect(dialog).toBeInTheDocument();
-		expect(dialog).toHaveAttribute('aria-modal', 'true');
+	it('opens and closes from your own code', async () => {
+		const { dialog, getByText } = setup();
+		await fireEvent.click(getByText('Outside button'));
+		expect(dialog.open).toBe(true);
+		await fireEvent.click(getByText('Outside button'));
+		expect(dialog.open).toBe(false);
 	});
 
-	// Close button should be present when dialog is open
-	it('shows close button when dialog is open', async () => {
-		const user = userEvent.setup();
-		render(MorphingDialogTest);
-
-		await user.click(screen.getByText('Open Dialog'));
-
-		const closeBtn = screen.getByLabelText('Close dialog');
-		expect(closeBtn).toBeInTheDocument();
+	it('stays open when a file picker inside it is cancelled', async () => {
+		const { dialog, getByLabelText } = setup({ open: true });
+		await fireEvent(getByLabelText('Photo'), new Event('cancel', { bubbles: true }));
+		expect(dialog.open).toBe(true);
 	});
 
-	// Dialog content should be rendered
-	it('renders dialog content when open', async () => {
-		const user = userEvent.setup();
-		render(MorphingDialogTest);
-
-		await user.click(screen.getByText('Open Dialog'));
-
-		const content = screen.getByText('Dialog Content Here');
-		expect(content).toBeInTheDocument();
-	});
-
-	// Trigger should update aria-expanded when dialog opens
-	it('trigger aria-expanded updates when dialog opens', async () => {
-		const user = userEvent.setup();
-		render(MorphingDialogTest);
-
-		const trigger = screen.getByText('Open Dialog');
-		expect(trigger).toHaveAttribute('aria-expanded', 'false');
-
-		await user.click(trigger);
-		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+	// This page has nothing else on it, so nothing else can be doing the stopping.
+	it('a held Enter doesn’t carry on into it, or out of it, and nothing else on the page changes', async () => {
+		const { dialog } = setup();
+		const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('button')));
+		// These give back false when something has stopped the key from working.
+		const press = (where: Element) => fireEvent.keyDown(where, { key: 'Enter' });
+		const hold = (where: Element) => fireEvent.keyDown(where, { key: 'Enter', repeat: true });
+		await press(first);
+		expect(await hold(dialog)).toBe(false);
+		expect(await hold(second)).toBe(true);
+		await press(dialog);
+		expect(await hold(dialog)).toBe(true);
+		expect(await hold(first)).toBe(false);
+		first.remove();
+		second.remove();
 	});
 });

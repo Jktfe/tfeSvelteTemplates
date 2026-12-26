@@ -15,6 +15,7 @@
 	ACCESSIBILITY
 	• Single <footer> landmark
 	• External links carry rel="noopener noreferrer"
+	• Hover transitions are disabled under prefers-reduced-motion
 
 	USAGE
 	<TfeFooter />
@@ -49,9 +50,8 @@
 			</div>
 			<div class="t-foot__col">
 				<h4>The kit</h4>
-				<ul>
+				<ul role="list">
 					<li><a href={SITE_BASE + '#components'}>All components</a></li>
-					<li><a href="/gsap-suite">GSAP suite</a></li>
 					<li><a href={SITE_BASE + '#how'}>How to use</a></li>
 					<li>
 						<a
@@ -64,7 +64,7 @@
 			</div>
 			<div class="t-foot__col">
 				<h4>Source</h4>
-				<ul>
+				<ul role="list">
 					<li>
 						<a
 							href="https://github.com/Jktfe/tfeSvelteTemplates"
@@ -85,7 +85,7 @@
 			</div>
 			<div class="t-foot__col">
 				<h4>Built by</h4>
-				<ul>
+				<ul role="list">
 					<li>
 						<a href="https://github.com/Jktfe" target="_blank" rel="noopener noreferrer">@Jktfe</a>
 					</li>
@@ -186,7 +186,7 @@
 		font-size: 11px;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
-		color: #6a6e72;
+		color: #8a8e92;
 	}
 	.t-btn {
 		display: inline-flex;
@@ -233,6 +233,14 @@
 		}
 		.t-foot__top {
 			grid-template-columns: 1fr;
+		}
+	}
+
+	/* Reduced motion: hover colour changes land instantly. */
+	@media (prefers-reduced-motion: reduce) {
+		.t-foot__col a,
+		.t-btn {
+			transition: none;
 		}
 	}
 </style>

@@ -1,77 +1,56 @@
 <!--
   ============================================================
-  Drawer — Slide-in modal panel from any screen edge
+  Drawer
   ============================================================
 
-  WHAT IT DOES
-  A modal layer that slides in from one of the four screen edges
-  (left, right, top, bottom). While open, it traps keyboard focus
-  inside itself, locks page scroll, and restores focus to whatever
-  was focused before it opened. Click the backdrop or press
-  Escape to close (unless `persistent` is set).
+  WHAT
+  A panel that slides in from any edge of the screen, over the page.
+
+  WHY
+  For menus, filters, forms and phone-style bottom sheets: things you
+  open, use and put away without leaving the page.
 
   FEATURES
-  - Four edge positions (left / right / top / bottom)
-  - Customisable size (number → px, or any CSS length)
-  - Backdrop with click-to-close (disable via `persistent`)
-  - Escape-to-close (disabled when `persistent`)
-  - Keyboard focus trap (Tab cycles inside, never escapes)
-  - Body scroll lock (preserves and restores prior overflow)
-  - Focus restored to triggering element on close
-  - CSS slide animation per edge (transform translate)
-  - Respects `prefers-reduced-motion` (fade-only fallback)
-  - Two-way `bind:open` for parent control
-  - `onClose` callback for side effects on close
+  - Slides in from the left, right, top or bottom, and slides back out
+  - Keeps what's inside when it shuts, so nobody loses what they typed
+  - Any size, in pixels or a CSS length such as '70vh'
+  - `persistent` makes people choose a button instead of dismissing it
+  - Light and dark themes
 
   ACCESSIBILITY
-  - role="dialog" + aria-modal="true"
-  - Auto-focuses the first tabbable element on open
-  - Focus trap implemented manually for cross-browser
-    consistency (the native <dialog> trap is inconsistent)
-  - Restores focus to `document.activeElement` snapshot taken
-    at open time
-  - Honours `prefers-reduced-motion: reduce` (skip slide,
-    use opacity fade only)
+  - A native <dialog>, so the browser moves focus in, keeps it off the
+    page behind, closes on Esc and puts focus back afterwards
+  - Fades instead of sliding when reduced motion is on
+
+  DEPENDENCIES
+  None.
 
   USAGE
-  Controlled with bind:open:
-
-      <script>
-          let open = $state(false);
-      </script>
-
-      <button onclick={() => open = true}>Show drawer</button>
-
-      <Drawer bind:open position="right" size={400}>
-          <h2>Hello</h2>
-          <p>Drawer content here.</p>
-      </Drawer>
-
-  Persistent (no backdrop dismiss):
-
-      <Drawer bind:open persistent>
-          <form>...</form>
-      </Drawer>
+  <Drawer bind:open ariaLabel="Filters">
+    <h2>Filters</h2>
+  </Drawer>
 
   PROPS
-  | Prop           | Type                                      | Default     |
-  |----------------|-------------------------------------------|-------------|
-  | open           | boolean (bindable)                        | false       |
-  | position       | 'left' \| 'right' \| 'top' \| 'bottom'    | 'right'     |
-  | size           | number \| string                          | 320 (px)    |
-  | persistent     | boolean                                   | false       |
-  | ariaLabel      | string                                    | 'Drawer'    |
-  | ariaLabelledBy | string                                    | undefined   |
-  | onClose        | () => void                                | undefined   |
-  | children       | Snippet                                   | required    |
-  | class          | string                                    | ''          |
+  | Prop           | Type                                   | Default   |
+  |----------------|----------------------------------------|-----------|
+  | open           | boolean (bindable)                     | false     |
+  | position       | 'left' \| 'right' \| 'top' \| 'bottom' | 'right'   |
+  | size           | number \| string                       | 320px     |
+  | persistent     | boolean                                | false     |
+  | ariaLabel      | string                                 | 'Drawer'  |
+  | ariaLabelledBy | string                                 | undefined |
+  | onClose        | () => void                             | undefined |
+  | children       | Snippet                                | undefined |
+  | class          | string                                 | ''        |
   ============================================================
 -->
 
-<script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
-
+<script module lang="ts">
 	export type DrawerPosition = 'left' | 'right' | 'top' | 'bottom';
+</script>
+
+<script lang="ts">
+	import type { Snippet } from 'svelte';
 
 	interface Props {
 		open?: boolean;
@@ -88,7 +67,7 @@
 	let {
 		open = $bindable(false),
 		position = 'right',
-		size,
+		size = 320,
 		persistent = false,
 		ariaLabel = 'Drawer',
 		ariaLabelledBy,
@@ -97,251 +76,204 @@
 		class: extraClass = ''
 	}: Props = $props();
 
-	// Selector matching the elements browsers consider tabbable.
-	// Disabled buttons / inputs are skipped so focus trap doesn't
-	// land on them (browsers skip them naturally during Tab too).
-	const TABBABLE_SELECTOR =
-		'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+	let dialogEl: HTMLDialogElement;
+	let wasOpen = false;
+	let pressStartedOutside = false;
 
-	let drawerEl: HTMLDivElement | undefined = $state();
+	// The content arrives the first time it opens, and then stays. So one stray tap outside doesn't lose what someone typed.
+	let hasOpened = $state(false);
 
-	// We need to remember three things while the drawer is open so
-	// that we can restore them cleanly on close.
-	let previouslyFocused: HTMLElement | null = null;
-	let previousBodyOverflow = '';
-
-	// Forward `size` as an inline width (left/right) or height (top/bottom).
-	// Numbers become px; any CSS length string (`'70vh'`, `'24rem'`) is
-	// passed through verbatim.
-	const sizeStyle = $derived.by(() => {
-		if (size === undefined) return '';
-		const value = typeof size === 'number' ? `${size}px` : size;
-		if (position === 'left' || position === 'right') return `width: ${value};`;
-		return `height: ${value};`;
-	});
-
-	// Open/close lifecycle: snapshot focus + body scroll, lock body,
-	// schedule first-tabbable focus. On cleanup (close), restore
-	// everything we touched. Wrapping the inner reads in `untrack` so
-	// the effect only re-runs when `open` itself changes.
+	// showModal() gives us the focus handling, Esc and the backdrop for free.
 	$effect(() => {
-		if (!open) return;
-		if (typeof document === 'undefined') return;
-
-		untrack(() => {
-			previouslyFocused = document.activeElement as HTMLElement | null;
-			previousBodyOverflow = document.body.style.overflow;
-			document.body.style.overflow = 'hidden';
-		});
-
-		// Wait one frame so Svelte has bound `drawerEl` and child
-		// elements have mounted, then focus the first tabbable inside.
-		const rafId = requestAnimationFrame(() => {
-			if (!drawerEl) return;
-			const first = drawerEl.querySelector<HTMLElement>(TABBABLE_SELECTOR);
-			first?.focus();
-		});
-
-		return () => {
-			cancelAnimationFrame(rafId);
-			if (typeof document === 'undefined') return;
-			document.body.style.overflow = previousBodyOverflow;
-			if (previouslyFocused && document.body.contains(previouslyFocused)) {
-				previouslyFocused.focus();
-			}
-		};
+		if (open) {
+			wasOpen = true;
+			hasOpened = true;
+			if (!dialogEl.open) dialogEl.showModal();
+		} else if (wasOpen) {
+			wasOpen = false;
+			dialogEl.close();
+			onClose?.();
+		}
 	});
 
-	function close() {
-		if (!open) return;
-		open = false;
-		onClose?.();
+	// Esc arrives as a "cancel" event. A file picker inside the drawer sends
+	// one too, so check that this one is ours.
+	function handleCancel(event: Event) {
+		if (event.target !== dialogEl) return;
+		event.preventDefault();
+		if (!persistent) open = false;
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
-		if (!open) return;
-
-		if (e.key === 'Escape' && !persistent) {
-			e.preventDefault();
-			close();
-			return;
-		}
-
-		if (e.key === 'Tab' && drawerEl) {
-			const tabbables = Array.from(
-				drawerEl.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)
-			);
-			if (tabbables.length === 0) {
-				// Nothing to focus — keep focus trapped on the drawer
-				// itself by preventing Tab from escaping.
-				e.preventDefault();
-				return;
-			}
-			const first = tabbables[0];
-			const last = tabbables[tabbables.length - 1];
-			const active = document.activeElement;
-
-			if (e.shiftKey && active === first) {
-				e.preventDefault();
-				last.focus();
-			} else if (!e.shiftKey && active === last) {
-				e.preventDefault();
-				first.focus();
-			}
-		}
+	// The dimmed backdrop belongs to the dialog, so compare positions to tell
+	// a click on it from a click on the drawer's own padding.
+	function isOutside(event: MouseEvent) {
+		if (event.target !== dialogEl) return false;
+		const box = dialogEl.getBoundingClientRect();
+		return (
+			event.clientX < box.left ||
+			event.clientX > box.right ||
+			event.clientY < box.top ||
+			event.clientY > box.bottom
+		);
 	}
 
-	function handleBackdropClick() {
-		if (persistent) return;
-		close();
+	/** Opening puts the keyboard on a button in here, and a held Enter would press that too: open, shut, open, shut.
+	    So a held Enter doesn't carry on into here, or out of here. */
+	let enterBeganInside = false;
+
+	function ignoreHeldEnter(event: KeyboardEvent) {
+		if (event.key !== 'Enter') return;
+		const inside = event.composedPath().includes(dialogEl);
+		if (!event.repeat) enterBeganInside = inside;
+		else if (inside !== enterBeganInside) event.preventDefault();
 	}
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={ignoreHeldEnter} />
 
-{#if open}
-	<!-- Backdrop is decorative + click target only — `role=presentation`
-	     so AT doesn't announce it. The drawer itself carries the
-	     dialog semantics. -->
-	<div
-		class="drawer-backdrop"
-		onclick={handleBackdropClick}
-		role="presentation"
-	></div>
-
-	<div
-		bind:this={drawerEl}
-		class="drawer drawer-{position} {extraClass}"
-		style={sizeStyle}
-		role="dialog"
-		aria-modal="true"
-		aria-label={ariaLabelledBy ? undefined : ariaLabel}
-		aria-labelledby={ariaLabelledBy}
-		tabindex="-1"
-	>
+<!-- A click only counts as outside if it starts and ends there, so selecting
+     text and letting go beyond the edge doesn't close the drawer. -->
+<dialog
+	bind:this={dialogEl}
+	class="drawer drawer-{position} {extraClass}"
+	style:--drawer-size={typeof size === 'number' ? `${size}px` : size}
+	aria-label={ariaLabelledBy ? undefined : ariaLabel}
+	aria-labelledby={ariaLabelledBy}
+	closedby={persistent ? 'none' : 'closerequest'}
+	inert={!open}
+	oncancel={handleCancel}
+	onclose={() => (open = dialogEl.open)}
+	onpointerdown={(event) => (pressStartedOutside = isOutside(event))}
+	onclick={(event) => {
+		if (!persistent && pressStartedOutside && isOutside(event)) open = false;
+	}}
+>
+	{#if open || hasOpened}
 		{@render children?.()}
-	</div>
-{/if}
+	{/if}
+</dialog>
 
 <style>
-	.drawer-backdrop {
-		position: fixed;
-		inset: 0;
-		background: rgba(15, 23, 42, 0.5);
-		z-index: 999;
-		animation: drawer-backdrop-in 200ms ease-out;
+	/* Hold the page still while a drawer is open. */
+	:global(html:has(.drawer[open])) {
+		overflow: hidden;
 	}
 
 	.drawer {
+		color-scheme: light dark;
+		--drawer-bg: light-dark(#ffffff, #18191c);
+		--drawer-fg: light-dark(#111827, #f6f5f1);
+		--drawer-edge: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.12));
+
 		position: fixed;
-		background: #ffffff;
-		color: #111827;
-		z-index: 1000;
+		box-sizing: border-box;
+		margin: 0;
+		padding: 0;
+		border: 0;
 		overflow: auto;
+		overscroll-behavior: contain;
+		background: var(--drawer-bg);
+		color: var(--drawer-fg);
 		box-shadow:
-			0 25px 50px -12px rgba(0, 0, 0, 0.25),
-			0 0 0 1px rgba(0, 0, 0, 0.05);
+			0 25px 50px -12px rgb(0 0 0 / 0.25),
+			0 0 0 1px var(--drawer-edge);
+
+		/* Closed: waiting just off the screen. */
+		translate: var(--off-screen);
+		transition:
+			translate 280ms cubic-bezier(0.32, 0.72, 0, 1),
+			opacity 180ms ease-out;
 	}
 
-	/* Per-edge default sizing + slide-in animation. The `size` prop
-	   overrides the dimension (width for left/right, height for
-	   top/bottom) via inline style. */
-	.drawer-left {
-		top: 0;
-		bottom: 0;
-		left: 0;
-		width: 320px;
-		max-width: 90vw;
-		animation: drawer-slide-left 280ms cubic-bezier(0.32, 0.72, 0, 1);
+	:global([data-theme='light']) .drawer {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .drawer {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .drawer {
+		color-scheme: light;
 	}
 
+	.drawer-left,
 	.drawer-right {
-		top: 0;
-		bottom: 0;
-		right: 0;
-		width: 320px;
+		width: var(--drawer-size);
 		max-width: 90vw;
-		animation: drawer-slide-right 280ms cubic-bezier(0.32, 0.72, 0, 1);
+		height: 100vh;
+		height: 100dvh;
+		max-height: none;
 	}
-
-	.drawer-top {
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 320px;
-		max-height: 90vh;
-		animation: drawer-slide-top 280ms cubic-bezier(0.32, 0.72, 0, 1);
-	}
-
+	.drawer-top,
 	.drawer-bottom {
-		bottom: 0;
-		left: 0;
-		right: 0;
-		height: 320px;
+		width: 100%;
+		max-width: none;
+		height: var(--drawer-size);
 		max-height: 90vh;
-		animation: drawer-slide-bottom 280ms cubic-bezier(0.32, 0.72, 0, 1);
+	}
+	.drawer-left {
+		inset: 0 auto 0 0;
+		--off-screen: -100% 0;
+	}
+	.drawer-right {
+		inset: 0 0 0 auto;
+		--off-screen: 100% 0;
+	}
+	.drawer-top {
+		inset: 0 0 auto;
+		--off-screen: 0 -100%;
+	}
+	.drawer-bottom {
+		inset: auto 0 0;
+		--off-screen: 0 100%;
 	}
 
-	@keyframes drawer-backdrop-in {
-		from {
+	.drawer[open] {
+		translate: none;
+	}
+
+	.drawer::backdrop {
+		background: rgb(15 23 42 / 0.5);
+		opacity: 0;
+		transition: opacity 200ms ease-out;
+	}
+	.drawer[open]::backdrop {
+		opacity: 1;
+	}
+
+	/* Sliding away needs the browser to keep a closing dialog on top of the
+	   page, which is what `overlay` does. Without it, the drawer just closes. */
+	@supports (overlay: auto) {
+		.drawer,
+		.drawer::backdrop {
+			transition-property: translate, opacity, display, overlay;
+			transition-behavior: allow-discrete;
+			transition-duration: 280ms;
+		}
+	}
+
+	/* Where the slide and the fade begin when it opens. */
+	@starting-style {
+		.drawer[open] {
+			translate: var(--off-screen);
+		}
+		.drawer[open]::backdrop {
 			opacity: 0;
 		}
-		to {
+	}
+
+	/* Reduced motion: fade in place instead of sliding. */
+	@media (prefers-reduced-motion: reduce) {
+		.drawer {
+			translate: none;
+			opacity: 0;
+		}
+		.drawer[open] {
 			opacity: 1;
 		}
-	}
-
-	@keyframes drawer-slide-left {
-		from {
-			transform: translateX(-100%);
-		}
-		to {
-			transform: translateX(0);
-		}
-	}
-
-	@keyframes drawer-slide-right {
-		from {
-			transform: translateX(100%);
-		}
-		to {
-			transform: translateX(0);
-		}
-	}
-
-	@keyframes drawer-slide-top {
-		from {
-			transform: translateY(-100%);
-		}
-		to {
-			transform: translateY(0);
-		}
-	}
-
-	@keyframes drawer-slide-bottom {
-		from {
-			transform: translateY(100%);
-		}
-		to {
-			transform: translateY(0);
-		}
-	}
-
-	/* Reduced-motion: drop the translate, keep an opacity fade so the
-	   user still has a visual cue that the drawer appeared. */
-	@media (prefers-reduced-motion: reduce) {
-		.drawer-left,
-		.drawer-right,
-		.drawer-top,
-		.drawer-bottom {
-			animation: drawer-fade-in 180ms ease-out;
-		}
-		@keyframes drawer-fade-in {
-			from {
+		@starting-style {
+			.drawer[open] {
+				translate: none;
 				opacity: 0;
-			}
-			to {
-				opacity: 1;
 			}
 		}
 	}

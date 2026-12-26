@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { env as publicEnv } from '$env/dynamic/public';
-import { isBetterAuthConfigured, toAuthUser } from '$lib/server/betterAuth';
+import { isBetterAuthConfigured, isSignUpOpen, toAuthUser } from '$lib/server/betterAuth';
 
 const getDemoCredentials = () => {
 	if (publicEnv.PUBLIC_DEMO_AUTH !== 'true') return null;
@@ -14,6 +14,7 @@ const getDemoCredentials = () => {
 export const load: PageServerLoad = async ({ locals }) => {
 	return {
 		isConfigured: isBetterAuthConfigured(),
+		isSignUpOpen: isSignUpOpen(),
 		authUser: toAuthUser(locals.user),
 		demoCredentials: getDemoCredentials()
 	};

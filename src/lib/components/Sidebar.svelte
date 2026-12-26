@@ -1,532 +1,428 @@
 <!--
-  ===========================================================
-  SIDEBAR
-  ===========================================================
-  WHAT — A collapsible navigation rail with sections, icons, an
-         active-item highlight, and a mobile off-canvas drawer mode.
-  WHY  — Reach for this as the primary left-hand nav of an app
-         shell: it adapts from a roomy expanded rail to an icon-only
-         strip on the desktop, and collapses into a backdrop drawer
-         on small screens.
-  FEATURES
-    - Expanded (icon + label) <-> collapsed (icon-only + tooltip) toggle
-    - Nested section groups with expand/collapse
-    - Active item highlight via activeHref + aria-current="page"
-    - Mobile drawer: hamburger, backdrop, Escape, focus trap + restore
-    - Collapsed state persisted to localStorage (SSR-guarded)
-  ACCESSIBILITY
-    - <nav> landmark, aria-label, aria-current on the active link
-    - Drawer is role="dialog" aria-modal; Escape closes; focus is
-      trapped while open and restored to the trigger on close
-    - Group toggles expose aria-expanded; :focus-visible rings
-    - Honours prefers-reduced-motion
-  DEPENDENCIES — none (inline SVG, scoped CSS)
-  PERFORMANCE — Pure CSS transitions; no layout thrash. Items are a
-    flat-ish tree so render cost is O(items).
-  USAGE
-    <Sidebar items={items} activeHref="/dashboard" />
-  PROPS — | Prop | Type | Default | Description |
-  ===========================================================
+  Sidebar — your app's menu, down the left-hand side.
+
+  It folds to a narrow strip, with a small word under each icon. On a phone it
+  is a menu button, and the same links slide in over the page.
+
+  No dependencies beyond Svelte 5.
+  Start with:
+    <Sidebar title="Acme" links={[{ label: 'Home', href: '/' }]} activeHref="/" />
 -->
-<script lang="ts">
-	interface SidebarItem {
-		label: string;
-		href?: string;
-		icon?: string;
-		children?: SidebarItem[];
-	}
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
 
-	interface Props {
-		/** The navigation tree. Items may nest one level via `children`. */
-		items?: SidebarItem[];
-		/** href of the current page — drives the active highlight. */
+	/** A link has an address. A group contains links. The never fields rule out having both. */
+	type Link = { label: string; href: string; icon?: string | Snippet; links?: never };
+	export type SidebarItem = Link | { label: string; links: Link[]; icon?: string | Snippet; href?: never };
+
+	export interface SidebarProps {
+		links: SidebarItem[];
+		/** The page people are on, such as '/reports'. Its link is marked. */
 		activeHref?: string;
-		/** Heading shown at the top of the rail (hidden when collapsed). */
+		/** The heading, and the menu's name for screen readers. */
 		title?: string;
-		/** Start collapsed (icon-only). Overridden by a stored preference. */
+		/** Folded down to a narrow strip. Use bind:collapsed to remember it. */
 		collapsed?: boolean;
-		/** localStorage key for persisting the collapsed state. Empty = no persist. */
-		storageKey?: string;
-		/** Accessible label for the nav landmark and drawer. */
-		ariaLabel?: string;
-		/** Bindable: true while the mobile drawer is open. */
-		mobileOpen?: boolean;
-	}
-
-	let {
-		items = [],
-		activeHref = '',
-		title = 'Menu',
-		collapsed = $bindable(false),
-		storageKey = 'tfe-sidebar-collapsed',
-		ariaLabel = 'Main navigation',
-		mobileOpen = $bindable(false)
-	}: Props = $props();
-
-	// Small SSR-/test-safe accessor: localStorage isn't present during SSR,
-	// and some test environments expose `window` without it.
-	function safeStorage(): Storage | null {
-		try {
-			if (typeof window === 'undefined') return null;
-			return window.localStorage ?? null;
-		} catch {
-			return null;
-		}
-	}
-
-	// Restore the persisted collapsed preference (client-only, guarded).
-	$effect(() => {
-		if (!storageKey) return;
-		const stored = safeStorage()?.getItem(storageKey);
-		if (stored != null) collapsed = stored === '1';
-	});
-
-	function toggleCollapsed() {
-		collapsed = !collapsed;
-		if (storageKey) safeStorage()?.setItem(storageKey, collapsed ? '1' : '0');
-	}
-
-	// Track which groups are open. Default: a group is open if it owns the active item.
-	let openGroups = $state<Record<string, boolean>>({});
-
-	function groupOwnsActive(item: SidebarItem): boolean {
-		return !!item.children?.some((c) => c.href === activeHref);
-	}
-
-	function isGroupOpen(item: SidebarItem, key: string): boolean {
-		return openGroups[key] ?? groupOwnsActive(item);
-	}
-
-	function toggleGroup(key: string, item: SidebarItem) {
-		openGroups[key] = !isGroupOpen(item, key);
-	}
-
-	// --- Mobile drawer: focus management ----------------------------------
-	let drawerEl = $state<HTMLElement | null>(null);
-	let triggerEl = $state<HTMLButtonElement | null>(null);
-
-	function openDrawer() {
-		mobileOpen = true;
-	}
-	function closeDrawer() {
-		mobileOpen = false;
-		triggerEl?.focus();
-	}
-
-	$effect(() => {
-		if (!mobileOpen || !drawerEl) return;
-		// Move focus into the drawer when it opens.
-		const focusables = () =>
-			Array.from(
-				drawerEl!.querySelectorAll<HTMLElement>(
-					'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-				)
-			);
-		focusables()[0]?.focus();
-
-		function onKey(e: KeyboardEvent) {
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				closeDrawer();
-				return;
-			}
-			if (e.key !== 'Tab') return;
-			const list = focusables();
-			if (list.length === 0) return;
-			const first = list[0];
-			const last = list[list.length - 1];
-			if (e.shiftKey && document.activeElement === first) {
-				e.preventDefault();
-				last.focus();
-			} else if (!e.shiftKey && document.activeElement === last) {
-				e.preventDefault();
-				first.focus();
-			}
-		}
-		document.addEventListener('keydown', onKey);
-		return () => document.removeEventListener('keydown', onKey);
-	});
-
-	function keyFor(item: SidebarItem, i: number): string {
-		return item.href ?? `${item.label}-${i}`;
 	}
 </script>
 
-<!-- Mobile hamburger — only visible at narrow widths -->
-<button
-	class="sb-hamburger"
-	bind:this={triggerEl}
-	onclick={openDrawer}
-	aria-label="Open {ariaLabel}"
-	aria-expanded={mobileOpen}
-	type="button"
->
-	<svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22">
-		<path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-	</svg>
-</button>
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 
-{#if mobileOpen}
-	<!-- Backdrop: click to dismiss the drawer -->
-	<div
-		class="sb-backdrop"
-		onclick={closeDrawer}
-		role="presentation"
-	></div>
-{/if}
+	let { links, activeHref = '', title = 'Menu', collapsed = $bindable(false) }: SidebarProps = $props();
 
-<nav
-	bind:this={drawerEl}
-	class="sb-rail"
-	class:collapsed
-	class:mobile-open={mobileOpen}
-	aria-label={ariaLabel}
-	role={mobileOpen ? 'dialog' : undefined}
-	aria-modal={mobileOpen ? 'true' : undefined}
->
-	<div class="sb-head">
-		{#if !collapsed}<span class="sb-title">{title}</span>{/if}
-		<button
-			class="sb-collapse"
-			onclick={toggleCollapsed}
-			aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-			aria-pressed={collapsed}
-			type="button"
-		>
-			<svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" class:flip={collapsed}>
-				<path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-			</svg>
-		</button>
-		<!-- Close button — only meaningful in the mobile drawer -->
-		<button class="sb-close" onclick={closeDrawer} aria-label="Close {ariaLabel}" type="button">
-			<svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
-				<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-			</svg>
-		</button>
-	</div>
+	const id = $props.id();
+	let menu: HTMLDialogElement;
+	let foldButton: HTMLButtonElement;
+	const entries = $derived(links.filter(item => !item.links || item.links.length));
 
-	<ul class="sb-list">
-		{#each items as item, i (keyFor(item, i))}
-			{@const key = keyFor(item, i)}
-			<li class="sb-item">
-				{#if item.children?.length}
-					<button
-						class="sb-link sb-group"
-						onclick={() => toggleGroup(key, item)}
-						aria-expanded={isGroupOpen(item, key)}
-						type="button"
-					>
-						{#if item.icon}<span class="sb-icon" aria-hidden="true">{item.icon}</span>{/if}
-						{#if !collapsed}<span class="sb-label">{item.label}</span>{/if}
-						{#if !collapsed}
-							<svg class="sb-chev" class:open={isGroupOpen(item, key)} viewBox="0 0 24 24" aria-hidden="true" width="14" height="14">
-								<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-							</svg>
-						{/if}
-						{#if collapsed}<span class="sb-tooltip">{item.label}</span>{/if}
-					</button>
-					{#if isGroupOpen(item, key) && !collapsed}
-						<ul class="sb-sublist">
-							{#each item.children as child, ci (child.href ?? `${child.label}-${ci}`)}
-								<li>
-									<a
-										class="sb-link sb-sublink"
-										href={child.href}
-										aria-current={child.href === activeHref ? 'page' : undefined}
-										class:active={child.href === activeHref}
-									>
-										{#if child.icon}<span class="sb-icon" aria-hidden="true">{child.icon}</span>{/if}
-										<span class="sb-label">{child.label}</span>
-									</a>
-								</li>
+	const isCurrent = (item: SidebarItem) => activeHref !== '' && item.href === activeHref;
+
+	// A folded strip has no room for a group's links, so unfold at that group.
+	async function unfoldAt(event: MouseEvent & { currentTarget: HTMLElement }) {
+		if (!collapsed) return;
+		event.preventDefault(); // Or the group would close again if it was open.
+		const group = event.currentTarget.parentElement as HTMLDetailsElement;
+		collapsed = false;
+		group.open = true;
+		await tick();
+		group.scrollIntoView?.({ block: 'nearest' });
+	}
+
+	function openMenu(event: MouseEvent) {
+		event.preventDefault(); // Or newer browsers would open it a second time.
+		menu.showModal();
+	}
+
+	/** Closes the menu after a click on a link, or outside. The menu is on the left, so outside is to its right. */
+	function onMenuClick(event: MouseEvent) {
+		if (event.offsetX > menu.offsetWidth || (event.target as Element).closest('a')) menu.close();
+	}
+
+	// The page can change in other ways, such as the browser's Back button.
+	let lastPage: string | undefined;
+	$effect(() => {
+		if (lastPage !== undefined && lastPage !== activeHref) menu.close();
+		lastPage = activeHref;
+	});
+
+	// Turning a tablet can make the screen wide while the menu is open.
+	const wide = new MediaQuery('min-width: 641px');
+	$effect(() => {
+		if (!wide.current || !menu.open) return;
+		// The phone trigger disappears. Give its keyboard user the rail control.
+		const inside = menu.contains(document.activeElement);
+		menu.close();
+		if (inside) foldButton.focus();
+	});
+</script>
+
+{#snippet words({ label, icon }: SidebarItem)}
+	<span class={['icon', { initial: !icon }]} aria-hidden="true">
+		{#if typeof icon === 'function'}{@render icon()}{:else}{icon ?? label.charAt(0)}{/if}
+	</span>
+	<span class="label">{label}</span>
+{/snippet}
+
+{#snippet link(item: SidebarItem)}
+	<a class="tfe-sidebar-row" href={item.href} aria-current={isCurrent(item) ? 'page' : undefined}>
+		{@render words(item)}
+	</a>
+{/snippet}
+
+<!-- The same list is used in the sidebar and in the phone menu. -->
+{#snippet list(folded: boolean)}
+	<ul>
+		{#each entries as item, i (i)}
+			<li>
+				{#if item.links}
+					<details open={item.links.some(isCurrent)}>
+						<summary
+							class={['tfe-sidebar-row', { 'has-current': item.links.some(isCurrent) }]}
+							onclick={folded ? unfoldAt : undefined}
+						>
+							{@render words(item)}
+							<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+						</summary>
+						<ul>
+							{#each item.links as child, j (j)}
+								<li>{@render link(child)}</li>
 							{/each}
 						</ul>
-					{/if}
+					</details>
 				{:else}
-					<a
-						class="sb-link"
-						href={item.href}
-						aria-current={item.href === activeHref ? 'page' : undefined}
-						class:active={item.href === activeHref}
-					>
-						{#if item.icon}<span class="sb-icon" aria-hidden="true">{item.icon}</span>{/if}
-						{#if !collapsed}<span class="sb-label">{item.label}</span>{/if}
-						{#if collapsed}<span class="sb-tooltip">{item.label}</span>{/if}
-					</a>
+					{@render link(item)}
 				{/if}
 			</li>
 		{/each}
 	</ul>
+{/snippet}
+
+<!-- On a phone: a menu button. "command" opens the menu before any JavaScript arrives, in newer browsers. -->
+{#if entries.length}
+	<button
+		type="button"
+		class="sidebar menu-button"
+		aria-label="Open {title}"
+		command="show-modal"
+		commandfor={id}
+		onclick={openMenu}
+	>
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+	</button>
+{/if}
+
+<!-- A <dialog> keeps the keyboard inside, closes on Escape, and goes back to the button afterwards. -->
+<dialog bind:this={menu} {id} class="sidebar phone-menu" aria-label={title} onclick={onMenuClick}>
+	<div class="head">
+		<span class="title">{title}</span>
+		<button
+			type="button"
+			class="round"
+			aria-label="Close {title}"
+			command="close"
+			commandfor={id}
+			onclick={() => menu.close()}
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+		</button>
+	</div>
+	<nav aria-label={title}>{@render list(false)}</nav>
+</dialog>
+
+<!-- Everywhere else: the sidebar itself. -->
+<nav class={['sidebar rail', { collapsed }]} aria-label={title}>
+	<div class="head">
+		<span class="title">{title}</span>
+		<button
+			type="button"
+			class="round"
+			bind:this={foldButton}
+			aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+			onclick={() => (collapsed = !collapsed)}
+		>
+			<svg class="fold" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+		</button>
+	</div>
+	{@render list(collapsed)}
 </nav>
 
 <style>
-	/* Theme tokens — light defaults, overridden for dark scheme below. */
-	.sb-rail {
-		--sb-bg: #ffffff;
-		--sb-fg: #1f2430;
-		--sb-muted: #5b6472;
-		--sb-border: #e6e8ec;
-		--sb-hover: #f1f3f7;
-		--sb-active-bg: #eef2ff;
-		--sb-active-fg: #4338ca;
-		--sb-accent: #6366f1;
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.sidebar {
+		color-scheme: light dark;
+		--sidebar-bg: var(--sb-bg, light-dark(#ffffff, #14161c));
+		--sidebar-fg: var(--sb-fg, light-dark(#1f2430, #e7eaf0));
+		--sidebar-line: var(--sb-border, light-dark(#e6e8ec, #2b303b));
+		--sidebar-accent: var(--sb-accent, light-dark(#4f46e5, #818cf8));
+		--sidebar-lit: color-mix(in srgb, var(--sidebar-fg) 7%, transparent);
+		box-sizing: border-box;
+		background: var(--sidebar-bg);
+		color: var(--sidebar-fg);
+	}
+	:global([data-theme='light']) .sidebar {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .sidebar {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .sidebar {
+		color-scheme: light;
+	}
 
+	/* As tall as the screen, or its box if that is shorter, and it stays put as the page scrolls. */
+	.rail {
+		--wide: min(15.5rem, 45vw);
+		overflow: hidden;
+		position: sticky;
+		top: 0;
 		display: flex;
+		flex: none;
 		flex-direction: column;
-		width: 248px;
-		height: 100%;
-		background: var(--sb-bg);
-		color: var(--sb-fg);
-		border-right: 1px solid var(--sb-border);
-		box-sizing: border-box;
-		transition: width 0.22s ease;
-		overflow: hidden;
+		width: var(--wide);
+		height: 100dvh;
+		max-height: 100%;
+		border-right: 1px solid var(--sidebar-line);
 	}
-	.sb-rail.collapsed {
-		width: 64px;
+	/* Sizes are in rem, so the strip grows with the visitor's text size. */
+	.rail.collapsed {
+		width: 5.5rem;
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.sb-rail {
-			--sb-bg: #14161c;
-			--sb-fg: #e7eaf0;
-			--sb-muted: #98a2b3;
-			--sb-border: #262a33;
-			--sb-hover: #1d2129;
-			--sb-active-bg: #1e1b4b;
-			--sb-active-fg: #c7d2fe;
-			--sb-accent: #818cf8;
-		}
-	}
-
-	.sb-head {
+	.head {
 		display: flex;
+		flex: none;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem;
-		border-bottom: 1px solid var(--sb-border);
-		min-height: 56px;
-		box-sizing: border-box;
+		padding: 0.5rem 0.6rem 0.5rem 1.25rem;
+		border-bottom: 1px solid var(--sidebar-line);
 	}
-	.sb-title {
-		font-weight: 700;
-		font-size: 0.95rem;
+	.title {
 		flex: 1;
-		white-space: nowrap;
+		min-width: 0;
 		overflow: hidden;
+		font-weight: 700;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
-	.sb-collapse,
-	.sb-close,
-	.sb-hamburger {
-		display: inline-flex;
-		align-items: center;
+	.collapsed .head {
 		justify-content: center;
-		background: transparent;
-		border: 1px solid var(--sb-border, #e6e8ec);
-		border-radius: 8px;
-		color: inherit;
-		cursor: pointer;
-		padding: 0.35rem;
-		transition: background 0.15s ease;
-	}
-	.sb-collapse:hover,
-	.sb-close:hover,
-	.sb-hamburger:hover {
-		background: var(--sb-hover);
-	}
-	.sb-collapse svg.flip {
-		transform: rotate(180deg);
-	}
-	.sb-rail.collapsed .sb-head {
-		justify-content: center;
-	}
-	/* Close button is only for the mobile drawer */
-	.sb-close {
-		display: none;
+		padding-inline: 0;
 	}
 
-	.sb-list {
-		list-style: none;
+	.rail > ul,
+	.phone-menu nav {
+		flex: 1;
+		min-height: 0;
+		overflow: hidden auto;
+		overscroll-behavior: contain;
+	}
+	/* The list is full width from the start, so words don't squash while the strip slides open. */
+	.rail:not(.collapsed) > ul {
+		box-sizing: border-box;
+		width: calc(var(--wide) - 1px);
+	}
+	ul {
 		margin: 0;
 		padding: 0.5rem;
-		flex: 1;
-		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-	}
-	.sb-sublist {
 		list-style: none;
-		margin: 0.15rem 0 0.15rem 0;
-		padding: 0 0 0 1.5rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
+	}
+	details ul {
+		padding: 0 0 0.25rem 2rem;
 	}
 
-	.sb-link {
+	.tfe-sidebar-row,
+	.round,
+	.menu-button {
+		min-width: 44px;
+		min-height: 44px; /* Big enough for a thumb. */
+		border-radius: 0.6rem;
+		cursor: pointer;
+	}
+	.tfe-sidebar-row {
 		position: relative;
 		display: flex;
-		align-items: center;
-		gap: 0.7rem;
-		width: 100%;
-		padding: 0.55rem 0.6rem;
-		border: none;
-		background: transparent;
-		color: var(--sb-fg);
-		font: inherit;
-		font-size: 0.9rem;
-		text-align: left;
-		text-decoration: none;
-		border-radius: 8px;
-		cursor: pointer;
 		box-sizing: border-box;
-		transition: background 0.15s ease, color 0.15s ease;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.4rem 0.75rem;
+		color: inherit;
+		font-size: 0.875rem;
+		text-decoration: none;
+		list-style: none;
 	}
-	.sb-link:hover {
-		background: var(--sb-hover);
+	/* Hides the little triangle older Safari adds to a group. */
+	summary::-webkit-details-marker {
+		display: none;
 	}
-	.sb-link.active {
-		background: var(--sb-active-bg);
-		color: var(--sb-active-fg);
-		font-weight: 600;
-	}
-	.sb-link.active::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 0.35rem;
-		bottom: 0.35rem;
-		width: 3px;
-		border-radius: 0 3px 3px 0;
-		background: var(--sb-accent);
-	}
-	.sb-link:focus-visible {
-		outline: 2px solid var(--sb-accent);
-		outline-offset: 2px;
-	}
-	.sb-icon {
-		flex: 0 0 auto;
-		width: 1.4rem;
-		text-align: center;
+	.icon {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
 		font-size: 1.05rem;
 		line-height: 1;
 	}
-	.sb-label {
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+	.initial {
+		border: 1px solid var(--sidebar-line);
+		border-radius: 50%;
+		font-size: 0.75rem;
+		font-weight: 700;
 	}
-	.sb-sublink {
-		font-size: 0.85rem;
-		color: var(--sb-muted);
-		padding: 0.4rem 0.6rem;
+	.label {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		hyphens: auto;
 	}
-	.sb-chev {
+
+	.round,
+	.menu-button {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+	}
+	svg {
+		flex: none;
+		width: 1.25rem;
+		height: 1.25rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	@media (hover: hover) {
+		:is(.tfe-sidebar-row, .round, .menu-button):hover {
+			background: var(--sidebar-lit);
+		}
+	}
+	:is(.tfe-sidebar-row, .round, .menu-button):focus-visible {
+		outline: 2px solid var(--sidebar-accent);
+		outline-offset: -2px;
+	}
+
+	/* The current page, and the folded group that holds it. */
+	.tfe-sidebar-row[aria-current],
+	.collapsed .has-current {
+		background: color-mix(in srgb, var(--sidebar-accent) 15%, transparent);
+		box-shadow: inset 3px 0 var(--sidebar-accent);
+		font-weight: 700;
+	}
+
+	.arrow {
+		width: 1rem;
 		margin-left: auto;
-		transition: transform 0.18s ease;
 	}
-	.sb-chev.open {
-		transform: rotate(180deg);
+	details[open] .arrow {
+		rotate: 180deg;
 	}
 
-	.sb-rail.collapsed .sb-link {
+	/* Folded: the word goes under its icon, on two lines if it needs them. */
+	.collapsed .tfe-sidebar-row {
+		flex-direction: column;
 		justify-content: center;
-		padding: 0.55rem 0;
+		gap: 0.2rem;
+		padding-inline: 0.15rem;
+		font-size: 0.6875rem;
+		line-height: 1.25;
+		text-align: center;
 	}
-
-	/* Tooltip — only rendered/shown when collapsed */
-	.sb-tooltip {
-		position: absolute;
-		left: calc(100% + 8px);
-		top: 50%;
-		transform: translateY(-50%) scale(0.96);
-		background: var(--sb-fg);
-		color: var(--sb-bg);
-		padding: 0.3rem 0.55rem;
-		border-radius: 6px;
-		font-size: 0.78rem;
-		white-space: nowrap;
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.12s ease, transform 0.12s ease;
-		z-index: 20;
+	.collapsed .label {
+		max-width: 100%;
 	}
-	.sb-link:hover .sb-tooltip,
-	.sb-link:focus-visible .sb-tooltip {
-		opacity: 1;
-		transform: translateY(-50%) scale(1);
-	}
-
-	/* --- Mobile hamburger + drawer ------------------------------------- */
-	.sb-hamburger {
+	.collapsed .title,
+	.collapsed .arrow,
+	.collapsed details ul {
 		display: none;
-		position: absolute;
-		top: 0.6rem;
-		left: 0.6rem;
-		z-index: 40;
-		background: var(--sb-bg, #fff);
-		color: var(--sb-fg, #1f2430);
 	}
-	.sb-backdrop {
-		position: absolute;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.45);
-		z-index: 30;
-		animation: sb-fade 0.18s ease;
+	.collapsed ul {
+		padding-inline: 0.3rem;
 	}
-	@keyframes sb-fade {
-		from {
-			opacity: 0;
-		}
+	.collapsed .fold {
+		rotate: 180deg;
 	}
 
-	/* Containing-block-aware mobile mode: the rail goes off-canvas inside
-	   its positioned ancestor, not the viewport. */
+	/* -- Phones -- */
+	.menu-button {
+		display: none;
+		margin: 0.5rem;
+		border: 1px solid var(--sidebar-line);
+	}
 	@media (max-width: 640px) {
-		.sb-hamburger {
-			display: inline-flex;
-		}
-		.sb-rail {
-			position: absolute;
-			top: 0;
-			bottom: 0;
-			left: 0;
-			width: 248px;
-			z-index: 35;
-			transform: translateX(-110%);
-			transition: transform 0.24s ease;
-			box-shadow: 4px 0 24px rgba(0, 0, 0, 0.25);
-		}
-		.sb-rail.collapsed {
-			width: 248px; /* drawer is always full width when open */
-		}
-		.sb-rail.mobile-open {
-			transform: translateX(0);
-		}
-		.sb-rail .sb-collapse {
-			display: none; /* collapse toggle is desktop-only */
-		}
-		.sb-close {
-			display: inline-flex;
-		}
-		.sb-rail .sb-label {
-			display: inline; /* always show labels in the drawer */
-		}
-		.sb-tooltip {
+		.rail {
 			display: none;
 		}
+		.menu-button {
+			display: grid;
+		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.sb-rail,
-		.sb-chev,
-		.sb-tooltip,
-		.sb-collapse svg {
-			transition: none;
+	.phone-menu {
+		inset: 0 auto 0 0;
+		width: min(18.75rem, 85vw);
+		max-width: none;
+		height: 100dvh;
+		max-height: none;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		translate: -100% 0;
+	}
+	.phone-menu[open] {
+		display: flex;
+		flex-direction: column;
+		translate: none;
+	}
+	.phone-menu::backdrop {
+		background: rgb(0 0 0 / 0.45);
+	}
+	/* Hold the page still while the menu is open. */
+	:global(html:has(.phone-menu[open])) {
+		overflow: hidden;
+	}
+
+	/* "display" and "overlay" keep the menu on the screen until it has slid away. Older browsers just close it. */
+	@media (prefers-reduced-motion: no-preference) {
+		.rail {
+			transition: width 0.22s ease-out;
 		}
-		.sb-backdrop {
-			animation: none;
+		.phone-menu {
+			transition:
+				translate 0.25s ease-out,
+				display 0.25s allow-discrete,
+				overlay 0.25s allow-discrete;
+		}
+		@starting-style {
+			.phone-menu[open] {
+				translate: -100% 0;
+			}
 		}
 	}
 </style>

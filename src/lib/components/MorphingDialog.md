@@ -1,321 +1,236 @@
-# MorphingDialog — Technical Logic Explainer
+# MorphingDialog
 
 ## What Does It Do? (Plain English)
 
-MorphingDialog is a modal dialog that doesn't just appear — it grows out of the element you clicked. Click a card, and the card visually expands and transforms into the dialog at the centre of the screen; close the dialog, and it shrinks back into the card. The trigger and the dialog are visually the *same* object, just at different sizes and positions, which gives the user a continuous spatial cue about where the content came from.
+You press something, and it grows into a dialog. You close it, and it shrinks back to where it came from.
 
-Think of it as the visual sleight-of-hand from iOS or macOS, where tapping an album cover doesn't open a separate detail view — the cover itself zooms up and becomes the detail view.
+**Which one do you need?**
+
+- **MorphingDialog:** somebody presses a thing to see more of that same thing. The movement says "this is the one you pressed".
+- **A plain `<dialog>`:** a question or a form that didn't come from anywhere in particular.
+- **Drawer:** a menu or some settings, sliding in from the edge.
+- **ExpandingCard:** more words in the same place, with no need to cover the page.
+- **Lightbox:** pictures to look through, one after another.
+
+**Think of it like:** knocking on a door. The door opens, you have a look inside, and when it shuts you're still standing on the same street.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  open               = false                              // bindable
-  phase              ∈ { 'idle', 'morphing-open', 'open', 'morphing-close' }
-  triggerRect        = null | DOMRect                      // captured at click
-  triggerEl          = bound trigger wrapper
-  dialogEl           = bound dialog element
-  unlockScroll       = null | () => void                   // from scrollLock util
-  previousFocus      = null | HTMLElement
-  prefersReducedMotion = boolean
+when somebody presses the button:
+  if the browser can't do the movement, or they've asked for less of it:
+    open the dialog
+  otherwise:
+    name the button, and let the browser take a picture
+    open the dialog, and move the name to it
+    the browser takes another picture, and turns one into the other
 
-events:
-  on trigger click:
-    if phase !== 'idle': return
-    triggerRect   = triggerEl.getBoundingClientRect()
-    previousFocus = document.activeElement
-    unlockScroll  = lockScroll()
-    open          = true
-
-    if prefersReducedMotion:
-      phase = 'open'
-      requestAnimationFrame(focusDialog)
-    else:
-      phase = 'morphing-open'
-      setTimeout(() => { phase = 'open'; focusDialog() }, duration)
-
-  on close request (Escape, overlay click, or close button):
-    if phase !== 'open': return
-
-    if prefersReducedMotion:
-      phase = 'idle'; open = false; cleanup()
-    else:
-      triggerRect = triggerEl.getBoundingClientRect()      // re-measure (scroll may have shifted it)
-      phase = 'morphing-close'
-      setTimeout(() => { phase = 'idle'; open = false; cleanup() }, duration)
-
-  on Tab / Shift+Tab while phase === 'open':
-    cycle focus inside the dialog (focus trap)
-
-  on Escape (if closeOnEscape):
-    request close
-
-  on overlay click (if closeOnOverlay AND target === currentTarget):
-    request close
-
-cleanup():
-  unlockScroll?.()
-  previousFocus?.focus()
+closing does the same, the other way round
 ```
 
-The dialog renders only while `phase !== 'idle'`. Each phase corresponds to a different CSS class on the dialog element (`--at-trigger`, `--at-center`, `--closing`), and CSS transitions handle the actual morph between sizes and positions.
+## The Browser Does Most of It
 
-## The Core Concept: Geometry Capture + CSS Variable Choreography
+It's a real `<dialog>`. The browser moves the keyboard into it, keeps it off the page behind, closes it with Esc, and puts the keyboard back afterwards.
 
-A traditional modal animates `opacity` and maybe a small `scale`. MorphingDialog animates `top`, `left`, `width`, `height`, and `border-radius` from the trigger's exact rect to the dialog's centred final size. The trick is making the browser do all the maths via CSS variables.
+The browser draws the movement too, with something called a view transition. It takes a picture before and after, and pairs up whatever has the same name in both. So only the button and the dialog that are moving ever have a name.
 
-At click time, the component captures the trigger's bounding rect:
+## Before the JavaScript Arrives
 
-```
-triggerRect = triggerEl.getBoundingClientRect()
-// triggerRect = { top: 124, left: 56, width: 200, height: 80, ... }
-```
+The button you make gets `command="show-modal"`, which tells newer browsers to open the dialog by themselves. So it works straight away, without the movement. Once our JavaScript is here, it takes over and adds that.
 
-It then writes those values as CSS custom properties on the dialog element:
+For this to work, what's inside the dialog is always on the page, just hidden. Two things follow from that:
 
-```
---morph-start-x: 56px;
---morph-start-y: 124px;
---morph-start-w: 200px;
---morph-start-h: 80px;
---morph-duration: 400ms;
---morph-easing:   cubic-bezier(0.4, 0, 0.2, 1);
-```
+- **What people type is still there** if they close it by mistake.
+- **A video carries on playing,** so stop it when the dialog closes:
 
-The dialog's CSS uses these variables as the *starting* values for the transition:
+```svelte
+<script lang="ts">
+	import MorphingDialog from '#lib/components/MorphingDialog.svelte';
 
-```css
-.morphing-dialog {
-  position: fixed;
-  top:    var(--morph-start-y);
-  left:   var(--morph-start-x);
-  width:  var(--morph-start-w);
-  height: var(--morph-start-h);
-  border-radius: 8px;
+	let open = $state(false);
+	let film: HTMLVideoElement;
 
-  transition:
-    top    var(--morph-duration) var(--morph-easing),
-    left   var(--morph-duration) var(--morph-easing),
-    width  var(--morph-duration) var(--morph-easing),
-    height var(--morph-duration) var(--morph-easing),
-    border-radius var(--morph-duration) var(--morph-easing);
-}
+	$effect(() => {
+		if (!open) film.pause();
+	});
+</script>
+
+<MorphingDialog label="The goose film" bind:open>
+	{#snippet trigger(props)}
+		<button type="button" {...props}>Watch the film</button>
+	{/snippet}
+
+	<video bind:this={film} src="/goose.mp4" controls></video>
+</MorphingDialog>
 ```
 
-A keyframe animation (`morph-to-center`) then sweeps those properties to the centred final size:
+If something is heavy, put `{#if open}` round it, and it's only there while the dialog is open. It then has to wait for the JavaScript.
 
-```css
-@keyframes morph-to-center {
-  0%   { /* trigger position via vars */ }
-  100% {
-    position: fixed;
-    top: 50%; left: 50%;
-    transform: translate(-50%, -50%);
-    width:  min(var(--dialog-width, 560px), calc(100vw - 2rem));
-    height: auto;
-    border-radius: var(--dialog-radius, 16px);
-  }
-}
+## If They Close It Half Way Through
+
+Esc, the × and a press outside always close it, so nobody gets locked in. What they've typed is still there, so there's no need to ask if they're sure. Just tell them:
+
+```svelte
+<script lang="ts">
+	import MorphingDialog from '#lib/components/MorphingDialog.svelte';
+
+	let open = $state(false);
+	let letter = $state('');
+</script>
+
+<MorphingDialog label="Write to the goose" bind:open>
+	{#snippet trigger(props)}
+		<button type="button" {...props}>Write a letter</button>
+	{/snippet}
+
+	<textarea bind:value={letter} aria-label="Your letter"></textarea>
+</MorphingDialog>
+
+<p role="status">{letter && !open ? 'Your letter’s still in there. You haven’t sent it yet.' : ''}</p>
 ```
 
-The result: the dialog box paints at the trigger's rect, then animates over `duration` ms to a centred box of size `dialogWidth`. On close, the same variables are re-read (in case the page has scrolled) and the dialog animates back.
+## A Row of Cards That Open
 
-```
-phase: idle             phase: morphing-open      phase: open
-nothing rendered    →   ┌─────────────┐       →    ┌───────────────────┐
-                        │             │            │                   │
-                        │  trigger    │            │   centred dialog  │
-                        │  rect       │            │   (full content)  │
-                        └─────────────┘            │                   │
-                                                   └───────────────────┘
-                        animates ──────────────────▶
-```
+Put several in a list, and let the browser scroll it. This is all it takes to have cards that people can flick through, then press to read more:
 
-## Focus Trapping
+```svelte
+<script lang="ts">
+	import MorphingDialog from '#lib/components/MorphingDialog.svelte';
 
-When the dialog opens, focus moves to the first focusable element inside. While open, Tab and Shift+Tab cycle focus inside the dialog only. On close, focus returns to whoever had it before the dialog opened — typically the trigger.
+	const things = [
+		{ icon: '🧦', title: 'One sock', story: 'Last seen going into a washing machine.' },
+		{ icon: '🔑', title: 'A key', story: 'We’ve tried every door in the building.' },
+		{ icon: '🥄', title: 'The good spoon', story: 'Every house has one.' }
+	];
 
-```
-[trigger] ── click ──▶ [dialog opens]
-                              │
-                              ▼
-                      first focusable inside dialog gets focus
-                              │
-                              ▼
-                Tab        ──▶ next focusable
-                Shift+Tab  ──▶ prev focusable
-                Tab on last     ──▶ wrap to first
-                Shift+Tab first ──▶ wrap to last
-                              │
-                  Escape / overlay click / close button
-                              │
-                              ▼
-                      [dialog closes, animation runs]
-                              │
-                              ▼
-                      previousFocus.focus()  // back to trigger
-```
+	// Safari can leave a card half hidden when someone reaches it with Tab.
+	function showAll(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+</script>
 
-The focus trap is implemented inline in the global `keydown` handler:
+<ul role="list">
+	{#each things as { icon, title, story } (title)}
+		<li>
+			<MorphingDialog label={title}>
+				{#snippet trigger(props)}
+					<button type="button" onkeyup={showAll} {...props}>{icon} {title}</button>
+				{/snippet}
+				<h2>{title}</h2>
+				<p>{story}</p>
+			</MorphingDialog>
+		</li>
+	{/each}
+</ul>
 
-```
-on keydown Tab AND phase === 'open':
-  focusables = dialogEl.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-  if focusables empty: return
-  first = focusables[0]; last = focusables[last index]
-  if Shift+Tab AND active === first: preventDefault; last.focus()
-  if Tab       AND active === last:  preventDefault; first.focus()
-```
-
-The dialog itself carries `tabindex="-1"` so it can receive programmatic focus when there's no focusable content inside (e.g. a read-only confirmation message).
-
-Scroll-locking is delegated to a shared utility (`$lib/scrollLock`) that snapshot-and-restores `body.style.overflow`, so a stylesheet that explicitly sets `body { overflow: scroll; }` is preserved on close.
-
-## CSS Animation Strategy
-
-Two transitions run in parallel:
-
-1. **Dialog box morph** — `top`, `left`, `width`, `height`, `border-radius` driven by either the keyframe (open) or class change (close), all using the same `--morph-duration` and `--morph-easing`.
-2. **Overlay fade** — `background-color` and `backdrop-filter: blur(...)` transition between transparent and the configured `overlayColor`/`overlayBlur`. Same duration and easing.
-
-```css
-.morphing-overlay {
-  background-color: transparent;
-  backdrop-filter: blur(0px);
-  transition:
-    background-color var(--morph-duration) var(--morph-easing),
-    backdrop-filter  var(--morph-duration) var(--morph-easing);
-}
-
-.morphing-overlay--visible {
-  background-color: var(--overlay-color);
-  backdrop-filter: blur(var(--overlay-blur));
-}
+<style>
+	ul {
+		display: flex;
+		gap: 1rem;
+		margin: 0;
+		padding: 0.5rem;
+		overflow-x: auto;
+		overscroll-behavior-x: contain; /* Swiping past the end shouldn't go Back a page. */
+		scroll-snap-type: x proximity; /* Stops neatly on a card. */
+		scroll-padding: 0.5rem;
+		list-style: none;
+	}
+	li {
+		flex: none;
+		scroll-snap-align: start;
+	}
+	button {
+		width: min(12rem, 80vw); /* So a card still fits when the text is large. */
+		height: 14rem;
+		border: 1px solid;
+		border-radius: 0.75rem;
+	}
+</style>
 ```
 
-`reduced-motion` shortcuts the entire morph: `setTimeout(... duration)` is never queued; the dialog jumps from `idle` straight to `open` and back. The CSS layer also respects the preference:
+If the row moves while a card is open, the dialog shrinks back to wherever that card is now. We don't have to do anything for that: the browser looks for the card at the moment it closes.
 
-```css
-@media (prefers-reduced-motion: reduce) {
-  .morphing-dialog,
-  .morphing-overlay {
-    transition-duration: 0ms !important;
-    animation-duration:  0ms !important;
-  }
-}
-```
+### Coming From the Old MomentumSlider
 
-`!important` is needed because the inline `style` attribute (which carries `--morph-duration: 400ms`) would otherwise win.
+MomentumSlider doesn't open its cards any more. For that, use this.
 
-## Distinct From Drawer
+| The old MomentumSlider | Here |
+| --- | --- |
+| Dragging, flicking and stopping on a card, by hand and with GSAP | The browser scrolls the row. |
+| `items` | Your own list, and your own cards. |
+| `cardWidth`, `cardGap` | `width` on the button, and `gap` on the list. |
+| `onSelect`, `initialIndex`, the "1 / 5" underneath | Not here. The row scrolls like any other. |
+| `onExpand` | `bind:open` on the dialog. |
+| Cards that tilt away at the sides | Not here. |
+| Dragging the row with a mouse | Not here. A mouse wheel with Shift, a trackpad or the scrollbar moves it. |
 
-Both are dismissable modal layers, but they're built for different jobs:
+## Colours and Size
 
-- **Drawer** slides in from a screen edge. Used when the relationship to the rest of the page is "this overlays everything from the side". Origin: an edge of the viewport.
-- **MorphingDialog** animates from the trigger element itself. Used when the relationship is "this expanded view is *that* card you tapped". Origin: a specific DOM element on the page.
+It follows the page's light or dark theme. Set `--dialog-width` on something around it to change the width: `--dialog-width: 26rem`. It always leaves a gap at the edges of the screen.
 
-If you want to "expand a card into a detail view that visually grew out of the card", reach for MorphingDialog. If you want a side panel with filters or a navigation menu, reach for Drawer.
+The speed, the corners and the colours are near the bottom of the file, and the file's yours now.
+
+**If the page jumps sideways as it opens,** that's the scrollbar going away. Put `scrollbar-gutter: stable` on `html` in your own CSS, and the space stays.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `ariaLabel`, `ariaLabelledBy` | `label`, which is required |
+| `dialogWidth="420px"` | `--dialog-width: 420px` on something around it |
+| `duration`, `easing`, `overlayColor`, `overlayBlur`, `dialogHeight`, `borderRadius` | Change them in the file |
+| `closeOnEscape`, `closeOnOverlay` | Gone. See "If They Close It Half Way Through" |
+| `class` | Put a `<div>` with your class inside |
+| What's inside was removed when it closed | It's always there. See "Before the JavaScript Arrives" |
+| A box around your button | Gone, so a card can be as wide as you like |
 
 ## State Flow Diagram
 
 ```
-                     ┌────────────────────┐
-                     │   IDLE             │
-                     │   open  = false    │
-                     │   phase = 'idle'   │
-                     │   nothing rendered │
-                     └─────────┬──────────┘
-                               │ trigger click
-                               ▼
-                     ┌────────────────────────┐
-                     │   MORPHING OPEN        │
-                     │   phase = 'morphing-   │
-                     │           open'        │
-                     │   capture triggerRect  │
-                     │   snapshot focus       │
-                     │   lock scroll          │
-                     │   dialog grows from    │
-                     │   trigger to centre    │
-                     │   over `duration` ms   │
-                     └─────────┬──────────────┘
-                               │ duration elapsed (or instant if reducedMotion)
-                               ▼
-                     ┌────────────────────────┐
-                     │   OPEN                 │
-                     │   phase = 'open'       │
-                     │   dialog at centre     │
-                     │   focus inside dialog  │
-                     │   Tab cycles inside    │
-                     │   Escape closes        │
-                     │   overlay click closes │
-                     └─────────┬──────────────┘
-                               │ close request
-                               ▼
-                     ┌────────────────────────┐
-                     │   MORPHING CLOSE       │
-                     │   phase = 'morphing-   │
-                     │           close'       │
-                     │   re-measure trigger   │
-                     │   dialog shrinks back  │
-                     │   to trigger rect      │
-                     └─────────┬──────────────┘
-                               │ duration elapsed
-                               ▼
-                     ┌────────────────────────┐
-                     │   CLEANUP → IDLE       │
-                     │   unlockScroll         │
-                     │   previousFocus.focus()│
-                     │   open = false         │
-                     │   phase = 'idle'       │
-                     └────────────────────────┘
+          press the button, or open = true
+ closed ───────────────────────────────────► open
+   ▲           (the button grows)              │
+   └───────────────────────────────────────────┘
+      ×, Esc, a press outside, or open = false
+             (the dialog shrinks)
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `open` | `boolean` | `false` | Bindable. Whether the dialog is open. Parent can drive via `bind:open`. |
-| `duration` | `number` | `400` | Morph duration in ms. Applies to open and close. |
-| `easing` | `string` | `'cubic-bezier(0.4, 0, 0.2, 1)'` | CSS transition easing for the morph. |
-| `overlayColor` | `string` | `'rgba(0, 0, 0, 0.5)'` | Backdrop colour at full visibility. |
-| `overlayBlur` | `number` | `4` | Backdrop blur radius in pixels. |
-| `dialogWidth` | `string` | `'560px'` | Final width of the centred dialog. CSS length. Capped at `calc(100vw - 2rem)`. |
-| `dialogHeight` | `string` | `'auto'` | Final height of the centred dialog. CSS length or `'auto'`. |
-| `borderRadius` | `string` | `'16px'` | Border radius of the centred dialog. The morph interpolates from 8 px (trigger) to this value. |
-| `closeOnOverlay` | `boolean` | `true` | When false, clicking the backdrop does not close the dialog. |
-| `closeOnEscape` | `boolean` | `true` | When false, Escape does not close the dialog. |
-| `class` | `string` | `''` | Extra classes appended to the dialog. |
-| `trigger` | `Snippet<[{ onclick, 'aria-expanded', 'aria-haspopup' }]>` | required | The trigger element. The snippet receives props that must be spread onto whatever you render. |
-| `children` | `Snippet` | required | Dialog content. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `label` | `string` | — | What screen readers call the dialog. |
+| `trigger` | `Snippet` | — | What people press. Put the props it's given onto a `<button>`. |
+| `children` | `Snippet` | — | What's in the dialog. |
+| `open` | `boolean` | `false` | Opens and closes it from your own code, with `bind:open`. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| User scrolls the page while the dialog is open, then closes | Close handler re-measures `triggerRect` before starting the close morph. The dialog shrinks back to the trigger's *current* position, not its position at open time. |
-| Trigger element is removed from the DOM while open | `triggerEl` is null when close fires; the close morph runs to the last-known rect, then cleans up silently. No exception. |
-| Dialog opened from a deeply nested focused element | `previousFocus` snapshot captures the originally-focused element. On close, focus returns there — even if the trigger was a wrapper around a button, the inner button gets focus back. |
-| User has `prefers-reduced-motion: reduce` | Morph animations are skipped entirely. Open and close are instant state swaps; focus management still runs. |
-| Dialog content fills more than `100vh` | The dialog has `max-height: calc(100vh - 4rem)` and `overflow-y: auto`. Content scrolls inside the dialog without breaking the morph. |
-| `dialogWidth` larger than the viewport | Width clamps via `min(var(--dialog-width), calc(100vw - 2rem))`. The dialog never exceeds the viewport. |
-| `closeOnOverlay={false}` and `closeOnEscape={false}` | The only way to close is for the parent to flip `bind:open` to false, or for the user to click the rendered close button (always present). |
-| Multiple MorphingDialogs stacked | Each has its own `phase` state. The most-recently-opened dialog's overlay sits at `z-index: 9999`; older dialogs underneath stay at the same z-index. Stacked is supported but visually confusing — design accordingly. |
-| Server-side render | `phase` starts at `'idle'` and the conditional `{#if showDialog}` block renders nothing. No focus, no scroll lock, no reduced-motion check during SSR. |
+| Situation | What happens |
+|---|---|
+| A browser that can't do the movement | It opens and closes at once. |
+| Less motion | The same. |
+| Closed again before it's finished opening | The browser drops the first movement and starts the next. |
+| A long read | The dialog scrolls, and the × stays in the corner. |
+| Selecting some words and letting go outside | It stays open. |
+| One inside another | It works. Esc closes the top one first. |
+| Somebody holds Enter down | It opens once, or closes once. |
+| Your button has an `onclick` of its own | Put it after `{...props}`, and call `props.onclick(event)` in it too. |
+| It's inside a `<p>` | HTML doesn't allow a dialog in there. Use a `<div>`. |
+| High-contrast mode | It has a line round it. |
+| No JavaScript | It opens in newer browsers, without the movement. In older ones the button does nothing. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$bindable`, `$derived.by`, `$effect`, snippets, and `bind:this`.
-- **`$lib/scrollLock`** — shared utility that snapshots/restores `body.style.overflow`. Avoids hard-coded body manipulation across components.
-- Zero external dependencies — focus trap is hand-rolled, animation is pure CSS, the close-button SVG is inline.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/MorphingDialog.svelte         # implementation
-src/lib/components/MorphingDialog.md             # this file
-src/lib/components/MorphingDialog.test.ts        # vitest unit tests
-src/lib/components/MorphingDialogTest.svelte     # internal harness used by tests
-src/routes/morphingdialog/+page.svelte           # demo page
-src/lib/scrollLock.ts                            # shared body-overflow lock utility
-src/lib/types.ts                                 # MorphingDialogProps
+src/lib/components/MorphingDialog.svelte                    the component
+src/lib/components/MorphingDialog.md                        this guide
+src/lib/components/MorphingDialog.test.ts                   quick tests
+src/lib/components/MorphingDialogTestHarness.test.svelte    a small page for those tests
+src/routes/morphingdialog/+page.svelte                      the demo
+tests/morphingdialog.spec.ts                                tests in real browsers
 ```

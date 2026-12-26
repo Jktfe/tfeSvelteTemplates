@@ -1,275 +1,140 @@
 <!--
-  ============================================================
-  StatCard - KPI Card with Optional Trend
-  ============================================================
+  StatCard: a name, a number, and whether the change is good news.
 
-  🎯 WHAT IT DOES
-  Displays a single key metric — title, big number, and optional trend.
-  The trend automatically colours green for "good" or red for "bad" based
-  on the metric's `positiveDirection` (so a falling page-load time can
-  still read as good).
+    <StatCard title="Revenue" value="£12,450" delta="8.2%" deltaLabel="vs last week" />
+    <StatCard title="Errors" value={47} delta="-23%" good="down" />
 
-  ✨ FEATURES
-  • Auto-colours the delta (green for positive, red for negative, grey for flat)
-  • `positiveDirection` flips the colour map — for metrics where down = good
-  • Optional leading icon (snippet) and trailing footer label (e.g. "vs last week")
-  • Three sizes (sm / md / lg) for sidebars, dashboards, and hero KPIs
-  • Pure CSS — no observers, no animations beyond CSS transitions
-
-  ♿ ACCESSIBILITY
-  • Semantic structure: <article> with implicit heading from <h3>
-  • Trend is announced as text ("up 8.2 percent vs last week") via sr-only span
-  • Colour alone never carries meaning — there is always an accompanying ↑/↓ glyph
-  • Honours prefers-reduced-motion
-
-  📦 DEPENDENCIES
-  Zero external dependencies.
-
-  🎨 USAGE
-  <StatCard title="Revenue" value="£12,450" delta={8.2} deltaSuffix="%" deltaLabel="vs last week" />
-  <StatCard title="Page load" value="1.4s" delta={-12} deltaSuffix="%" positiveDirection="down" />
-  <StatCard title="Active users" value={4271} delta={0} deltaLabel="vs yesterday" />
-
-  📋 PROPS
-  | Prop              | Type                         | Default | Description |
-  |-------------------|------------------------------|---------|-------------|
-  | title             | string                       | ''      | Metric label |
-  | value             | string \| number              | ''      | The big number (pre-formatted by caller) |
-  | delta             | number                       | undefined | Trend value — sign drives the arrow |
-  | deltaSuffix       | string                       | ''      | E.g. '%' or 'pts' |
-  | deltaLabel        | string                       | ''      | Footer text (e.g. 'vs last week') |
-  | positiveDirection | 'up' \| 'down'                | 'up'    | Which direction is "good" |
-  | size              | 'sm' \| 'md' \| 'lg'           | 'md'    | Card size |
-  | icon              | Snippet                      | undefined | Leading icon |
-  | class             | string                       | ''      | Extra container classes |
-
-  ============================================================
+  Copy this file. It needs nothing else. StatCard.md has the rest.
 -->
-
-<script lang="ts">
+<script lang="ts" module>
 	import type { Snippet } from 'svelte';
 
-	export type StatCardSize = 'sm' | 'md' | 'lg';
-	export type StatCardDirection = 'up' | 'down';
-
-	interface Props {
-		title?: string;
+	export interface StatCardProps {
+		/** What the number is. */
+		title: string;
+		/** The number. A number gets commas; text is shown just as you wrote it. */
 		value?: string | number;
-		delta?: number;
-		deltaSuffix?: string;
+		/** How it has changed: '8.2%', '-3', '+£40', or a plain number. A minus sign means down. */
+		delta?: string | number | null;
+		/** A few words after the change: 'vs last week'. */
 		deltaLabel?: string;
-		positiveDirection?: StatCardDirection;
-		size?: StatCardSize;
-		icon?: Snippet;
-		class?: string;
+		/** Which way is good news. Use 'down' for things like errors and costs. */
+		good?: 'up' | 'down';
+		/** Whose commas and full stops to use for a number. */
+		locale?: string;
+		/** Shown in place of value, for a CountUp or anything else. */
+		children?: Snippet;
 	}
-
-	let {
-		title = '',
-		value = '',
-		delta,
-		deltaSuffix = '',
-		deltaLabel = '',
-		positiveDirection = 'up',
-		size = 'md',
-		icon,
-		class: extraClass = ''
-	}: Props = $props();
-
-	// Trend direction from delta sign — positive = up, negative = down, zero = flat.
-	let trend = $derived<'up' | 'down' | 'flat'>(
-		delta === undefined || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
-	);
-
-	// Sentiment: does the trend match what we consider "good"?
-	// For most metrics positiveDirection='up' so an upward trend reads positive.
-	// For metrics like load time, errors, costs — positiveDirection='down' inverts this.
-	let sentiment = $derived<'positive' | 'negative' | 'neutral'>(
-		trend === 'flat'
-			? 'neutral'
-			: trend === positiveDirection
-				? 'positive'
-				: 'negative'
-	);
-
-	// Absolute formatted delta for display (sign comes from the arrow glyph).
-	let deltaDisplay = $derived(
-		delta === undefined ? '' : `${Math.abs(delta)}${deltaSuffix}`
-	);
-
-	// Screen-reader sentence — colour-blind / non-visual users get the full picture.
-	let trendSrText = $derived(
-		delta === undefined
-			? ''
-			: trend === 'flat'
-				? `No change${deltaLabel ? ` ${deltaLabel}` : ''}`
-				: `${trend === 'up' ? 'Up' : 'Down'} ${deltaDisplay}${deltaLabel ? ` ${deltaLabel}` : ''}`
-	);
 </script>
 
-<article
-	class="stat-card stat-{size} {extraClass}"
-	data-trend={trend}
-	data-sentiment={sentiment}
->
-	<header class="stat-header">
-		{#if icon}
-			<span class="stat-icon" aria-hidden="true">
-				{@render icon()}
-			</span>
-		{/if}
-		<h3 class="stat-title">{title}</h3>
-	</header>
+<script lang="ts">
+	let { title, value = '', delta, deltaLabel = '', good = 'up', locale = 'en-GB', children }: StatCardProps = $props();
 
-	<div class="stat-value">{value}</div>
+	// The same words on the server and in the browser, wherever either of them is.
+	const shown = $derived(typeof value === 'number' ? value.toLocaleString(locale) : value);
 
-	{#if delta !== undefined}
-		<footer class="stat-footer">
-			<span class="stat-delta sentiment-{sentiment}">
-				<span class="stat-arrow" aria-hidden="true">
-					{#if trend === 'up'}↑{:else if trend === 'down'}↓{:else}—{/if}
+	const change = $derived.by(() => {
+		// A database may send a number, or nothing at all.
+		const text = typeof delta === 'number' ? (Number.isFinite(delta) ? delta.toLocaleString(locale) : '') : (delta?.trim() ?? '');
+		// Only a change if it starts with a number, after any sign and currency mark: not "new in 2024".
+		const number = text.match(/^[+\-−–—]?\s*\p{Sc}?\s*[+\-−–—]?(\.?\d[\d.,]*)/u)?.[1];
+		if (!number) return { text };
+		if (!/[1-9]/.test(number)) return { text: 'No change' };
+		// A keyboard types one minus sign, Intl another, and word processors swap in longer dashes.
+		const way = /^\D*[-−–—]/.test(text) ? 'down' : 'up';
+		return { text: text.replace(/^(\D*?)[+\-−–—]/, '$1'), way, good: way === good };
+	});
+</script>
+
+<div class="stat-card">
+	<p class="title">{title}</p>
+	<p class="value">
+		{#if children}{@render children()}{:else}{shown}{/if}
+	</p>
+	{#if change.text || deltaLabel}
+		<p class="footer">
+			{#if change.text}
+				<span class={['change', change.way && (change.good ? 'good' : 'bad')]}>
+					<!-- The arrow is for eyes and the word is for ears, so each hears it once. -->
+					{#if change.way}
+						<span aria-hidden="true">{change.way === 'up' ? '↑' : '↓'}</span>
+						<span class="unseen">{change.way === 'up' ? 'Up' : 'Down'}</span>
+					{/if}
+					{change.text}
+					<!-- A mark, because not everybody can tell green from red. -->
+					{#if change.way}<span aria-hidden="true">{change.good ? '✓' : '✕'}</span>{/if}
 				</span>
-				<span>{deltaDisplay}</span>
-			</span>
-			{#if deltaLabel}
-				<span class="stat-delta-label">{deltaLabel}</span>
 			{/if}
-			<span class="sr-only">{trendSrText}</span>
-		</footer>
+			{#if deltaLabel}<span class="label">{deltaLabel}</span>{/if}
+			{#if change.way}<span class="unseen">({change.good ? 'good' : 'bad'})</span>{/if}
+		</p>
 	{/if}
-</article>
+</div>
 
 <style>
+	/* Light or dark: data-theme if the page sets one, otherwise the system. */
+	:global([data-theme='light']) .stat-card { color-scheme: light; }
+	:global([data-theme='dark']) .stat-card { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .stat-card { color-scheme: light; }
+
 	.stat-card {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		padding: 1.25rem;
-		background: #ffffff;
-		border: 1px solid #e2e8f0;
-		border-radius: 12px;
-		transition:
-			border-color 0.15s ease,
-			box-shadow 0.15s ease;
-	}
-	.stat-card:hover {
-		border-color: #cbd5e1;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+		color-scheme: light dark;
+		position: relative; /* Keeps the unseen words inside a box that scrolls. */
+		min-width: 0;
+		padding: 1.25em min(1.25em, 6%); /* Less at the sides when room is short. */
+		background: light-dark(#fff, #111827);
+		color: light-dark(#0f172a, #f8fafc);
+		border: 1px solid light-dark(#e2e8f0, #1f2937);
+		border-radius: 0.75em;
+		overflow-wrap: anywhere;
+		font-variant-numeric: tabular-nums;
 	}
 
-	/* Sizes — value font scales most, padding scales modestly */
-	.stat-sm {
-		padding: 0.875rem 1rem;
-		gap: 0.375rem;
-	}
-	.stat-sm .stat-value {
-		font-size: 1.5rem;
-	}
-	.stat-sm .stat-title {
-		font-size: 0.7rem;
-	}
-
-	.stat-md .stat-value {
-		font-size: 1.875rem;
-	}
-
-	.stat-lg {
-		padding: 1.75rem;
-		gap: 0.625rem;
-	}
-	.stat-lg .stat-value {
-		font-size: 2.5rem;
-	}
-	.stat-lg .stat-title {
-		font-size: 0.875rem;
-	}
-
-	.stat-header {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.stat-icon {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.5rem;
-		height: 1.5rem;
-		font-size: 1rem;
-		color: #64748b;
-		flex-shrink: 0;
-	}
-
-	.stat-title {
+	p {
 		margin: 0;
-		font-size: 0.75rem;
+	}
+
+	.title,
+	.label {
+		color: light-dark(#52627a, #a5b4c8);
+	}
+
+	.title {
+		font-size: 0.8em;
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: #64748b;
 	}
 
-	.stat-value {
+	.value {
+		margin: 0.2em 0;
+		/* Smaller when text is large and the screen narrow, so a long number isn't split. */
+		font-size: min(1.9em, max(11vw, 1em));
 		font-weight: 700;
-		font-size: 1.875rem;
-		line-height: 1.1;
-		color: #0f172a;
-		font-variant-numeric: tabular-nums;
+		line-height: 1.2;
 	}
 
-	.stat-footer {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		flex-wrap: wrap;
-		font-size: 0.8125rem;
+	.footer {
+		font-size: 0.85em;
 	}
 
-	.stat-delta {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.125rem;
+	.change {
 		font-weight: 600;
-		font-variant-numeric: tabular-nums;
+		margin-right: 0.35em;
 	}
 
-	.stat-arrow {
-		font-weight: 700;
+	.good {
+		color: light-dark(#15803d, #4ade80);
 	}
 
-	/* Sentiment — colour comes from whether the trend matches positiveDirection,
-	   not from up/down absolutely. A falling load time looks positive (green). */
-	.sentiment-positive {
-		color: #15803d;
-	}
-	.sentiment-negative {
-		color: #b91c1c;
-	}
-	.sentiment-neutral {
-		color: #64748b;
+	.bad {
+		color: light-dark(#b91c1c, #f87171);
 	}
 
-	.stat-delta-label {
-		color: #94a3b8;
-	}
-
-	/* Visually hidden but read by screen readers */
-	.sr-only {
+	.unseen {
 		position: absolute;
 		width: 1px;
 		height: 1px;
-		padding: 0;
-		margin: -1px;
 		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
+		clip-path: inset(50%);
 		white-space: nowrap;
-		border: 0;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.stat-card {
-			transition: none;
-		}
 	}
 </style>

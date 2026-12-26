@@ -6,19 +6,14 @@
 
 	const shell = catalogShellPropsForSlug('/holocard')!;
 
-	const usageSnippet = `<script>
-  import HoloCard from '$lib/components/HoloCard.svelte';
-  import Tilt3D from '$lib/components/Tilt3D.svelte';
-</${'script'}>
-
-<Tilt3D maxTilt={18}>
-  <HoloCard intensity="iridescent" palette="rainbow">
-    <article class="card">…</article>
-  </HoloCard>
-</Tilt3D>`;
+	const prints = [
+		{ file: 'teapot', name: 'Teapot', price: '£24' },
+		{ file: 'lamp', name: 'Lamp', price: '£18' },
+		{ file: 'tortoise', name: 'Tortoise', price: '£30' }
+	];
 
 	const codeExplanation =
-		'HoloCard wraps any element with a cursor-driven holographic foil. A conic-gradient ring rotates with the cursor angle from the centre of the host while a diagonal sheen tracks the pointer position. Three intensities and four palettes preset the foil and sheen strengths together. HoloCard does not rotate — wrap it inside Tilt3D for the full Pokemon-card foil-on-tilt feel. Reduced motion locks the foil to a low-opacity static appearance.';
+		'HoloCard wraps any element with a cursor-driven holographic foil. A conic-gradient ring rotates with the cursor angle from the centre of the host while a diagonal sheen tracks the pointer position. Three intensities and four palettes preset the foil and sheen strengths together. HoloCard does not rotate — wrap it inside Tilt3D for a rare trading card that tips as you point at it. Reduced motion locks the foil to a low-opacity static appearance.';
 </script>
 
 <svelte:head>
@@ -32,7 +27,6 @@
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'Pointer', 'CSS-only', 'Reduced-motion safe']}
-	{usageSnippet}
 	{codeExplanation}
 >
 	{#snippet demo()}
@@ -42,70 +36,54 @@
 			<div class="hc-stage hc-stage--trading">
 				<HoloCard intensity="iridescent" palette="rainbow">
 					<article class="hc-card">
-						<div class="hc-art">⚡</div>
-						<h3>Pikachu</h3>
+						<div class="hc-photo" style="background-image: url(/img/cardstack/northern-lights.webp)"></div>
+						<h3>Green Sky</h3>
 						<div class="hc-meta">
-							<span>HP 60</span>
-							<span class="hc-rare">★ Rare</span>
+							<span>No. 1 of 1</span>
+							<span>Rare</span>
 						</div>
-						<p>A mouse-like Pokemon with electric attacks.</p>
+						<p>Seen by one person, who was taking the bins out.</p>
 					</article>
 				</HoloCard>
 			</div>
 
 			<div class="hc-stage hc-stage--badge">
 				<HoloCard intensity="cosmic" palette="cosmic">
-					<span class="hc-badge">PRO MEMBER</span>
+					<span class="hc-badge">Member</span>
 				</HoloCard>
 				<HoloCard intensity="cosmic" palette="gold">
-					<span class="hc-badge hc-badge--gold">VIP</span>
+					<span class="hc-badge hc-badge--gold">Very important</span>
 				</HoloCard>
 				<HoloCard intensity="iridescent" palette="rainbow">
-					<span class="hc-badge hc-badge--rainbow">UNLOCKED</span>
+					<span class="hc-badge">Knows the Wi-Fi password</span>
 				</HoloCard>
 			</div>
 
 			<div class="hc-stage hc-stage--products">
-				<HoloCard intensity="subtle" palette="pastel">
-					<figure class="hc-product">
-						<div class="hc-product__img" style="background: linear-gradient(135deg, #ffd6e0, #cce5ff);">📷</div>
-						<figcaption>
-							<strong>Camera</strong>
-							<span>£249</span>
-						</figcaption>
-					</figure>
-				</HoloCard>
-				<HoloCard intensity="subtle" palette="pastel">
-					<figure class="hc-product">
-						<div class="hc-product__img" style="background: linear-gradient(135deg, #fff2b3, #d6f5d6);">🎧</div>
-						<figcaption>
-							<strong>Headphones</strong>
-							<span>£189</span>
-						</figcaption>
-					</figure>
-				</HoloCard>
-				<HoloCard intensity="subtle" palette="pastel">
-					<figure class="hc-product">
-						<div class="hc-product__img" style="background: linear-gradient(135deg, #e0ccff, #ffd6e0);">⌚</div>
-						<figcaption>
-							<strong>Watch</strong>
-							<span>£329</span>
-						</figcaption>
-					</figure>
-				</HoloCard>
+				{#each prints as print (print.name)}
+					<HoloCard intensity="subtle" palette="pastel">
+						<figure class="hc-product">
+							<div class="hc-product__img" style="background: url(/img/photos/{print.file}.webp) center / cover"></div>
+							<figcaption>
+								<strong>{print.name}</strong>
+								<span>{print.price}</span>
+							</figcaption>
+						</figure>
+					</HoloCard>
+				{/each}
 			</div>
 
 			<div class="hc-stage hc-stage--compose">
-				<Tilt3D maxTilt={18} perspective={1000}>
-					<HoloCard intensity="cosmic" palette="rainbow">
+				<Tilt3D maxTilt={18} glare={false}>
+					<HoloCard intensity="iridescent" palette="rainbow">
 						<article class="hc-card hc-card--compose">
-							<div class="hc-art">🌟</div>
-							<h3>Legendary</h3>
+							<div class="hc-photo" style="background-image: url(/img/cardstack/desert-dunes.webp)"></div>
+							<h3>The Long Way Round</h3>
 							<div class="hc-meta">
-								<span>HP 240</span>
-								<span class="hc-legendary">✦ Legendary</span>
+								<span>240 miles</span>
+								<span>Legendary</span>
 							</div>
-							<p>Foil + tilt — the way physical rare cards feel in the hand.</p>
+							<p>Dad would not ask for directions.</p>
 						</article>
 					</HoloCard>
 				</Tilt3D>
@@ -161,19 +139,28 @@
 		justify-content: center;
 		align-items: center;
 	}
-	/* Dark stages are deliberate demo content — foil reads on dark backdrops. */
-	.hc-stage--trading {
-		background: radial-gradient(circle at 30% 20%, #1a1a2e 0%, #0f0f1f 100%);
+	/* The stages are dark on purpose: foil reads best against it. One ink, one paper, one gold. */
+	.hc-stage--trading,
+	.hc-stage--badge,
+	.hc-stage--compose {
+		background: #0d1016;
 	}
 	.hc-stage--badge {
-		background: #0f0f1f;
 		gap: 1rem;
 	}
 	.hc-stage--compose {
-		background: radial-gradient(circle at 50% 30%, #2a1a3e 0%, #0a0a1f 80%);
 		min-height: 360px;
 	}
-	/* Light stage is also deliberate — foil should read soft on bright product surfaces. */
+	.hc-stage--trading :global(.holo.holo),
+	.hc-stage--compose :global(.holo.holo) {
+		--holo-foil-blend: screen;
+	}
+	/* Gently, so the photograph and the words stay clear. */
+	.hc-stage--trading :global(.holo-foil),
+	.hc-stage--compose :global(.holo-foil) {
+		--holo-saturation: 0.22;
+	}
+	/* A light stage as well: foil should read soft on bright surfaces. */
 	.hc-stage--products {
 		background: var(--surface);
 		border: 1px solid var(--border);
@@ -181,90 +168,71 @@
 	}
 
 	.hc-card {
-		width: 220px;
-		padding: 1.1rem;
-		border-radius: 14px;
-		background: linear-gradient(160deg, #fef3c7 0%, #fcd34d 100%);
-		color: #1f1d12;
-		border: 2px solid rgba(0, 0, 0, 0.15);
 		display: block;
-	}
-	.hc-card--compose {
 		width: 260px;
-		background: linear-gradient(160deg, #1a1a2e 0%, #2a1a3e 100%);
-		color: #f5f5ff;
-		border: 2px solid rgba(255, 255, 255, 0.15);
+		max-width: 100%;
+		padding: 0.75rem 0.75rem 1rem;
+		border: 1px solid #a98b47;
+		border-radius: 14px;
+		background: #171b23;
+		color: #ece8df;
+	}
+	.hc-photo {
+		aspect-ratio: 4 / 5;
+		border-radius: 6px;
+		background-position: center;
+		background-size: cover;
 	}
 	.hc-card h3 {
-		margin: 0.25rem 0 0.4rem;
-		font-size: 1.05rem;
+		margin: 0.75rem 0 0.25rem;
+		font-family: Georgia, serif;
+		font-size: 1.4rem;
+		font-weight: 400;
 	}
 	.hc-card p {
-		font-size: 0.8rem;
+		margin: 0.5rem 0 0;
+		font-size: 0.85rem;
 		line-height: 1.4;
-		margin: 0.4rem 0 0;
-	}
-	.hc-art {
-		font-size: 3rem;
-		text-align: center;
-		padding: 0.4rem 0;
 	}
 	.hc-meta {
 		display: flex;
 		justify-content: space-between;
 		font-size: 0.8rem;
-		color: #6b5800;
-	}
-	.hc-card--compose .hc-meta {
-		color: #c9c9d1;
-	}
-	.hc-rare {
-		color: #b91c1c;
-		font-weight: 600;
-	}
-	.hc-legendary {
-		color: #c026d3;
-		font-weight: 700;
+		color: #d9b45b;
 	}
 	.hc-badge {
 		display: inline-block;
-		padding: 0.5rem 1.1rem;
+		padding: 0.6rem 1.1rem;
+		border: 1px solid #a98b47;
 		border-radius: 999px;
-		background: linear-gradient(135deg, #240046, #5a189a);
-		color: #fff;
-		font-weight: 700;
-		font-size: 0.75rem;
-		letter-spacing: 0.06em;
+		background: #171b23;
+		color: #ece8df;
+		font-size: 0.85rem;
+		font-weight: 600;
 	}
 	.hc-badge--gold {
-		background: linear-gradient(135deg, #7a4f01, #e6b800);
-		color: #1a1100;
-	}
-	.hc-badge--rainbow {
-		background: linear-gradient(135deg, #ff006e, #06d6a0, #118ab2);
+		background: #d9b45b;
+		color: #171b23;
 	}
 	.hc-product {
-		width: 150px;
+		width: 180px;
 		margin: 0;
-		padding: 0.9rem;
-		border-radius: 12px;
-		background: #fff;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+		padding: 0.75rem;
+		border-radius: 6px;
+		background: var(--surface-2, #fff);
+		color: var(--fg-1, #18191c);
+		box-shadow: 0 0 0 1px var(--border, #e2e8f0);
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		gap: 0.6rem;
 	}
 	.hc-product__img {
 		width: 100%;
-		aspect-ratio: 1;
-		border-radius: 8px;
-		display: grid;
-		place-items: center;
-		font-size: 2.25rem;
+		aspect-ratio: 4 / 5;
 	}
 	.hc-product figcaption {
 		display: flex;
 		justify-content: space-between;
-		font-size: 0.8rem;
+		font-size: 0.85rem;
 	}
 </style>

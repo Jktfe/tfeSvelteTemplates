@@ -5,68 +5,45 @@
 
 	const shell = catalogShellPropsForSlug('/segmentedcontrol')!;
 
-	let view = $state<'list' | 'grid' | 'cards'>('list');
-	let range = $state<'1d' | '1w' | '1m' | '1y'>('1w');
-	let theme = $state<'auto' | 'light' | 'dark'>('auto');
-	let plan = $state<'starter' | 'pro' | 'team'>('pro');
-	let align = $state<'left' | 'center' | 'right' | 'justify'>('left');
-	let density = $state<'compact' | 'comfortable' | 'roomy' | 'expansive ultra-wide' | 'auto'>(
-		'comfortable'
-	);
-
-	const viewOptions = [
-		{ value: 'list', label: 'List', icon: '☰' },
-		{ value: 'grid', label: 'Grid', icon: '▦' },
-		{ value: 'cards', label: 'Cards', icon: '🃏' }
+	const scones = [
+		{ value: 'jam', label: 'Jam first' },
+		{ value: 'cream', label: 'Cream first' },
+		{ value: 'both', label: 'Both at once' }
 	];
+	const verdicts: Record<string, string> = {
+		jam: 'Cornwall nods. Devon has put down its cup.',
+		cream: 'Devon is delighted. Cornwall is writing a letter.',
+		both: 'Neither will speak to you.'
+	};
+	let scone = $state('jam');
+	let ordered = $state('');
+	function order(event: SubmitEvent) {
+		event.preventDefault();
+		ordered = `scone=${new FormData(event.currentTarget as HTMLFormElement).get('scone')}`;
+	}
 
-	const rangeOptions = [
-		{ value: '1d', label: '1D' },
-		{ value: '1w', label: '1W' },
-		{ value: '1m', label: '1M' },
-		{ value: '1y', label: '1Y' }
+	const sides = [
+		{ value: 'start', label: 'Start', lines: 'M3 6h18M3 12h10M3 18h14' },
+		{ value: 'center', label: 'Middle', lines: 'M3 6h18M7 12h10M5 18h14' },
+		{ value: 'end', label: 'End', lines: 'M3 6h18M11 12h10M7 18h14' }
 	];
+	let side = $state('start');
 
-	const themeOptions = [
-		{ value: 'auto', label: 'Auto' },
-		{ value: 'light', label: 'Light' },
-		{ value: 'dark', label: 'Dark' }
+	const sizes = [
+		{ value: 's', label: 'Small' },
+		{ value: 'm', label: 'Medium' },
+		{ value: 'l', label: 'Enormous', disabled: true }
 	];
+	let size = $state('m');
 
-	const planOptions = [
-		{ value: 'starter', label: 'Starter' },
-		{ value: 'pro', label: 'Pro' },
-		{ value: 'team', label: 'Team' }
-	];
-
-	// Icons-only: pass an empty label so the segment renders the glyph alone.
-	// Crucial bit: the icon is enough on its own here, but ariaLabel still
-	// names the control for screen readers.
-	const alignOptions = [
-		{ value: 'left', label: '', icon: '⇤' },
-		{ value: 'center', label: '', icon: '↔' },
-		{ value: 'right', label: '', icon: '⇥' },
-		{ value: 'justify', label: '', icon: '☰' }
-	];
-
-	// Wildly varying label widths to prove equalWidth=false truly fits content.
-	const densityOptions = [
-		{ value: 'compact', label: 'XS' },
-		{ value: 'comfortable', label: 'Comfortable' },
-		{ value: 'roomy', label: 'Roomy default' },
-		{ value: 'expansive ultra-wide', label: 'Expansive ultra-wide' },
-		{ value: 'auto', label: 'Auto' }
-	];
-
-	const items = [
-		{ id: 1, title: 'A modest case for monochrome UI', tag: 'design' },
-		{ id: 2, title: 'Owning your design tokens', tag: 'engineering' },
-		{ id: 3, title: 'Why we picked SvelteKit over Next', tag: 'engineering' },
-		{ id: 4, title: 'Listening better in user interviews', tag: 'research' }
-	];
+	const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => ({
+		value: day,
+		label: day
+	}));
+	let bins = $state('');
 
 	const codeExplanation =
-		'Each segment is a hidden native radio input wrapped by a label, so a single arrow-key tab handles selection — no JS keyboard plumbing required. The visual "pill" you see is a single transform: translateX() shifted to match the active index, which means the slide animation stays smooth no matter how many segments you add.';
+		'These are ordinary radio buttons with their own circles hidden, so the browser does the arrow keys, forms and screen readers. The one that’s picked gets an anchor name, and one highlight sits wherever that name is. When the name moves, a CSS transition slides the highlight across. No JavaScript measures anything.';
 </script>
 
 <svelte:head>
@@ -74,102 +51,47 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Radio', 'A11y', 'Keyboard', 'CSS-only']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Forms', 'Radio', 'Keyboard', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="seg-demo">
-			<section>
-				<h3>View mode switcher</h3>
-				<SegmentedControl options={viewOptions} bind:value={view} ariaLabel="View mode" />
-
-				{#if view === 'list'}
-					<ul class="list">
-						{#each items as item (item.id)}
-							<li>
-								<span>{item.title}</span>
-								<span class="tag">{item.tag}</span>
-							</li>
-						{/each}
-					</ul>
-				{:else if view === 'grid'}
-					<div class="grid">
-						{#each items as item (item.id)}
-							<div class="grid-cell">
-								<div class="tag">{item.tag}</div>
-								<div class="title">{item.title}</div>
-							</div>
-						{/each}
-					</div>
-				{:else}
-					<div class="cards">
-						{#each items as item (item.id)}
-							<div class="card">
-								<div class="tag">{item.tag}</div>
-								<div class="title">{item.title}</div>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
-
-			<section>
-				<h3>Time range (size="sm")</h3>
-				<SegmentedControl options={rangeOptions} bind:value={range} size="sm" ariaLabel="Time range" />
-				<p class="note">Showing data for: <strong>{range.toUpperCase()}</strong></p>
-			</section>
-
-			<section>
-				<h3>Custom palette</h3>
-				<SegmentedControl
-					options={themeOptions}
-					bind:value={theme}
-					activeBg="#7c3aed"
-					activeText="#ffffff"
-					ariaLabel="Theme preference"
-				/>
-				<p class="note">Theme: <strong>{theme}</strong></p>
-			</section>
-
-			<section>
-				<h3>Content width (equalWidth=false)</h3>
-				<SegmentedControl
-					options={planOptions}
-					bind:value={plan}
-					equalWidth={false}
-					ariaLabel="Plan tier"
-				/>
-				<p class="note">Plan: <strong>{plan}</strong></p>
-			</section>
-
-			<section>
-				<h3>Icons-only · narrow toolbar</h3>
-				<p class="note">Glyph-only segments for compact toolbars. The label is empty, so each pill collapses to just the icon.</p>
-				<div class="seg-narrow">
-					<SegmentedControl
-						options={alignOptions}
-						bind:value={align}
-						size="sm"
-						ariaLabel="Text alignment"
-					/>
+		<div class="demo">
+			<form class="tea" onsubmit={order} onreset={() => (ordered = '')}>
+				<h3>How do you do your scone?</h3>
+				<svg class="plate" data-first={scone} viewBox="0 0 200 116" aria-hidden="true">
+					<path d="M52 98V78c0-9 5-14 14-14h68c9 0 14 5 14 14v20zM54 82q22 7 46 1t46 1" />
+					<path class="jam" d="M56 64c-5-9 4-14 14-12 9-5 20-3 30-2 11-3 22-2 30 2 11-1 18 4 14 12z" />
+					<path class="cream" d="M56 64c-6-8 1-15 11-14 4-7 15-8 21-3 8-6 19-5 24 1 9-3 17-1 20 5 9 0 15 5 12 11z" />
+					<path d="M12 98h176M28 98q4 10 18 10h108q14 0 18-10" />
+				</svg>
+				<SegmentedControl label="How do you do your scone?" name="scone" options={scones} bind:value={scone} />
+				<p class="verdict" role="status">{verdicts[scone]}</p>
+				<div class="buttons">
+					<button>Order it</button>
+					<button type="reset">Start again</button>
+					<span role="status">{ordered && `Sent: ${ordered}`}</span>
 				</div>
-				<p class="note">Alignment: <strong>{align}</strong></p>
+			</form>
+
+			<section>
+				<h3>Pictures instead of words</h3>
+				<SegmentedControl label="Where the words go" options={sides} bind:value={side}>
+					{#snippet choice(option)}
+						<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+							<path d={sides.find((s) => s.value === option.value)?.lines} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+						</svg>
+					{/snippet}
+				</SegmentedControl>
+				<p style:text-align={side}>A screen reader still says “Start”, “Middle” and “End”.</p>
+			</section>
+
+			<section class="ice">
+				<h3>One’s sold out, and it has its own colour</h3>
+				<SegmentedControl label="Size of ice cream" options={sizes} bind:value={size} />
 			</section>
 
 			<section>
-				<h3>Content-fit with mixed widths</h3>
-				<p class="note">
-					<code>equalWidth=&#123;false&#125;</code> lets each segment hug its label, so &ldquo;XS&rdquo; stays tight while &ldquo;Expansive ultra-wide&rdquo; gets the room it needs.
-				</p>
-				<SegmentedControl
-					options={densityOptions}
-					bind:value={density}
-					equalWidth={false}
-					ariaLabel="Layout density"
-				/>
-				<p class="note">Density: <strong>{density}</strong></p>
+				<h3>Lots of choices, and nothing picked yet</h3>
+				<SegmentedControl label="Bin day" options={days} bind:value={bins} />
+				<p role="status">{bins ? `Bin day is ${bins}. It was yesterday.` : 'When is bin day?'}</p>
 			</section>
 		</div>
 	{/snippet}
@@ -177,61 +99,19 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
+				<tr><td><code>label</code></td><td><code>string</code></td><td>—</td><td>What they’re choosing. Screen readers say this.</td></tr>
 				<tr>
-					<td><code>options</code></td>
-					<td><code>{'Array<{ value, label, icon? }>'}</code></td>
-					<td>—</td>
-					<td>Required. List of segments.</td>
+					<td><code>options</code></td><td><code>SegmentedOption[]</code></td><td>—</td>
+					<td>Each has a <code>value</code> and a <code>label</code>. Add <code>disabled</code> to one that can’t be picked.</td>
 				</tr>
+				<tr><td><code>value</code></td><td><code>string</code></td><td><code>''</code></td><td>The one that’s picked. Use <code>bind:value</code>.</td></tr>
+				<tr><td><code>name</code></td><td><code>string</code></td><td>—</td><td>What to call the answer in a form.</td></tr>
 				<tr>
-					<td><code>value</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Bindable currently selected value.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>'sm' | 'md'</code></td>
-					<td><code>'md'</code></td>
-					<td>Compact or default segment height.</td>
-				</tr>
-				<tr>
-					<td><code>equalWidth</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Force every segment to share the same width, or fit to content.</td>
-				</tr>
-				<tr>
-					<td><code>activeBg</code> / <code>activeText</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>Custom palette for the active pill.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>'Segmented control'</code></td>
-					<td>Group label for assistive tech.</td>
-				</tr>
-				<tr>
-					<td><code>name</code></td>
-					<td><code>string</code></td>
-					<td>auto</td>
-					<td>Form name for the underlying radio group. Auto-generated if omitted.</td>
-				</tr>
-				<tr>
-					<td><code>onChange</code></td>
-					<td><code>(value) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires when the selection changes.</td>
+					<td><code>choice</code></td><td><code>Snippet</code></td><td>its label</td>
+					<td>Draws each choice your own way, such as a picture. It’s given the option.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -239,79 +119,57 @@
 </ComponentPageShell>
 
 <style>
-	.seg-demo {
+	.demo {
 		display: grid;
-		gap: 2rem;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
+		max-width: 32rem;
+		margin-inline: auto;
 	}
+	.demo h3 { margin: 0 0 0.75rem; font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif; text-transform: none; }
+	.demo p { margin: 0.75rem 0 0; }
+	.tea { display: grid; justify-items: center; text-align: center; }
 
-	.seg-demo h3 {
-		font-size: 0.95rem;
-		margin: 0 0 0.65rem;
-		color: var(--fg-1);
+	/* A pale tablecloth. Jam and cream swap places on top of the scone. */
+	.plate {
+		box-sizing: border-box;
+		width: 100%;
+		height: 13rem;
+		margin-bottom: 1.5rem;
+		padding: 1.5rem;
+		border-radius: 0.75rem;
+		background: #fbf7ee;
+		fill: none;
+		stroke-width: 1.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		stroke: #10151f;
 	}
+	.plate path { vector-effect: non-scaling-stroke; }
+	.jam, .cream { transform-box: fill-box; transform-origin: bottom; transition: transform 0.35s; }
+	.jam { fill: #7d2e22; }
+	.cream { fill: #fff; transform: translateY(-12px); }
+	.plate[data-first="cream"] .jam { transform: translateY(-14px); }
+	.plate[data-first="cream"] .cream { transform: none; }
+	/* Half each, side by side. */
+	.plate[data-first="both"] .jam { transform: translateX(-22px) scaleX(0.52); }
+	.plate[data-first="both"] .cream { transform: translateX(22px) scaleX(0.52); }
 
-	.note {
-		margin: 0.6rem 0 0;
-		color: var(--fg-2);
-		font-size: 0.85rem;
+	.verdict { min-height: 1.5em; font: 1.375rem / 1.3 Georgia, serif; }
+	.buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 1rem; }
+	button {
+		min-height: 2.75rem;
+		padding: 0 1rem;
+		border: 1px solid currentColor;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
-
-	.list {
-		list-style: none;
-		padding: 0;
-		margin: 1rem 0 0;
-		border-top: 1px solid var(--border);
-	}
-
-	.list li {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		padding: 0.7rem 0;
-		border-bottom: 1px solid var(--border);
-		font-size: 0.9rem;
-		color: var(--fg-1);
-	}
-
-	.tag {
-		font-size: 0.72rem;
-		color: var(--fg-2);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-		gap: 0.75rem;
-		margin-top: 1rem;
-	}
-
-	.grid-cell,
-	.card {
-		border: 1px solid var(--border);
-		border-radius: 0.6rem;
-		padding: 0.85rem;
-		background: var(--surface);
-		display: grid;
-		gap: 0.4rem;
-	}
-
-	.cards {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 0.75rem;
-		margin-top: 1rem;
-	}
-
-	.title {
-		font-size: 0.92rem;
-		font-weight: 500;
-		color: var(--fg-1);
-	}
-
-	.seg-narrow {
-		max-width: 14rem;
+	.tea { --segmented-colour: light-dark(#10151f, #d9b45b); --segmented-ink: light-dark(#f4f1ea, #10151f); }
+	.ice { --segmented-colour: #7d2e22; --segmented-ink: #fff; }
+	@media (prefers-reduced-motion: reduce) {
+		.jam, .cream { transition: none; }
 	}
 </style>

@@ -205,7 +205,7 @@
 		padding: 6px 12px;
 		font: 500 13px var(--font-sans);
 		background: var(--accent);
-		color: #fff;
+		color: var(--accent-on);
 		border: 0;
 		border-radius: var(--r-2);
 		cursor: pointer;

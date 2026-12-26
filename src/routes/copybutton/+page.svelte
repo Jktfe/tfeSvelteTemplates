@@ -169,6 +169,8 @@
 	}
 
 	.key-row {
+		max-width: 100%;
+		overflow-wrap: anywhere;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.6rem;

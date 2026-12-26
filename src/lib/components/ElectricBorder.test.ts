@@ -86,8 +86,12 @@ describe('pickPalette', () => {
 		expect(pickPalette(undefined).stroke).toBe('#00bfff');
 	});
 
+	it('returns gold palette', () => {
+		expect(pickPalette('gold').glow).toBe('#d9b45b');
+	});
+
 	it('all palettes provide stroke, glow, and highlight', () => {
-		for (const name of ['electric-blue', 'plasma-purple', 'volt-yellow'] as const) {
+		for (const name of ['gold', 'electric-blue', 'plasma-purple', 'volt-yellow'] as const) {
 			const p = pickPalette(name);
 			expect(p.stroke).toMatch(/^#[0-9a-f]{6}$/i);
 			expect(p.glow).toMatch(/^#[0-9a-f]{6}$/i);

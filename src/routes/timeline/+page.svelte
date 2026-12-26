@@ -2,157 +2,55 @@
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import Timeline from '$lib/components/Timeline.svelte';
-	import { FALLBACK_TIMELINE_EVENTS, FALLBACK_COMPANY_TIMELINE } from '$lib/constants';
-	import type { TimelineEvent } from '$lib/types';
 
 	const shell = catalogShellPropsForSlug('/timeline')!;
 
-	let clickedEvent = $state<TimelineEvent | null>(null);
+	// The number in the circle is how many goats we have.
+	const goat = [
+		{ when: 'Monday', icon: '0', title: 'We do not want a goat', text: 'Everyone agrees. We shake hands on it.' },
+		{ when: 'Tuesday', icon: '0', title: 'We go to look at a goat', text: 'Only to look.' },
+		{ when: 'Tuesday, ten minutes later', icon: '1', title: 'We have a goat', text: 'Nobody can explain it.' },
+		{ when: 'Wednesday', icon: '1', title: 'We write down the rules', text: 'No goats in the kitchen. No goats on the sofa.' },
+		{ when: 'Thursday', icon: '1', title: 'The goat eats the rules' },
+		{ when: 'Friday', icon: '1', title: 'The goat has the sofa', text: 'We sit on the floor. It seems fair.' },
+		{ when: 'Saturday', icon: '2', title: 'We have two goats', text: 'We only went to look.' }
+	];
 
-	function handleEventClick(event: TimelineEvent) {
-		clickedEvent = event;
-		setTimeout(() => {
-			clickedEvent = null;
-		}, 3000);
-	}
+	const steps = ['Find your shoes', 'Find the other shoe', 'Find your keys', 'Go back for your phone', 'Leave the house'];
+	let done = $state(2);
+	const leaving = $derived(
+		steps.map((title, i) => ({
+			title,
+			when: i < done ? 'Done' : i === done ? 'Now' : 'Later',
+			icon: i < done ? '✓' : String(i + 1),
+			done: i < done
+		}))
+	);
 
-	function formatDateShort(date: Date | string): string {
-		const d = typeof date === 'string' ? new Date(date) : date;
-		return d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-	}
+	const codeExplanation =
+		"It's an ordinary numbered list, and each item draws the piece of line that leads to the next. Items further down the page wait until you scroll to them, and then CSS pops the marker, slides in the card and draws the line. The timeline looks at how much room it has, and puts cards on both sides if they fit.";
 </script>
 
 <svelte:head>
 	<title>Timeline — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Animated chronological timeline with vertical (alternating, left, right) and horizontal layouts, four animation styles, and progress tracking."
-	/>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Animation', 'A11y', 'Theme-aware']}
-	codeExplanation="Timeline takes a TimelineEvent[] and lays them out vertically or horizontally, with alternating, left, or right alignment. Entrance animations — slide, fade, scale, none — stagger across items. Date formatting is pluggable: pass a function or 'relative' for human-friendly dates. All animations honour prefers-reduced-motion."
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'CSS animation', 'Scroll', 'Story']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="tl-demo">
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Vertical · alternating</h3>
-					<p>Default layout — alternates left/right around a centre line.</p>
-				</header>
-				<div class="tl-stage tl-stage--wide">
-					<Timeline events={FALLBACK_TIMELINE_EVENTS} orientation="vertical" alignment="alternate" />
-				</div>
+		<div class="tld">
+			<section class="goats">
+				<h3>How we came to own a goat</h3>
+				<p>The number is how many goats we have.</p>
+				<Timeline items={goat} />
 			</section>
 
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Vertical · left aligned</h3>
-					<p>All events on the left — works in narrower containers.</p>
-				</header>
-				<div class="tl-stage">
-					<div class="tl-narrow">
-						<Timeline
-							events={FALLBACK_TIMELINE_EVENTS.slice(0, 4)}
-							orientation="vertical"
-							alignment="left"
-							animation="fade"
-						/>
-					</div>
-				</div>
-			</section>
-
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Company history · progress</h3>
-					<p>Completed events show a checkmark; the line fills as you progress.</p>
-				</header>
-				<div class="tl-stage tl-stage--wide">
-					<Timeline
-						events={FALLBACK_COMPANY_TIMELINE}
-						orientation="vertical"
-						alignment="alternate"
-						showProgress={true}
-						animation="slide"
-					/>
-				</div>
-			</section>
-
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Horizontal layout</h3>
-					<p>Scrollable on smaller screens — good for process flows.</p>
-				</header>
-				<div class="tl-stage tl-stage--horizontal">
-					<Timeline events={FALLBACK_TIMELINE_EVENTS.slice(0, 5)} orientation="horizontal" animation="scale" />
-				</div>
-			</section>
-
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Interactive · onEventClick</h3>
-					<p>Click any event to fire the callback.</p>
-				</header>
-				{#if clickedEvent}
-					<div class="tl-toast">
-						You clicked: <strong>{clickedEvent.title}</strong> ({clickedEvent.date})
-					</div>
-				{/if}
-				<div class="tl-stage tl-stage--wide">
-					<Timeline
-						events={FALLBACK_TIMELINE_EVENTS}
-						orientation="vertical"
-						alignment="alternate"
-						onEventClick={handleEventClick}
-					/>
-				</div>
-			</section>
-
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Custom colours</h3>
-					<p>Override line and marker colours; per-event colour wins.</p>
-				</header>
-				<div class="tl-stage tl-stage--wide">
-					<Timeline
-						events={FALLBACK_TIMELINE_EVENTS.slice(0, 4)}
-						orientation="vertical"
-						alignment="alternate"
-						lineColor="#cbd5e1"
-						markerColor="#8b5cf6"
-					/>
-				</div>
-			</section>
-
-			<section class="tl-block">
-				<header class="tl-head">
-					<h3>Date formatting</h3>
-					<p>Relative dates · custom formatter</p>
-				</header>
-				<div class="tl-grid-2">
-					<div class="tl-stage">
-						<h4>Relative</h4>
-						<Timeline
-							events={FALLBACK_TIMELINE_EVENTS.slice(0, 3)}
-							orientation="vertical"
-							alignment="left"
-							dateFormat="relative"
-							animation="none"
-						/>
-					</div>
-					<div class="tl-stage">
-						<h4>Custom format</h4>
-						<Timeline
-							events={FALLBACK_TIMELINE_EVENTS.slice(0, 3)}
-							orientation="vertical"
-							alignment="left"
-							dateFormat={formatDateShort}
-							animation="none"
-						/>
-					</div>
-				</div>
+			<section class="leaving">
+				<h3>Getting out of the house</h3>
+				<Timeline items={leaving} />
+				<button type="button" onclick={() => (done = done < steps.length ? done + 1 : 0)}>
+					{done < steps.length ? steps[done] : "It's raining. Go back in"}
+				</button>
 			</section>
 		</div>
 	{/snippet}
@@ -163,88 +61,57 @@
 				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr><td><code>events</code></td><td><code>TimelineEvent[]</code></td><td>required</td><td>Events to render.</td></tr>
-				<tr><td><code>orientation</code></td><td><code>"vertical" | "horizontal"</code></td><td><code>"vertical"</code></td><td>Layout direction.</td></tr>
-				<tr><td><code>alignment</code></td><td><code>"left" | "right" | "alternate"</code></td><td><code>"alternate"</code></td><td>Vertical-only alignment.</td></tr>
-				<tr><td><code>animation</code></td><td><code>"fade" | "slide" | "scale" | "none"</code></td><td><code>"slide"</code></td><td>Entrance animation.</td></tr>
-				<tr><td><code>animationDuration</code></td><td><code>number</code></td><td><code>600</code></td><td>Per-item duration in ms.</td></tr>
-				<tr><td><code>animationDelay</code></td><td><code>number</code></td><td><code>100</code></td><td>Stagger between items.</td></tr>
-				<tr><td><code>lineColor</code></td><td><code>string?</code></td><td><code>undefined</code></td><td>Optional override; CSS token <code>--line-color</code> (light + dark) wins by default.</td></tr>
-				<tr><td><code>markerColor</code></td><td><code>string?</code></td><td><code>undefined</code></td><td>Optional override; CSS token <code>--marker-color</code> wins by default.</td></tr>
-				<tr><td><code>showProgress</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Fill the line for completed events.</td></tr>
-				<tr><td><code>dateFormat</code></td><td><code>function | "relative"</code></td><td><code>undefined</code></td><td>Custom formatter or relative dates.</td></tr>
-				<tr><td><code>onEventClick</code></td><td><code>(event) => void</code></td><td><code>undefined</code></td><td>Callback for event clicks.</td></tr>
+				<tr><td><code>items</code></td><td><code>TimelineItem[]</code></td><td>required</td><td>What happened, in order. Each has a <code>when</code> and a <code>title</code>, and can have a <code>text</code>, an <code>icon</code>, an <code>href</code> and <code>done</code>. Set <code>done</code> to false for things still to come.</td></tr>
+				<tr><td><code>--timeline-color</code></td><td>CSS</td><td><code>#b45309</code></td><td>The colour of the line and markers. Set it on whatever the timeline is inside.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.tl-demo {
+	.tld {
 		display: grid;
-		gap: 1.5rem;
-	}
-	.tl-block {
-		display: grid;
-		gap: 0.75rem;
-	}
-	.tl-head h3 {
-		margin: 0 0 0.25rem;
-		font-size: 1.05rem;
-		font-weight: 600;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3rem;
 		color: var(--fg-1);
 	}
-	.tl-head p {
-		margin: 0;
-		font-size: 0.9rem;
-		color: var(--fg-2);
+
+	h3 {
+		margin: 0 0 1.25rem;
+		font: 400 clamp(1.6rem, 5vw, 2.25rem) / 1.15 Georgia, serif;
+		text-transform: none;
 	}
-	.tl-stage {
-		padding: 2rem;
-		background: var(--surface);
-		border: 1px solid var(--border);
+
+	.goats {
+		--timeline-color: #d9b45b;
+		padding: clamp(1.25rem, 5vw, 3rem);
 		border-radius: var(--r-2);
-		overflow: hidden;
-		color: var(--fg-1);
+		background: #10151f;
+		color: #f4f1ea;
+		font-family: Georgia, serif;
 	}
-	.tl-stage--wide {
-		padding: 3rem 1rem;
+	.goats h3 {
+		margin-bottom: 0.5rem;
 	}
-	.tl-stage--horizontal {
-		overflow-x: auto;
+	.goats p {
+		margin: 0 0 2rem;
+		color: #c9c4b8;
 	}
-	.tl-stage h4 {
-		margin: 0 0 1rem;
-		font-size: 0.85rem;
+
+	.leaving {
+		--timeline-color: #a87b2d;
+		max-width: 24rem;
+	}
+
+	button {
+		margin-top: 1.5rem;
+		padding: 0.625rem 1.25rem;
+		border: 2px solid;
+		border-radius: 2rem;
+		background: none;
+		color: inherit;
+		font: inherit;
 		font-weight: 600;
-		color: var(--fg-2);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
-	.tl-narrow {
-		max-width: 500px;
-		margin: 0 auto;
-		padding-left: 60px;
-	}
-	@media (max-width: 600px) {
-		.tl-narrow {
-			padding-left: 0;
-		}
-	}
-	.tl-grid-2 {
-		display: grid;
-		/* min(380px, 100%) collapses to viewport on narrow screens so the demo
-		   never pushes the page wider than the viewport. */
-		grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
-		gap: 1rem;
-	}
-	.tl-toast {
-		background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-		border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
-		color: var(--fg-1);
-		padding: 0.75rem 1rem;
-		border-radius: 8px;
-		text-align: center;
-		font-size: 0.95rem;
+		cursor: pointer;
 	}
 </style>

@@ -2,44 +2,25 @@
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import DonutChart from '$lib/components/DonutChart.svelte';
+	import '../chart-demo.css';
 
 	const shell = catalogShellPropsForSlug('/donutchart')!;
-
-	// Sample datasets for the variant gallery.
-	const traffic = [
-		{ label: 'Direct', value: 42, colour: '#6366f1' },
-		{ label: 'Organic search', value: 31, colour: '#22c55e' },
-		{ label: 'Social', value: 18, colour: '#f97316' },
-		{ label: 'Referral', value: 9, colour: '#06b6d4' }
+	const codeExplanation = 'Each slice is one circle, measured as 100 long, so its length is its share. The list underneath is real text, and works without JavaScript.';
+	const slices = [
+		{ label: 'Under the sofa', value: 8, colour: '#7854d6' },
+		{ label: 'Inside a duvet', value: 6, colour: '#149884' },
+		{ label: 'Dog bed', value: 4, colour: '#e87b32' },
+		{ label: 'Still missing', value: 2, colour: '#d4456e' }
 	];
+	let pie = $state(false);
 
-	const languages = [
-		{ label: 'TypeScript', value: 58, colour: '#3178c6' },
-		{ label: 'Svelte', value: 22, colour: '#ff3e00' },
-		{ label: 'CSS', value: 12, colour: '#2965f1' },
-		{ label: 'Other', value: 8, colour: '#9ca3af' }
+	const biscuits = [
+		{ label: 'The night porter', value: 41, colour: '#7854d6' },
+		{ label: 'The Grey Lady, who says she can’t eat', value: 17, colour: '#149884' },
+		{ label: 'Room 4', value: 12, colour: '#e87b32' },
+		{ label: 'The dragon (one, politely)', value: 0.1, colour: '#d4456e' }
 	];
-
-	const budget = [
-		{ label: 'Engineering', value: 120, colour: '#8b5cf6' },
-		{ label: 'Design', value: 45, colour: '#ec4899' },
-		{ label: 'Marketing', value: 60, colour: '#14b8a6' },
-		{ label: 'Operations', value: 35, colour: '#f59e0b' }
-	];
-
-	// Interactive playground state.
-	let thickness = $state(26);
-	let gap = $state(1.5);
-	const trafficTotal = traffic.reduce((s, d) => s + d.value, 0);
-
-	const codeExplanation =
-		'DonutChart stacks N identical SVG <circle> elements that share a centre and radius, then uses stroke-dasharray to reveal only each slice’s share of the circumference and stroke-dashoffset to rotate it into place. No path trigonometry is involved, so a percentage becomes a single multiply. Donut versus pie is one continuous knob: thickness maps to the SVG stroke-width, and a stroke as thick as the radius fills the hole to make a solid pie.';
 </script>
-
-<svelte:head>
-	<title>{shell.item.name} — TFE / Svelte Templates</title>
-	<meta name="description" content={shell.item.description} />
-</svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
@@ -47,69 +28,18 @@
 	{codeExplanation}
 >
 	{#snippet demo()}
-		<section class="dc-section">
-			<h3>Donut with centre total</h3>
-			<p class="dc-hint">
-				The default look: a thin ring leaves a hole for a headline figure. Hover or tab a
-				wedge to raise it.
-			</p>
-			<div class="dc-stage">
-				<DonutChart
-					data={traffic}
-					thickness={26}
-					centreLabel={String(trafficTotal)}
-					centreSub="visits (k)"
-				/>
+		<div class="chart-story">
+			<h3>Where do odd socks go?</h3>
+			<p>Twenty socks went missing in this made-up laundry census. The dog has declined to comment.</p>
+			<div class="choices" role="group" aria-label="Chart shape">
+				<button type="button" aria-pressed={!pie} onclick={() => pie = false}>Ring</button>
+				<button type="button" aria-pressed={pie} onclick={() => pie = true}>Pie</button>
 			</div>
-		</section>
-
-		<section class="dc-section">
-			<h3>Solid pie</h3>
-			<p class="dc-hint">
-				Same component, no flag — pushing <code>thickness</code> up to the radius collapses the
-				hole into a classic pie.
-			</p>
-			<div class="dc-stage">
-				<DonutChart data={languages} size={220} thickness={110} />
-			</div>
-		</section>
-
-		<section class="dc-section">
-			<h3>Interactive playground</h3>
-			<p class="dc-hint">
-				Drag the sliders to morph between donut and pie and to widen the slice gaps in real
-				time.
-			</p>
-			<div class="dc-controls">
-				<label>
-					Thickness: <strong>{thickness}px</strong>
-					<input type="range" min="8" max="110" bind:value={thickness} />
-				</label>
-				<label>
-					Gap: <strong>{gap}%</strong>
-					<input type="range" min="0" max="6" step="0.5" bind:value={gap} />
-				</label>
-			</div>
-			<div class="dc-stage">
-				<DonutChart
-					data={budget}
-					{thickness}
-					{gap}
-					centreLabel="£260k"
-					centreSub="annual"
-				/>
-			</div>
-		</section>
-
-		<section class="dc-section">
-			<h3>Empty state</h3>
-			<p class="dc-hint">
-				With no data the chart degrades to a faint track ring and suppresses the legend.
-			</p>
-			<div class="dc-stage">
-				<DonutChart data={[]} thickness={26} centreLabel="—" centreSub="no data" />
-			</div>
-		</section>
+			<DonutChart data={slices} {pie} centre="socks" ariaLabel="Where odd socks go" />
+			<h3 class="next-story">Who owes the biscuit tin?</h3>
+			<p>Long names wrap, and a very small share still gets a sliver.</p>
+			<DonutChart data={biscuits} format={(n) => '£' + n.toFixed(2)} centre="owed" ariaLabel="Biscuit debts" />
+		</div>
 	{/snippet}
 
 	{#snippet api()}
@@ -126,50 +56,32 @@
 				<tr>
 					<td><code>data</code></td>
 					<td><code>DonutSlice[]</code></td>
-					<td><code>[]</code></td>
-					<td>Slices, each <code>{'{ label, value, colour }'}</code>.</td>
-				</tr>
-				<tr>
-					<td><code>thickness</code></td>
-					<td><code>number</code></td>
-					<td><code>26</code></td>
-					<td>Ring thickness in px; <code>&gt;= size / 2</code> renders a solid pie.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>number</code></td>
-					<td><code>220</code></td>
-					<td>Chart width and height in px.</td>
-				</tr>
-				<tr>
-					<td><code>centreLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Headline shown in the donut hole; ignored in pie mode.</td>
-				</tr>
-				<tr>
-					<td><code>centreSub</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Smaller caption beneath the centre label.</td>
-				</tr>
-				<tr>
-					<td><code>showLegend</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Render the legend with values and percentages.</td>
-				</tr>
-				<tr>
-					<td><code>gap</code></td>
-					<td><code>number</code></td>
-					<td><code>1.5</code></td>
-					<td>Gap between slices, as a percent of the circumference.</td>
+					<td><code>required</code></td>
+					<td>Each <code>{'{ label, value, colour }'}</code>.</td>
 				</tr>
 				<tr>
 					<td><code>ariaLabel</code></td>
 					<td><code>string</code></td>
-					<td><em>auto</em></td>
-					<td>Override the figure's <code>aria-label</code>; defaults to a slice summary.</td>
+					<td><code>'Donut chart'</code></td>
+					<td>What the chart shows. Screen readers say it.</td>
+				</tr>
+				<tr>
+					<td><code>pie</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>A solid circle instead of a ring.</td>
+				</tr>
+				<tr>
+					<td><code>centre</code></td>
+					<td><code>string</code></td>
+					<td><code>''</code></td>
+					<td>A word under the total in the middle of the ring.</td>
+				</tr>
+				<tr>
+					<td><code>format</code></td>
+					<td><code>(n: number) =&gt; string</code></td>
+					<td><code>1,250,000</code></td>
+					<td>Changes how numbers are written.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -177,55 +89,5 @@
 </ComponentPageShell>
 
 <style>
-	.dc-section {
-		margin-bottom: 2.5rem;
-	}
-
-	.dc-section h3 {
-		margin: 0 0 0.25rem;
-		font-size: 1.05rem;
-		font-weight: 600;
-	}
-
-	.dc-hint {
-		margin: 0 0 1rem;
-		font-size: 0.85rem;
-		opacity: 0.75;
-		max-width: 48ch;
-	}
-
-	.dc-stage {
-		display: flex;
-		justify-content: center;
-		padding: 1.5rem;
-		border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-		border-radius: 0.75rem;
-		background: color-mix(in srgb, currentColor 3%, transparent);
-	}
-
-	.dc-controls {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 1.25rem;
-		margin-bottom: 1rem;
-	}
-
-	.dc-controls label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.35rem;
-		font-size: 0.8rem;
-	}
-
-	.dc-controls input[type='range'] {
-		width: 12rem;
-		max-width: 100%;
-		accent-color: #6366f1;
-	}
-
-	@media (max-width: 540px) {
-		.dc-stage {
-			padding: 1rem 0.5rem;
-		}
-	}
+	.next-story { margin-top: 2.5rem !important; }
 </style>

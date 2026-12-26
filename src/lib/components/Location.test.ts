@@ -35,7 +35,7 @@ describe('Location - Module Imports', () => {
 // Test type definitions
 describe('Location - Type Definitions', () => {
 	it('GeolocationResult type is valid', async () => {
-		const result: import('$lib/types').GeolocationResult = {
+		const result: import('$lib/components/MapLocateMe.svelte').GeolocationResult = {
 			position: { lat: 51.5074, lng: -0.1278 },
 			accuracy: 10,
 			timestamp: Date.now()
@@ -44,41 +44,12 @@ describe('Location - Type Definitions', () => {
 		expect(result.accuracy).toBe(10);
 		expect(typeof result.timestamp).toBe('number');
 	});
-
-	it('RouteResult type is valid', async () => {
-		const route: import('$lib/types').RouteResult = {
-			coordinates: [
-				{ lat: 51.5, lng: -0.1 },
-				{ lat: 51.6, lng: -0.2 }
-			],
-			distance: 5000,
-			duration: 600,
-			steps: [
-				{
-					instruction: 'Turn left',
-					distance: 100,
-					duration: 30,
-					coordinates: { lat: 51.5, lng: -0.1 }
-				}
-			]
-		};
-		expect(route.distance).toBe(5000);
-		expect(route.duration).toBe(600);
-		expect(route.steps).toHaveLength(1);
-	});
-
-	it('RoutingProfile type accepts valid values', () => {
-		const profiles: import('$lib/types').RoutingProfile[] = ['driving', 'cycling', 'walking'];
-		expect(profiles).toContain('driving');
-		expect(profiles).toContain('cycling');
-		expect(profiles).toContain('walking');
-	});
 });
 
 // Test Geolocation error mapping
 describe('Location - Geolocation Errors', () => {
 	it('error codes map to types correctly', () => {
-		const errorMap: Record<number, import('$lib/types').GeolocationErrorType> = {
+		const errorMap: Record<number, import('$lib/components/MapLocateMe.svelte').GeolocationErrorType> = {
 			1: 'PERMISSION_DENIED',
 			2: 'POSITION_UNAVAILABLE',
 			3: 'TIMEOUT'
@@ -90,14 +61,14 @@ describe('Location - Geolocation Errors', () => {
 	});
 
 	it('all error types have messages', () => {
-		const errorTypes: import('$lib/types').GeolocationErrorType[] = [
+		const errorTypes: import('$lib/components/MapLocateMe.svelte').GeolocationErrorType[] = [
 			'PERMISSION_DENIED',
 			'POSITION_UNAVAILABLE',
 			'TIMEOUT',
 			'NOT_SUPPORTED'
 		];
 
-		const messages: Record<import('$lib/types').GeolocationErrorType, string> = {
+		const messages: Record<import('$lib/components/MapLocateMe.svelte').GeolocationErrorType, string> = {
 			PERMISSION_DENIED: 'Location access was denied.',
 			POSITION_UNAVAILABLE: 'Unable to determine your location.',
 			TIMEOUT: 'Location request timed out.',
@@ -108,34 +79,6 @@ describe('Location - Geolocation Errors', () => {
 			expect(messages[type]).toBeDefined();
 			expect(messages[type].length).toBeGreaterThan(0);
 		});
-	});
-});
-
-// Test OSRM profile mapping
-describe('Location - OSRM Profiles', () => {
-	it('profiles map to OSRM names', () => {
-		const profileMap: Record<import('$lib/types').RoutingProfile, string> = {
-			driving: 'car',
-			cycling: 'bike',
-			walking: 'foot'
-		};
-
-		expect(profileMap.driving).toBe('car');
-		expect(profileMap.cycling).toBe('bike');
-		expect(profileMap.walking).toBe('foot');
-	});
-
-	it('OSRM URL format is correct', () => {
-		const baseUrl = 'https://router.project-osrm.org';
-		const profile = 'car';
-		const origin = { lat: 51.5, lng: -0.1 };
-		const destination = { lat: 51.6, lng: -0.2 };
-
-		const url = `${baseUrl}/route/v1/${profile}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}`;
-
-		expect(url).toContain('/route/v1/car/');
-		expect(url).toContain('-0.1,51.5');
-		expect(url).toContain('-0.2,51.6');
 	});
 });
 

@@ -1,167 +1,140 @@
 <!--
-	============================================================
-	MagicCard - Mouse-Tracking Spotlight Effect Card
-	============================================================
+  MagicCard — a card that catches the light. It follows your pointer like a lamp,
+  and cards next to each other light up together as it passes between them.
 
-	[CR] WHAT IT DOES
-	An interactive card component with a radial gradient spotlight that
-	follows the mouse cursor. Uses Svelte 5 runes for reactive state and
-	pure CSS for the gradient effect. No animation libraries required.
+  When cards first come into view, the light passes over them once and rests on a
+  corner. It also goes to whatever you reach with Tab. With less motion, it's
+  already resting there.
 
-	[NTL] THE SIMPLE VERSION
-	Imagine shining a torch on a dark wall - wherever you point, there's
-	a bright circle of light. This card works the same way! Move your
-	mouse and a glowing spotlight follows it around, making your content
-	feel magical and interactive.
-
-	============================================================
-
-	FEATURES:
-	- Radial gradient spotlight that follows mouse movement
-	- Smooth entrance and exit transitions
-	- Customisable gradient size, colour, and opacity
-	- Dark/light mode support
-	- Fully responsive and performant
-
-	DEPENDENCIES:
-	- $lib/utils (cn helper function)
-	- TailwindCSS (for utility classes)
-	- Zero animation libraries - pure CSS + Svelte reactivity
-
-	ACCESSIBILITY:
-	- Uses role="region" for semantic grouping
-	- Effect is purely decorative (doesn't affect content accessibility)
-	- Gradient fades smoothly (no jarring transitions)
-
-	USAGE:
-	<MagicCard gradientSize={250} gradientColor="#3b82f6" gradientOpacity={0.6}>
-		<h3>Your content here</h3>
-	</MagicCard>
-
-	PROPS:
-	| Prop            | Type    | Default   | Description                      |
-	|-----------------|---------|-----------|----------------------------------|
-	| gradientSize    | number  | 200       | Spotlight radius in pixels       |
-	| gradientColor   | string  | '#262626' | Spotlight colour                 |
-	| gradientOpacity | number  | 0.8       | Spotlight opacity (0-1)          |
-	| class           | string  | ''        | Additional CSS classes           |
-	| children        | Snippet | -         | Content to render inside         |
-
-	WARNINGS:
-	- state_referenced_locally: Expected - initial position uses prop value
-	- a11y_no_static_element_interactions: Expected - decorative mouse tracking
-
-	============================================================
+  No dependencies beyond Svelte 5.
+  Start with:
+    <MagicCard>Anything you like</MagicCard>
 -->
-<script lang="ts">
-	// [CR] Import utility for merging Tailwind classes safely
-	import { cn } from '$lib/utils';
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
+	import type { HTMLAttributes } from 'svelte/elements';
 
-	// [CR] Local props interface - defines customisation options
-	// [NTL] These are the "dials" you can turn to adjust the spotlight effect!
-	interface Props {
-		gradientSize?: number; // [NTL] How big is the spotlight circle?
-		gradientColor?: string; // [NTL] What colour is the glow?
-		gradientOpacity?: number; // [NTL] How visible is the spotlight? (0 = invisible, 1 = full)
-		class?: string;
-		children?: import('svelte').Snippet;
-	}
-
-	// [CR] Destructure props with sensible defaults
-	let {
-		gradientSize = 200, // [NTL] 200px radius is a nice medium-sized spotlight
-		gradientColor = '#262626', // [NTL] Dark grey - subtle but visible
-		gradientOpacity = 0.8, // [NTL] 80% opacity - noticeable but not overwhelming
-		class: className = '',
-		children
-	}: Props = $props();
-
-	// [CR] Mouse position state - starts off-screen so spotlight isn't visible initially
-	// [NTL] We hide the spotlight outside the card until the mouse enters!
-	/* svelte-ignore state_referenced_locally */
-	let mouseX = $state(-gradientSize);
-	/* svelte-ignore state_referenced_locally */
-	let mouseY = $state(-gradientSize);
-	let isHovering = $state(false); // [NTL] Is the mouse inside the card right now?
-
-	// [CR] Derived reactive value - recalculates whenever mouseX/mouseY change
-	// [NTL] This builds the CSS gradient string - it's like giving the browser
-	// instructions: "draw a circle at X,Y with this colour"
-	let bg = $derived(
-		`radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${gradientColor}, transparent 100%)`
-	);
-
-	// [CR] Mouse event handlers for spotlight tracking
-	// [NTL] These are the "ears" that listen for your mouse movements!
-
-	function handleMouseEnter() {
-		// [NTL] Mouse just entered the card - start tracking!
-		isHovering = true;
-	}
-
-	function handleMouseMove(e: MouseEvent) {
-		// [CR] Only track if we're hovering (optimization)
-		if (!isHovering) return;
-		// [CR] Get card position on screen, calculate mouse position relative to card
-		// [NTL] We need to know where the mouse is INSIDE the card, not on the whole page
-		const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-		mouseX = e.clientX - rect.left; // [NTL] Distance from card's left edge
-		mouseY = e.clientY - rect.top; // [NTL] Distance from card's top edge
-	}
-
-	function handleMouseLeave() {
-		// [CR] Reset state when mouse leaves
-		// [NTL] Mouse left - hide the spotlight by moving it off-screen!
-		isHovering = false;
-		mouseX = -gradientSize;
-		mouseY = -gradientSize;
+	export interface MagicCardProps extends HTMLAttributes<HTMLDivElement> {
+		children: Snippet;
+		/** The colour of the light. */
+		color?: string;
+		/** How far the light reaches, in pixels. */
+		size?: number;
 	}
 </script>
 
-<!-- [CR] Main card container with mouse event listeners -->
-<!-- [NTL] This div is like a stage - it watches where your mouse goes and tells the spotlight! -->
-<div
-	onmouseenter={handleMouseEnter}
-	onmousemove={handleMouseMove}
-	onmouseleave={handleMouseLeave}
-	class={cn(
-		'magic-card-container relative flex size-full overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-900 border text-black dark:text-white justify-center py-4',
-		className
-	)}
-	role="region"
->
-	<!-- [CR] Content layer - z-10 ensures it sits above the spotlight -->
-	<!-- [NTL] Your actual content goes here - it floats above the spotlight effect -->
-	<div class="relative z-10">
-		{#if children}
-			{@render children()}
-		{:else}
-			<!-- [NTL] Default content if you don't provide any -->
-			<div class="flex items-center justify-center h-full text-center">
-				<p class="text-2xl">Magic Card</p>
-			</div>
-		{/if}
-	</div>
+<script lang="ts">
+	let { children, color = '#f97316', size = 320, class: className, ...rest }: MagicCardProps = $props();
 
-	<!-- [CR] Spotlight layer - positioned behind content, tracks mouse via reactive bg variable -->
-	<!-- [NTL] This invisible layer creates the glowing circle - it follows your mouse around! -->
-	<div
-		class="spotlight pointer-events-none absolute -inset-px rounded-xl transition-opacity duration-300"
-		style="background: {bg}; opacity: {isHovering ? gradientOpacity : 0};"
-	></div>
+	let card: HTMLElement;
+	/** Where the light is, measured from the card's top left corner. While it's empty, the light rests. */
+	let spot = $state.raw<{ x: number; y: number }>();
+	/** How long the light takes to reach this card the first time. Once someone has moved the light, there's no need for it. */
+	let wait = $state<number>();
+
+	/** The light follows someone while they're anywhere among the cards, so every card with the same parent does this together. */
+	function shine(x: number, y: number) {
+		const group = card.parentElement!.getBoundingClientRect();
+		const among = x > group.left && x < group.right && y > group.top && y < group.bottom;
+		const { left, top } = card.getBoundingClientRect();
+		spot = among ? { x: x - left, y: y - top } : undefined;
+		if (among) wait = undefined;
+	}
+
+	/** Someone using a keyboard gets the light too. */
+	function shineOn(target: Element) {
+		if (!target.matches(':focus-visible')) return;
+		const { left, top, width, height } = target.getBoundingClientRect();
+		shine(left + width / 2, top + height / 2);
+	}
+
+	$effect(() => {
+		const watcher = new IntersectionObserver(([{ isIntersecting, boundingClientRect }]) => {
+			if (!isIntersecting) return;
+			if (!spot) wait = Math.max(0, boundingClientRect.left); // Cards further right wait longer, as if one lamp is passing.
+			watcher.disconnect();
+		});
+		watcher.observe(card);
+		return () => watcher.disconnect();
+	});
+</script>
+
+<svelte:window onpointermove={(event) => shine(event.clientX, event.clientY)} onfocusin={(event) => shineOn(event.target as Element)} />
+
+<div
+	{...rest}
+	bind:this={card}
+	class={['magic-card', { arriving: wait !== undefined }, className]}
+	style:--color={color}
+	style:--size="{size}px"
+	style:--wait="{wait ?? 0}ms"
+	style:--x={spot && `${spot.x}px`}
+	style:--y={spot && `${spot.y}px`}
+>
+	{@render children()}
 </div>
 
 <style>
+	/* Telling the browser these are lengths lets it slide the light from place to place. */
+	@property --x {
+		syntax: '<length-percentage>';
+		inherits: false;
+		initial-value: 80%;
+	}
+	@property --y {
+		syntax: '<length-percentage>';
+		inherits: false;
+		initial-value: 0%;
+	}
+
 	/*
-	 * [CR] Utility class for full width/height - Tailwind's size-full equivalent
-	 * [NTL] Makes sure the card fills its container completely
+	 * Four layers, from the top: a soft glow, the card itself, a bright light that only shows at the edge, and the edge.
+	 * The first two stop inside the border, which is see-through, so the last two show there.
 	 */
-	.size-full {
-		width: 100%;
-		height: 100%;
+	.magic-card {
+		color-scheme: light dark;
+		--surface: var(--magic-card-surface, light-dark(#fff, #18181b));
+		--edge: light-dark(#d4d4d8, #3f3f46);
+		--place: circle var(--size) at var(--x, 80%) var(--y, 0%);
+		box-sizing: border-box;
+		padding: min(1.5rem, 6vw); /* Less on a small phone with large text, so the words have room. */
+		border: 2px solid transparent;
+		border-radius: 1rem;
+		background:
+			radial-gradient(var(--place), color-mix(in srgb, var(--color) 30%, transparent), transparent) padding-box,
+			linear-gradient(var(--surface), var(--surface)) padding-box,
+			radial-gradient(var(--place), var(--color), transparent) border-box,
+			var(--edge) border-box;
+		color: light-dark(#18181b, #fafafa);
+		overflow-wrap: anywhere;
+	}
+
+	:global([data-theme='light']) .magic-card {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .magic-card {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .magic-card {
+		color-scheme: light;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.magic-card {
+			transition:
+				--x 0.25s ease-out,
+				--y 0.25s ease-out;
+		}
+
+		.arriving {
+			animation: arrive 1.2s ease-out var(--wait) backwards;
+		}
+	}
+
+	@keyframes arrive {
+		from {
+			--x: calc(-1 * var(--size));
+			--y: 100%;
+		}
 	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-

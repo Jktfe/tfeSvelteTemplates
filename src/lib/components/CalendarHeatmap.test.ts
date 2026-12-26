@@ -1,32 +1,4 @@
-/**
- * ============================================================
- * CalendarHeatmap Tests
- * ============================================================
- *
- * These tests verify that CalendarHeatmap renders and behaves correctly.
- *
- * What we're checking:
- *   - It renders without crashing
- *   - SVG structure is correct (container, grid, cells)
- *   - Month and weekday labels appear correctly
- *   - Colour legend renders when enabled
- *   - Accessibility attributes are present
- *   - Tooltip appears on hover
- *   - Props apply correctly (showLabels, showLegend, etc.)
- *
- * Note: Some tests use minimal data to verify structure.
- * Full interaction testing (keyboard nav, click handlers)
- * is done manually in the browser.
- *
- * Run these tests:
- *   bun run test                        - Run once
- *   bun run test:watch                  - Watch mode
- *   bun run test -- CalendarHeatmap     - Just this file
- *
- * ============================================================
- */
-
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import CalendarHeatmap from './CalendarHeatmap.svelte';
 
@@ -40,8 +12,8 @@ const sampleData = [
 ];
 
 // Fixed date range for consistent testing
-const testStartDate = new Date('2024-01-01');
-const testEndDate = new Date('2024-03-31');
+const testStartDate = new Date(2024, 0, 1);
+const testEndDate = new Date(2024, 2, 31);
 
 describe('CalendarHeatmap', () => {
 	// First things first - does it render at all?
@@ -61,13 +33,11 @@ describe('CalendarHeatmap', () => {
 		expect(wrapper).toBeInTheDocument();
 	});
 
-	// Should render an SVG element
-	it('renders SVG element', () => {
-		const { container } = render(CalendarHeatmap, {
-			props: { data: sampleData, startDate: testStartDate, endDate: testEndDate }
-		});
-		const svg = container.querySelector('svg.calendar-svg');
-		expect(svg).toBeInTheDocument();
+	it('starts with one tab stop on the latest day', () => {
+		const { container } = render(CalendarHeatmap, { data: sampleData, startDate: testStartDate, endDate: testEndDate });
+		const stops = container.querySelectorAll('button[tabindex="0"]');
+		expect(stops).toHaveLength(1);
+		expect(stops[0]).toHaveAccessibleName(/31 Mar 2024/);
 	});
 
 	// Container should have role="region"
@@ -102,7 +72,7 @@ describe('CalendarHeatmap', () => {
 		const { container } = render(CalendarHeatmap, {
 			props: { data: sampleData, startDate: testStartDate, endDate: testEndDate }
 		});
-		const buttons = container.querySelectorAll('.calendar-cell[role="button"]');
+		const buttons = container.querySelectorAll('button.calendar-cell');
 		expect(buttons.length).toBeGreaterThan(0);
 	});
 
@@ -111,8 +81,7 @@ describe('CalendarHeatmap', () => {
 		const { container } = render(CalendarHeatmap, {
 			props: { data: sampleData, startDate: testStartDate, endDate: testEndDate }
 		});
-		// Find any cell with an aria-label containing "contributions"
-		const cellWithLabel = container.querySelector('.calendar-cell[aria-label*="contributions"]');
+		const cellWithLabel = container.querySelector('.calendar-cell[aria-label="15 Jan 2024: 5"]');
 		expect(cellWithLabel).toBeInTheDocument();
 	});
 
@@ -145,7 +114,7 @@ describe('CalendarHeatmap', () => {
 			props: { data: sampleData, startDate: testStartDate, endDate: testEndDate }
 		});
 		const weekdayLabels = container.querySelectorAll('.weekday-label');
-		expect(weekdayLabels.length).toBe(3); // Mon, Wed, Fri
+		expect(weekdayLabels.length).toBe(7);
 	});
 
 	// Should hide weekday labels when showWeekLabels=false
@@ -228,19 +197,45 @@ describe('CalendarHeatmap', () => {
 		expect(wrapper).toBeInTheDocument();
 	});
 
-	// Should apply custom cellSize
-	it('applies custom cellSize', () => {
-		const { container } = render(CalendarHeatmap, {
-			props: {
-				data: sampleData,
-				startDate: testStartDate,
-				endDate: testEndDate,
-				cellSize: 20
-			}
+	it('keeps a zero different from missing data and only reports recorded counts', async () => {
+		const clicks: number[] = [];
+		render(CalendarHeatmap, {
+			data: sampleData, startDate: testStartDate, endDate: testEndDate,
+			onCellClick: (_date: string, value: number) => clicks.push(value)
 		});
-		const cell = container.querySelector('.calendar-cell');
-		expect(cell).toHaveAttribute('width', '20');
-		expect(cell).toHaveAttribute('height', '20');
+		await fireEvent.click(screen.getByLabelText('17 Jan 2024: 0'));
+		expect(screen.getByText('17 Jan 2024: 0')).toBeInTheDocument();
+		await fireEvent.click(screen.getByLabelText('18 Jan 2024 · No data'));
+		expect(screen.getByText('18 Jan 2024 · No data')).toBeInTheDocument();
+		expect(clicks).toEqual([0]);
+	});
+
+	it('remembers the 31st through leap February and stops at the boundaries', async () => {
+		const { container } = render(CalendarHeatmap, { data: sampleData, startDate: testStartDate, endDate: testEndDate });
+		const back = screen.getByLabelText('Previous month');
+		const next = screen.getByLabelText('Next month');
+		const active = () => container.querySelector('[tabindex="0"]');
+		await fireEvent.click(back);
+		expect(active()).toHaveAccessibleName(/29 Feb 2024/);
+		await fireEvent.click(back);
+		await fireEvent.click(back);
+		expect(active()).toHaveAccessibleName(/31 Jan 2024/);
+		expect(back).toHaveAttribute('aria-disabled', 'true');
+		await fireEvent.click(next);
+		expect(active()).toHaveAccessibleName(/29 Feb 2024/);
+		await fireEvent.click(next);
+		expect(active()).toHaveAccessibleName(/31 Mar 2024/);
+		expect(next).toHaveAttribute('aria-disabled', 'true');
+	});
+
+	it('includes 365 days by default, counting the final day once', () => {
+		const { container } = render(CalendarHeatmap, { data: [], endDate: testEndDate });
+		expect(container.querySelectorAll('.calendar-cell')).toHaveLength(365);
+	});
+
+	it('handles reversed boundaries without empty buttons', () => {
+		render(CalendarHeatmap, { data: [], startDate: testEndDate, endDate: testStartDate });
+		expect(screen.getByText('No days in this range.')).toBeInTheDocument();
 	});
 
 	// Tooltip should not be visible initially
@@ -251,4 +246,25 @@ describe('CalendarHeatmap', () => {
 		const tooltip = container.querySelector('.tooltip');
 		expect(tooltip).not.toBeInTheDocument();
 	});
+});
+
+it('includes the final day even when the range starts later in the day', () => {
+	const { container } = render(CalendarHeatmap, { props: {
+		data: [{ date: '2026-06-20', value: 8 }],
+		startDate: new Date(2026, 5, 19, 15), endDate: new Date(2026, 5, 20)
+	} });
+	expect(container.querySelector('[aria-label="20 Jun 2026: 8"]')).toBeTruthy();
+});
+
+it('keeps all 366 dates paired with their counts across clock changes', () => {
+	const data = Array.from({ length: 366 }, (_, i) => ({
+		date: new Date(Date.UTC(2024, 0, i + 1)).toISOString().slice(0, 10),
+		value: i * 17 % 43
+	}));
+	const { container } = render(CalendarHeatmap, {
+		data, startDate: new Date(2024, 0, 1, 18), endDate: new Date(2024, 11, 31, 3)
+	});
+	const labels = Array.from(container.querySelectorAll('.calendar-cell'), cell => cell.getAttribute('aria-label'));
+	const format = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+	expect(labels).toEqual(data.map(day => `${format.format(new Date(day.date))}: ${day.value}`));
 });

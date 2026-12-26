@@ -1,37 +1,99 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
+	import { tick } from 'svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import Stepper from '$lib/components/Stepper.svelte';
 
 	const shell = catalogShellPropsForSlug('/stepper')!;
 
-	const checkout = ['Cart', 'Shipping', 'Payment', 'Review'];
-	const onboarding = ['Account', 'Verify email', 'Profile', 'Preferences', 'Done'];
-	const release = ['Build', 'Test', 'Stage', 'Ship'];
-
-	let step = $state(1);
-
-	// Pushing currentStep past the final index marks every step as 'done' —
-	// that's our cue to render the success card alongside the completed strip.
-	let releaseStep = $state(release.length);
-	let allDone = $derived(releaseStep >= release.length);
+	// lines and gold are the two halves of each drawing. There's one gold thing in every picture.
+	const plan = [
+		{
+			name: 'Hide the carrier',
+			text: 'The cat is asleep. The carrier is under the stairs. So far, so good.',
+			button: 'Hide it',
+			lines: 'M10 88h140M22 88V76h16V64h16V52h16V40h16V28h16V16h36M50 88 138 24',
+			gold: 'M98 66h36a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H98a2 2 0 0 1-2-2V68a2 2 0 0 1 2-2ZM110 66v-3a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3M119 88V72h13v16M123.3 72v16M127.7 72v16M101 72h12M101 76h12'
+		},
+		{
+			name: 'Act normal',
+			text: 'Do not look at the cat. Do not say “V‑E‑T”.',
+			button: 'Whistle casually',
+			lines: 'M49 66l1-12 8 5h9l8-5 1 12c0 9-6 14-14 14s-13-5-13-14ZM66 66c1 1.5 3.5 1.5 4.5 0M61.5 71h2l-1 1.2ZM38 69l9 1M38 76l9-2M77 59c6-9 13-12 20-12 16 0 26 12 26 25 0 9-6 13-14 13H62M123 74c3 9-3 14-14 14H84c-6 0-6-6 0-6h12M44 84c-8 1-8 8 0 8h84c8 0 8-6 2-8',
+			gold: 'M59.2 66a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0ZM57 66h.01M128 33V16l12-4v17M128 21l12-4M128 33a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM140 29a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'
+		},
+		{
+			name: 'Find the cat',
+			text: 'Not under the bed. Not in the wardrobe. On top of the wardrobe.',
+			button: 'Fetch a chair',
+			lines: 'M10 88h140M58 34h46v51H58ZM55 30h52v4H55ZM81 34v51M77 57v6M85 57v6M61 85v3M101 85v3M71 19l1-10 6 4h6l6-4 1 10c0 7-4 11-10 11s-10-4-10-11ZM91 18c8 0 14 5 15 12M106 28c8 1 9 6 8 12s0 10 5 10M13 78l12-12 6 6-12 12ZM25 66l1-8 12 12-7 2',
+			gold: 'M78.9 20a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 0 1 2.8 0ZM85.9 20a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 0 1 2.8 0ZM29 55 66 14M41 67l13-15M35 60l8-9M48 46l8-9'
+		},
+		{
+			name: 'Cat in carrier',
+			text: 'Four legs go in. Somehow, six come out.',
+			button: 'Close the door, quickly',
+			lines: 'M10 88h140M56 44h48a3 3 0 0 1 3 3v38a3 3 0 0 1-3 3H56a3 3 0 0 1-3-3V47a3 3 0 0 1 3-3ZM66 88V52h28v36M73 52v36M80 52v36M87 52v36M60 44V27c0-6 10-6 10 0v17M63.5 25v3M66.5 25v3M88 44V21c0-6 10-6 10 0v23M91.5 19v3M94.5 19v3M53 52H36c-6 0-6 9 0 9h17M34 55h3M34 58h3M53 69H42c-6 0-6 9 0 9h11M40 72h3M40 75h3M107 49h13c6 0 6 9 0 9h-13M119 52h3M119 55h3M107 67h19c6 0 6 9 0 9h-19M125 70h3M125 73h3',
+			gold: 'M78.4 64a1.9 1.9 0 1 1-3.8 0 1.9 1.9 0 0 1 3.8 0ZM85.4 64a1.9 1.9 0 1 1-3.8 0 1.9 1.9 0 0 1 3.8 0Z'
+		},
+		{
+			name: 'Apologise',
+			text: 'Say it with fish.',
+			button: 'Offer the fish',
+			lines: 'M10 88h140M40 36V23l7 5h8l7-5v13c0 8-4 12-11 12s-11-4-11-12ZM42 45c-10 9-15 23-12 37 1 4 4 6 8 6h26c4 0 7-2 8-6 3-14-2-28-12-37M72 82c10 3 17-1 15-10-1-4 1-7 4-7M98 84h48M103 84c1 3 4 4 8 4h22c4 0 7-1 8-4',
+			gold: 'M105 76c5-8 18-9 25-1l9-5c-1 4-1 8 0 12l-9-5c-7 7-20 7-25-1ZM111 75h.01M117 71c2 2 2 8 0 10'
+		}
+	];
+	let cat = $state(0);
+	let whistled = $state(false);
+	const scene = $derived(plan[cat]);
+	let busted = $state(false);
 
 	function next() {
-		step = Math.min(checkout.length - 1, step + 1);
-	}
-	function prev() {
-		step = Math.max(0, step - 1);
+		busted = false;
+		// The first whistle always goes wrong.
+		if (cat === 1 && !whistled) {
+			whistled = busted = true;
+			cat = 0;
+		} else if (cat === plan.length) {
+			whistled = false;
+			cat = 0;
+		} else {
+			cat += 1;
+		}
 	}
 
-	function resetRelease() {
-		releaseStep = 0;
+	function goBack(to: number) {
+		cat = to;
+		busted = false;
 	}
-	function completeRelease() {
-		releaseStep = release.length;
+
+	const questions = ['Your cat', 'What’s wrong', 'Check'];
+	let step = $state(0);
+	let name = $state('');
+	let trouble = $state('');
+	let form: HTMLFormElement;
+
+	/** Moves to a step, and takes the keyboard with it. */
+	async function go(to: number) {
+		step = to;
+		await tick();
+		form.querySelector<HTMLElement>('input, [tabindex="-1"]:not(button)')?.focus();
 	}
+	function submit(event: SubmitEvent) {
+		event.preventDefault();
+		go(step + 1);
+	}
+
+	const toast = ['Bread', 'Toaster', 'Wait', 'Butter', 'Drop it', 'Butter side down', 'Bread'];
+	let slice = $state(3);
+
+	const colours = ['#a87b2d', '#8c2f39', '#2f6f5e', '#3d5a80'];
+	let colour = $state(colours[0]);
 
 	const codeExplanation =
-		'Stepper derives done / current / pending states from a single currentStep index, so parent state stays trivially small. The checkmark on completed steps is inline SVG (no icon font) and the orientation prop simply swaps the connector axis between row and column. With clickable enabled, completed and current steps become buttons that call onSelect, while pending steps stay locked so users can\'t skip ahead.';
+		'You keep one number, current. Everything before it is done, and everything after it is still to come, so going back is just a smaller number. The names are always there for screen readers. A container query hides them from view when there isn’t room, and shows the current one underneath instead.';
 </script>
 
 <svelte:head>
@@ -39,98 +101,66 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Progress', 'A11y', 'Wizards']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Progress', 'Forms', 'Keyboard', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="stepper-demo">
-			<section>
-				<h3>Read-only horizontal</h3>
-				<div class="frame">
-					<Stepper steps={checkout} currentStep={2} />
-				</div>
-			</section>
-
-			<section>
-				<div class="row-between">
-					<h3>Interactive (clickable + buttons)</h3>
-					<div class="actions">
-						<button onclick={prev} disabled={step === 0} class="btn-ghost">← Back</button>
-						<button onclick={next} disabled={step === checkout.length - 1} class="btn-primary">
-							{step === checkout.length - 1 ? 'Submit' : 'Next →'}
-						</button>
+		<div class="demo">
+			<section class="cat">
+				<h3>Getting the cat to the vet</h3>
+				<Stepper steps={plan.map((item) => item.name)} current={cat} onSelect={goBack} label="Getting the cat to the vet" />
+				<div class="scene">
+					<div class="picture">
+						<!-- The cat is always there, watching. That way the photo has loaded by the time you need it. -->
+						<img src={asset('/img/photos/cat.webp')} alt="The cat, looking straight at you" class={{ watching: busted || !scene }} />
+						{#if scene && !busted}
+							<svg viewBox="0 0 160 96" aria-hidden="true"><path d={scene.lines} /><path class="gold" d={scene.gold} /></svg>
+						{/if}
 					</div>
+					<p role="status">
+						{#if busted}
+							You never whistle. The cat knows. Start again.
+						{:else}
+							{scene?.text ?? 'The cat has been to the vet. The cat will remember this.'}
+						{/if}
+					</p>
+					<button onclick={next}>{busted ? 'Hide it somewhere better' : (scene?.button ?? 'Same time next year')}</button>
 				</div>
-				<div class="frame">
-					<Stepper steps={checkout} currentStep={step} clickable onSelect={(i) => (step = i)} />
-				</div>
-				<p class="note">
-					Current step index: <code>{step}</code> ({checkout[step]})
-				</p>
+				<p class="hint">Press a step with a tick to go back to it.</p>
 			</section>
 
-			<section>
-				<h3>Vertical orientation</h3>
-				<div class="frame frame-narrow">
-					<Stepper steps={onboarding} currentStep={2} orientation="vertical" />
-				</div>
-			</section>
-
-			<section>
-				<h3>Custom palette</h3>
-				<div class="frame">
-					<Stepper
-						steps={['Plan', 'Build', 'Ship']}
-						currentStep={1}
-						activeColor="#a855f7"
-						doneColor="#7c3aed"
-						pendingColor="#e9d5ff"
-					/>
-				</div>
-			</section>
-
-			<section>
-				<div class="row-between">
-					<h3>All-done success state</h3>
-					<div class="actions">
-						<button onclick={resetRelease} class="btn-ghost">Reset</button>
-						<button onclick={completeRelease} class="btn-primary" disabled={allDone}>
-							{allDone ? 'Completed' : 'Mark complete'}
-						</button>
-					</div>
-				</div>
-				<p class="note">
-					Setting <code>currentStep</code> past the final index marks every step done — useful for the &ldquo;wizard finished&rdquo; screen.
-				</p>
-				<div class="frame">
-					<Stepper steps={release} currentStep={releaseStep} />
-					{#if allDone}
-						<div class="success-card" role="status">
-							<svg
-								viewBox="0 0 24 24"
-								width="32"
-								height="32"
-								aria-hidden="true"
-								class="success-icon"
-							>
-								<circle cx="12" cy="12" r="11" fill="#22c55e" />
-								<path
-									d="M7 12l3.5 3.5L17 9"
-									fill="none"
-									stroke="#fff"
-									stroke-width="2.5"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								/>
-							</svg>
-							<div>
-								<strong>Release shipped.</strong>
-								<p>All four stages have completed. Good work, team.</p>
-							</div>
-						</div>
+			<section class="booking">
+				<h3>In a real form</h3>
+				<Stepper steps={questions} current={step} onSelect={go} label="Booking a visit" />
+				<form bind:this={form} onsubmit={submit}>
+					{#if step === 0}
+						<label>What’s your cat called? <input bind:value={name} required /></label>
+					{:else if step === 1}
+						<label>What’s the matter? <input bind:value={trouble} required /></label>
+					{:else if step === 2}
+						<p tabindex="-1">{name}: {trouble}. Is that right?</p>
+					{:else}
+						<p tabindex="-1">Booked. Please don’t tell {name}.</p>
 					{/if}
+					{#if step < 3}<button>{step === 2 ? 'Book it' : 'Next'}</button>{/if}
+				</form>
+				<p class="hint">Enter goes to the next step, and your answers are still there when you go back.</p>
+			</section>
+
+			<section class="toast">
+				<h3>Down the page</h3>
+				<Stepper steps={['Cat hears the fridge', 'Cat arrives', 'Cat is given nothing', 'Cat writes to the council']} current={2} vertical label="A complaint" />
+				<p class="hint">Without <code>onSelect</code>, the steps are only for reading.</p>
+			</section>
+
+			<section class="colours">
+				<h3>Any colour, and lots of steps</h3>
+				<div style:--stepper-color={colour}>
+					<Stepper steps={toast} current={slice} onSelect={(i) => (slice = i)} label="Making toast" />
+				</div>
+				<div class="swatches">
+					{#each colours as choice (choice)}
+						<button aria-label="Use {choice}" aria-pressed={choice === colour} style:background={choice} onclick={() => (colour = choice)}></button>
+					{/each}
+					<button class="more" onclick={() => (slice = slice >= toast.length ? 0 : slice + 1)}>Next step</button>
 				</div>
 			</section>
 		</div>
@@ -139,145 +169,48 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>steps</code></td>
-					<td><code>string[]</code></td>
-					<td><code>[]</code></td>
-					<td>Required. Step labels in order.</td>
-				</tr>
-				<tr>
-					<td><code>currentStep</code></td>
-					<td><code>number</code></td>
-					<td><code>0</code></td>
-					<td>Index of the active step (zero-based).</td>
-				</tr>
-				<tr>
-					<td><code>orientation</code></td>
-					<td><code>'horizontal' | 'vertical'</code></td>
-					<td><code>'horizontal'</code></td>
-					<td>Layout direction.</td>
-				</tr>
-				<tr>
-					<td><code>clickable</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Allow jumping back to completed steps.</td>
-				</tr>
-				<tr>
-					<td><code>onSelect</code></td>
-					<td><code>(index) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires when a clickable step is activated.</td>
-				</tr>
-				<tr>
-					<td><code>activeColor</code> / <code>doneColor</code> / <code>pendingColor</code></td>
-					<td><code>string</code></td>
-					<td>Brand defaults</td>
-					<td>Custom palette per state.</td>
-				</tr>
+				<tr><td><code>steps</code></td><td><code>string[]</code></td><td>Required</td><td>The name of each step, in order.</td></tr>
+				<tr><td><code>current</code></td><td><code>number</code></td><td><code>0</code></td><td>Where you are, counting from 0. Use <code>steps.length</code> when everything is done.</td></tr>
+				<tr><td><code>onSelect</code></td><td><code>(index: number) =&gt; void</code></td><td>None</td><td>Runs when someone presses a step they’ve reached. Without it, steps can’t be pressed.</td></tr>
+				<tr><td><code>vertical</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Goes down the page instead of across it.</td></tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td><code>'Progress'</code></td><td>What the steps are for. Screen readers say this.</td></tr>
+				<tr><td><code>--stepper-color</code></td><td>CSS colour</td><td><code>#2563eb</code></td><td>The colour of finished steps and the current one. Any colour is safe.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.stepper-demo {
-		display: grid;
-		gap: 2rem;
+	.demo { --stepper-color: #a87b2d; display: grid; gap: 3.5rem; }
+	/* The plan is made at night, whatever colour the page is. */
+	.cat { --stepper-color: #d9b45b; padding: clamp(1.25rem, 5vw, 3rem); border-radius: var(--r-2); background: #10151f; color: #f4f1ea; }
+	.cat :is(h3, .hint) { text-align: center; }
+	section { min-width: 0; }
+	h3 { margin: 0 0 1.5rem; font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif; text-transform: none; }
+	.scene { display: grid; justify-items: center; gap: 0.75rem; margin-top: 1.5rem; text-align: center; }
+	.scene p { margin: 0; min-height: 3em; }
+	.scene p { font: 1.125rem / 1.5 Georgia, serif; text-wrap: balance; }
+	/* Room for three lines, so the button stays put. */
+	@media (max-width: 24rem) { .scene p { min-height: 4.5em; } }
+	.picture { position: relative; display: grid; place-items: center; width: min(26rem, 100%); aspect-ratio: 5 / 3; }
+	.picture svg { width: 100%; fill: none; stroke: currentColor; stroke-width: 0.7; stroke-linecap: round; stroke-linejoin: round; }
+	.picture .gold { stroke: #d9b45b; }
+	.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; opacity: 0; mask: radial-gradient(closest-side, black 60%, transparent); }
+	.picture img.watching { visibility: visible; opacity: 1; }
+	@media (prefers-reduced-motion: no-preference) {
+		.picture img.watching { transition: opacity 0.6s; }
 	}
-
-	.stepper-demo h3 {
-		font-size: 0.95rem;
-		margin: 0 0 0.6rem;
-		color: var(--fg-1);
-	}
-
-	.frame {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
-		padding: 1.25rem;
-	}
-
-	.frame-narrow {
-		max-width: 22rem;
-	}
-
-	.row-between {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		margin-bottom: 0.6rem;
-	}
-
-	.actions {
-		display: flex;
-		gap: 0.5rem;
-	}
-
-	.btn-ghost,
-	.btn-primary {
-		padding: 0.4rem 0.85rem;
-		font-size: 0.85rem;
-		font-weight: 500;
-		border-radius: 0.4rem;
-		cursor: pointer;
-		border: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--fg-1);
-	}
-
-	.btn-primary {
-		border: none;
-		background: var(--brand, #146ef5);
-		color: #fff;
-	}
-
-	.btn-ghost:disabled,
-	.btn-primary:disabled {
-		opacity: 0.4;
-		cursor: not-allowed;
-	}
-
-	.note {
-		margin: 0.5rem 0 0;
-		font-size: 0.85rem;
-		color: var(--fg-2);
-	}
-
-	.success-card {
-		margin-top: 1rem;
-		display: flex;
-		align-items: center;
-		gap: 0.85rem;
-		padding: 0.85rem 1rem;
-		background: rgba(34, 197, 94, 0.08);
-		border: 1px solid rgba(34, 197, 94, 0.35);
-		border-radius: 0.6rem;
-	}
-
-	.success-card strong {
-		color: var(--fg-1);
-		display: block;
-		font-size: 0.95rem;
-	}
-
-	.success-card p {
-		margin: 0.15rem 0 0;
-		color: var(--fg-2);
-		font-size: 0.85rem;
-	}
-
-	.success-icon {
-		flex-shrink: 0;
-	}
+	.hint { margin: 1rem 0 0; font-size: 0.9rem; opacity: 0.8; }
+	form { display: grid; gap: 1rem; justify-items: start; max-width: 26rem; margin: 1.5rem auto 0; }
+	form p { margin: 0; overflow-wrap: anywhere; max-width: 100%; }
+	label { display: grid; gap: 0.4rem; width: 100%; }
+	input { box-sizing: border-box; width: 100%; padding: 0.6rem 0.75rem; border: 1px solid currentColor; border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; font-size: 1rem; }
+	section :is(.scene, form, .swatches) button { min-height: 44px; padding: 0.5rem 1.25rem; border: 1px solid currentColor; border-radius: 99px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+	.swatches { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+	.swatches button:not(.more) { width: 44px; padding: 0; forced-color-adjust: none; }
+	.swatches [aria-pressed='true'] { outline: 3px solid currentColor; outline-offset: 2px; }
+	.scene button:focus-visible, form :focus-visible, .more:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 </style>

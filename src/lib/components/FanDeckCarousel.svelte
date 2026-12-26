@@ -1,311 +1,276 @@
+<!--
+  FanDeckCarousel — a hand of cards. Swing it round with a finger or a mouse,
+  or press a card, and the one at the top comes up out of the hand.
+
+  The buttons do the same for the keyboard. With less motion, the cards change
+  places without swinging. Without JavaScript, they're laid out on the table.
+
+  No dependencies beyond Svelte 5.
+  Start with <FanDeckCarousel cards={[{ title: 'The Kettle', text: 'It will boil.' }, …]} />.
+-->
 <script lang="ts" module>
-	export interface FanDeckItem {
+	import type { Snippet } from 'svelte';
+
+	export interface FanCard {
 		title: string;
-		eyebrow?: string;
-		description: string;
-		tone?: string;
+		text?: string;
+		/** What to print in the corners. Without this, it's the card's number. */
+		corner?: string;
 	}
 
-	export interface DeckTransform {
-		x: number;
-		y: number;
-		rotation: number;
-		scale: number;
-		opacity: number;
-		zIndex: number;
+	export interface FanDeckCarouselProps<T extends FanCard> {
+		cards: T[];
+		/** Draws a picture on each card, if you'd like one. */
+		picture?: Snippet<[card: T]>;
+		/** Which card is up, counting from 0. Use bind:index to read it, or to swing the hand yourself. */
+		index?: number;
+		/** What the cards are, for screen readers. */
+		label?: string;
 	}
 
-	export function normalizeIndex(index: number, total: number): number {
-		if (total <= 0) return 0;
-		return ((index % total) + total) % total;
+	/** The angle from one card to the next, in degrees. */
+	const spread = 9;
+</script>
+
+<script lang="ts" generics="T extends FanCard">
+	let { cards, picture, index = $bindable(0), label = 'Cards' }: FanDeckCarouselProps<T> = $props();
+
+	const last = $derived(cards.length - 1);
+	const inHand = (place: number) => Math.max(0, Math.min(last, place));
+
+	/** How far they've pulled the hand round, in cards. */
+	let pulled = $state(0);
+	/** Which way the hand is turned. At 2.5, it's halfway between two cards. */
+	const turn = $derived(inHand(inHand(index) + pulled));
+	/** The card that's up. */
+	const top = $derived(Math.round(turn));
+
+	/** The finger or mouse that's holding it. The speed is in cards per millisecond. */
+	let drag = $state.raw<{ id: number; x: number; time: number; speed: number; moved: boolean }>();
+
+	function grab(event: PointerEvent) {
+		if (drag || event.button !== 0) return;
+		drag = { id: event.pointerId, x: event.clientX, time: event.timeStamp, speed: 0, moved: false };
 	}
 
-	export function deckTransform(index: number, selectedIndex: number, total: number): DeckTransform {
-		const half = total / 2;
-		let offset = index - selectedIndex;
-		if (offset > half) offset -= total;
-		if (offset < -half) offset += total;
-		const clamped = Math.max(-4, Math.min(4, offset));
+	function pull(event: PointerEvent & { currentTarget: HTMLElement }) {
+		if (event.pointerId !== drag?.id) return;
+		if (!event.buttons) return letGo(event); // They let go, and nobody told us.
+		const x = event.clientX - drag.x;
+		if (!drag.moved && Math.abs(x) < 5) return; // It's still a press.
+		event.currentTarget.setPointerCapture(event.pointerId);
+		// The middle of a card is 1.2 card heights from where the hand turns. This keeps the card under the finger.
+		const perCard = event.currentTarget.children[0].clientHeight * 1.2 * ((spread * Math.PI) / 180);
+		const moved = -x / perCard;
+		pulled += moved;
+		drag = { id: drag.id, x: event.clientX, time: event.timeStamp, speed: moved / Math.max(1, event.timeStamp - drag.time), moved: true };
+	}
 
-		return {
-			x: clamped * 74,
-			y: Math.abs(clamped) * 16,
-			rotation: clamped * 8,
-			scale: index === selectedIndex ? 1 : Math.max(0.74, 0.92 - Math.abs(clamped) * 0.04),
-			opacity: Math.abs(offset) > 4 ? 0 : Math.max(0.32, 1 - Math.abs(clamped) * 0.13),
-			zIndex: 100 - Math.abs(clamped)
-		};
+	function letGo(event: PointerEvent) {
+		if (event.pointerId !== drag?.id) return;
+		if (drag.moved) {
+			// A quick flick carries on a little.
+			const further = event.type === 'pointerup' && event.timeStamp - drag.time < 100 ? drag.speed * 150 : 0;
+			index = inHand(Math.round(turn + further));
+		} else if (event.type === 'pointerup') {
+			const pressed = (event.target as Element).closest<HTMLElement>('[data-place]');
+			if (pressed) index = Number(pressed.dataset.place);
+		}
+		pulled = 0;
+		drag = undefined;
 	}
 </script>
 
-<script lang="ts">
-	import { onMount } from 'svelte';
-	import { loadGsap, prefersReducedMotion, type Gsap } from '$lib/gsapMotion';
+<!-- They might move off the cards before they let go, so listen everywhere. -->
+<svelte:window onpointerup={letGo} onpointercancel={letGo} />
 
-	interface Props {
-		items?: FanDeckItem[];
-		class?: string;
-		initialIndex?: number;
-	}
-
-	const fallbackItems: FanDeckItem[] = [
-		{
-			eyebrow: 'Reveal',
-			title: 'Sequence',
-			description: 'Staggered entry timelines for hero copy, controls, and cards.',
-			tone: '#2563eb'
-		},
-		{
-			eyebrow: 'Text',
-			title: 'Shock',
-			description: 'Letter-level impact motion with variable-weight styling.',
-			tone: '#db2777'
-		},
-		{
-			eyebrow: 'Canvas',
-			title: 'Kinetic',
-			description: 'Pointer trails, click bursts, and bounded particle fields.',
-			tone: '#0891b2'
-		},
-		{
-			eyebrow: 'Deck',
-			title: 'Fan',
-			description: 'Generic content carousel with physical fan spacing.',
-			tone: '#ea580c'
-		}
-	];
-
-	let { items = fallbackItems, class: className = '', initialIndex = 0 }: Props = $props();
-
-	let selectedIndex = $state(0);
-	let gsapInstance: Gsap | null = null;
-	let cards: Array<HTMLElement | undefined> = [];
-	const selected = $derived(items[selectedIndex]);
-
-	function cardRef(node: HTMLElement, index: number) {
-		cards[index] = node;
-
-		return {
-			destroy() {
-				if (cards[index] === node) {
-					cards[index] = undefined;
-				}
-			}
-		};
-	}
-
-	function animateDeck() {
-		if (!gsapInstance || prefersReducedMotion()) return;
-		for (const [index, card] of cards.entries()) {
-			if (!card) continue;
-			const transform = deckTransform(index, selectedIndex, items.length);
-			gsapInstance.to(card, {
-				x: transform.x,
-				y: transform.y,
-				rotation: transform.rotation,
-				scale: transform.scale,
-				opacity: transform.opacity,
-				zIndex: transform.zIndex,
-				duration: 0.55,
-				ease: 'power3.out'
-			});
-		}
-	}
-
-	function select(index: number) {
-		selectedIndex = normalizeIndex(index, items.length);
-		animateDeck();
-	}
-
-	function next() {
-		select(selectedIndex + 1);
-	}
-
-	function previous() {
-		select(selectedIndex - 1);
-	}
-
-	onMount(() => {
-		let cancelled = false;
-
-		void (async () => {
-			const gsap = await loadGsap();
-			if (cancelled) return;
-			gsapInstance = gsap;
-			selectedIndex = normalizeIndex(initialIndex, items.length);
-			animateDeck();
-		})();
-
-		return () => {
-			cancelled = true;
-			if (gsapInstance) gsapInstance.killTweensOf(cards.filter((card): card is HTMLElement => Boolean(card)));
-		};
-	});
-</script>
-
-<section
-	class={`fan-deck-carousel ${className}`}
-	aria-label="GSAP fan deck carousel"
->
-	<div class="deck-stage">
-		{#each items as item, index (item.title)}
-			{@const transform = deckTransform(index, selectedIndex, items.length)}
-			<button
-				use:cardRef={index}
-				type="button"
-				class:selected={index === selectedIndex}
-				class="deck-card"
-				style="
-					--tone: {item.tone ?? '#2563eb'};
-					transform: translate({transform.x}px, {transform.y}px) rotate({transform.rotation}deg) scale({transform.scale});
-					opacity: {transform.opacity};
-					z-index: {transform.zIndex};
-				"
-				aria-pressed={index === selectedIndex}
-				onclick={() => select(index)}
+<div class="tfe-fan">
+	<!-- Dragging is an extra. The buttons below do the same. -->
+	<ul class={{ 'tfe-fan-held': drag?.moved }} role="list" aria-label={label} onpointerdown={grab} onpointermove={pull}>
+		{#each cards as card, i (i)}
+			<li
+				class={{ 'tfe-fan-top': i === top }}
+				aria-current={i === top}
+				data-place={i}
+				style:rotate="{(i - turn) * spread}deg"
+				style:z-index={-Math.abs(i - top)}
 			>
-				<span>{item.eyebrow ?? `Item ${index + 1}`}</span>
-				<strong>{item.title}</strong>
-				<small>{item.description}</small>
-			</button>
+				<div class="tfe-fan-card">
+					<!-- In both corners, so you can see one whichever side of the hand it's on. -->
+					<div class="tfe-fan-corners" aria-hidden="true">
+						<span>{card.corner ?? i + 1}</span>
+						<span>{card.corner ?? i + 1}</span>
+					</div>
+					{#if picture}<div class="tfe-fan-picture">{@render picture(card)}</div>{/if}
+					<strong>{card.title}</strong>
+					{#if card.text}<p>{card.text}</p>{/if}
+				</div>
+			</li>
 		{/each}
-	</div>
+	</ul>
 
-	<div class="deck-copy" aria-live="polite">
-		<p>{selected?.eyebrow}</p>
-		<h3>{selected?.title}</h3>
-		<span>{selected?.description}</span>
-	</div>
-
-	<div class="deck-controls">
-		<button type="button" onclick={previous} aria-label="Previous fan deck item">←</button>
-		<button type="button" onclick={next} aria-label="Next fan deck item">→</button>
-	</div>
-</section>
+	{#if cards.length > 1}
+		<div class="tfe-fan-buttons">
+			<button type="button" aria-disabled={top <= 0} onclick={() => (index = inHand(top - 1))}>Previous</button>
+			<p role="status"><span class="tfe-fan-hidden">{cards[top].title}.</span> {top + 1} of {cards.length}</p>
+			<button type="button" aria-disabled={top >= last} onclick={() => (index = inHand(top + 1))}>Next</button>
+		</div>
+	{/if}
+</div>
 
 <style>
-	.fan-deck-carousel {
-		width: 100%;
-		display: grid;
-		gap: 1.25rem;
-		justify-items: center;
-		overflow: hidden;
-		color: #101828;
-	}
-
-	.deck-stage {
+	.tfe-fan {
+		--width: 13rem; /* How wide each card is. */
+		--paper: #fbf7ee;
+		--ink: #10151f;
 		position: relative;
-		width: min(100%, 720px);
-		height: 310px;
-		display: grid;
-		place-items: center;
-		overflow: hidden;
-		contain: paint;
-		perspective: 1200px;
+		width: 100%;
 	}
 
-	.deck-card {
-		position: absolute;
-		width: min(220px, 56vw);
-		aspect-ratio: 0.72;
+	ul {
+		display: grid;
+		justify-content: center;
+		isolation: isolate; /* Keeps the cards' order to themselves. */
+		margin: 0;
+		padding: 3.5rem 0 3rem;
+		overflow: hidden;
+		overflow: clip;
+		-webkit-mask: linear-gradient(#000 calc(100% - 4rem), transparent); /* The hand fades out at the bottom. */
+		mask: linear-gradient(#000 calc(100% - 4rem), transparent);
+		list-style: none;
+		cursor: grab;
+		touch-action: pan-y pinch-zoom; /* Sideways swings the cards. Up or down still scrolls the page. */
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	ul:active {
+		cursor: grabbing;
+	}
+
+	/* The cards are all in the same place. Each one turns round a point well below it, where your hand would be. */
+	li {
+		grid-area: 1 / 1;
+		width: var(--width);
+		min-height: calc(var(--width) * 1.5);
+		margin: 0;
+		transform-origin: 50% 170%;
+	}
+
+	.tfe-fan-card {
 		display: flex;
 		flex-direction: column;
-		justify-content: flex-end;
-		gap: 0.45rem;
-		padding: 1rem;
-		border: 1px solid rgba(15, 23, 42, 0.12);
-		border-radius: 8px;
-		background: linear-gradient(150deg, color-mix(in srgb, var(--tone), white 18%), #ffffff 56%);
-		box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
-		color: #111827;
-		text-align: left;
-		transform-origin: 50% 100%;
-		cursor: pointer;
-		will-change: transform, opacity;
-	}
-
-	.deck-card.selected {
-		border-color: color-mix(in srgb, var(--tone), black 12%);
-		box-shadow: 0 28px 70px rgba(15, 23, 42, 0.22);
-	}
-
-	.deck-card span {
-		font-size: 0.75rem;
-		font-weight: 800;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: color-mix(in srgb, var(--tone), black 24%);
-	}
-
-	.deck-card strong {
-		font-size: 1.6rem;
-		line-height: 1;
-	}
-
-	.deck-card small {
-		font-size: 0.82rem;
-		line-height: 1.35;
-		color: #475569;
-	}
-
-	.deck-copy {
-		max-width: 520px;
+		align-items: center;
+		box-sizing: border-box;
+		height: 100%;
+		padding: 0.6rem 0.9rem;
+		border: 1px solid rgb(0 0 0 / 0.35);
+		border-radius: 0.6rem;
+		background: var(--paper);
+		box-shadow: 0 0.2rem 0.8rem rgb(0 0 0 / 0.3);
+		color: var(--ink);
 		text-align: center;
 	}
-
-	.deck-copy p,
-	.deck-copy h3,
-	.deck-copy span {
-		margin: 0;
+	.tfe-fan-top .tfe-fan-card {
+		transform: translateY(-2rem);
 	}
 
-	.deck-copy p {
-		color: #2563eb;
-		font-size: 0.78rem;
-		font-weight: 800;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
-
-	.deck-copy h3 {
-		font-size: clamp(1.6rem, 4vw, 2.4rem);
-	}
-
-	.deck-copy span {
-		display: block;
-		color: #475569;
-		line-height: 1.5;
-	}
-
-	.deck-controls {
+	.tfe-fan-corners {
 		display: flex;
-		gap: 0.75rem;
+		justify-content: space-between;
+		width: 100%;
+		font-size: 0.9rem;
+		line-height: 1.2;
+	}
+	.tfe-fan-picture {
+		width: 75%;
+		margin: 0.25rem 0 0.75rem;
+	}
+	strong {
+		font-size: 1.25rem;
+		line-height: 1.2;
+	}
+	.tfe-fan-card p {
+		margin: 0.4rem 0 0.75rem;
+		font-size: 0.95rem;
+		line-height: 1.4;
+		overflow-wrap: anywhere;
 	}
 
-	.deck-controls button {
-		width: 2.75rem;
-		height: 2.75rem;
-		border: 1px solid #d7deea;
-		border-radius: 999px;
-		background: #ffffff;
-		color: #111827;
-		font-size: 1.25rem;
+	.tfe-fan-buttons {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.tfe-fan-buttons p {
+		min-width: 4rem;
+		margin: 0;
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+	}
+	/* Only for screen readers. */
+	.tfe-fan-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	button {
+		min-height: 2.75rem;
+		padding: 0 1.1rem;
+		border: 1px solid;
+		border-radius: 99px;
+		background: none;
+		color: inherit;
+		font: inherit;
 		cursor: pointer;
 	}
+	button[aria-disabled='true'] {
+		opacity: 0.4;
+		cursor: default;
+	}
+	button:focus-visible {
+		outline: 3px solid;
+		outline-offset: 3px;
+	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.deck-card {
-			transition: none;
+	@media (prefers-reduced-motion: no-preference) {
+		li {
+			transition: rotate 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+		}
+		.tfe-fan-held li {
+			transition-duration: 0.08s; /* Close behind the finger. */
+		}
+		.tfe-fan-card {
+			transition: transform 0.3s ease-out;
+		}
+	}
+	@media (hover: hover) {
+		li:not(.tfe-fan-top):hover .tfe-fan-card {
+			transform: translateY(-0.6rem);
 		}
 	}
 
-	@media (max-width: 760px) {
-		.deck-stage {
-			height: 280px;
+	/* Without JavaScript nobody can swing them, so lay them out. */
+	@media (scripting: none) {
+		ul {
+			grid-template-columns: repeat(auto-fit, var(--width));
+			gap: 1rem;
+			padding: 1rem 0;
+			-webkit-mask: none;
+			mask: none;
 		}
-
-		.deck-card {
-			width: min(190px, 52vw);
+		li {
+			grid-area: auto;
+			rotate: none !important;
+		}
+		.tfe-fan-top .tfe-fan-card {
+			transform: none;
+		}
+		.tfe-fan-buttons {
+			display: none;
 		}
 	}
 </style>

@@ -21,8 +21,8 @@
  * ============================================================
  */
 
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, it, expect, vi } from 'vitest';
 import type { Snippet } from 'svelte';
 
 // Helper to create a mock snippet for testing
@@ -50,7 +50,7 @@ describe('FormField', () => {
 	it('renders label correctly', () => {
 		render(FormField, {
 			props: {
-				name: 'test',
+				id: 'test',
 				label: 'Test Label',
 				children: mockSnippet
 			}
@@ -61,7 +61,7 @@ describe('FormField', () => {
 	it('shows required indicator when required', () => {
 		render(FormField, {
 			props: {
-				name: 'test',
+				id: 'test',
 				label: 'Test Label',
 				required: true,
 				children: mockSnippet
@@ -73,7 +73,7 @@ describe('FormField', () => {
 	it('shows help text when provided', () => {
 		render(FormField, {
 			props: {
-				name: 'test',
+				id: 'test',
 				label: 'Test Label',
 				helpText: 'This is help text',
 				children: mockSnippet
@@ -85,7 +85,7 @@ describe('FormField', () => {
 	it('shows error when touched and has error', () => {
 		render(FormField, {
 			props: {
-				name: 'test',
+				id: 'test',
 				label: 'Test Label',
 				error: 'This field is required',
 				touched: true,
@@ -98,7 +98,7 @@ describe('FormField', () => {
 	it('does not show error when not touched', () => {
 		render(FormField, {
 			props: {
-				name: 'test',
+				id: 'test',
 				label: 'Test Label',
 				error: 'This field is required',
 				touched: false,
@@ -106,6 +106,32 @@ describe('FormField', () => {
 			}
 		});
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('derives help and error ids from the id it is given', () => {
+		render(FormField, {
+			props: {
+				id: 'custom',
+				label: 'Test Label',
+				helpText: 'Help',
+				error: 'Oops',
+				touched: true,
+				children: mockSnippet
+			}
+		});
+		expect(screen.getByText('Test Label').closest('label')).toHaveAttribute('for', 'custom');
+		expect(screen.getByText('Help')).toHaveAttribute('id', 'custom-help');
+		expect(screen.getByRole('alert')).toHaveAttribute('id', 'custom-error');
+	});
+
+	it('generates a per-instance id when none is given', () => {
+		render(FormField, { props: { label: 'One', children: mockSnippet } });
+		render(FormField, { props: { label: 'Two', children: mockSnippet } });
+		const first = screen.getByText('One').closest('label')!.getAttribute('for');
+		const second = screen.getByText('Two').closest('label')!.getAttribute('for');
+		expect(first).toBeTruthy();
+		expect(second).toBeTruthy();
+		expect(first).not.toBe(second);
 	});
 });
 
@@ -503,6 +529,57 @@ describe('CheckboxField', () => {
 // ============================================================
 // CheckboxGroup Tests
 // ============================================================
+describe('read-only groups', () => {
+	const options = [
+		{ value: 'a', label: 'Alpha' },
+		{ value: 'b', label: 'Bravo' }
+	];
+
+	it('a read-only radio group cannot be changed but still sends its choice', () => {
+		const { container } = render(RadioGroup, {
+			props: { name: 'pick', label: 'Pick', options, value: 'b', readonly: true }
+		});
+		for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+		const sent = container.querySelectorAll('input[type="hidden"][name="pick"]');
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toHaveValue('b');
+	});
+
+	it('a read-only check box group cannot be changed but still sends what is ticked', () => {
+		const { container } = render(CheckboxGroup, {
+			props: { name: 'picks', label: 'Picks', options, values: ['a', 'b'], readonly: true }
+		});
+		for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+		const sent = container.querySelectorAll('input[type="hidden"][name="picks"]');
+		expect([...sent].map((s) => (s as HTMLInputElement).value)).toEqual(['a', 'b']);
+	});
+});
+
+describe('group onblur', () => {
+	const options = [
+		{ value: 'a', label: 'Alpha' },
+		{ value: 'b', label: 'Bravo' }
+	];
+
+	for (const [name, Comp, role, extra] of [
+		['RadioGroup', RadioGroup, 'radio', {}],
+		['CheckboxGroup', CheckboxGroup, 'checkbox', {}]
+	] as const) {
+		it(`${name}: onblur runs once the keyboard leaves the whole group, not between its boxes`, async () => {
+			const onblur = vi.fn();
+			render(Comp as typeof RadioGroup, {
+				props: { name: 'g', label: 'G', options, onblur, ...extra } as never
+			});
+			const [first, second] = screen.getAllByRole(role);
+			first.focus();
+			second.focus();
+			expect(onblur).not.toHaveBeenCalled();
+			second.blur();
+			expect(onblur).toHaveBeenCalledTimes(1);
+		});
+	}
+});
+
 describe('CheckboxGroup', () => {
 	const options = [
 		{ value: 'sports', label: 'Sports' },
@@ -611,6 +688,17 @@ describe('RangeField', () => {
 			}
 		});
 		expect(screen.getByRole('slider')).toHaveAttribute('step', '5');
+	});
+
+	it('read-only cannot be moved but is still sent with the form', () => {
+		const { container } = render(RangeField, {
+			props: { name: 'volume', label: 'Volume', min: 0, max: 100, value: 40, readonly: true }
+		});
+		expect(screen.getByRole('slider')).toBeDisabled();
+		const sent = container.querySelectorAll('[name="volume"]');
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toHaveAttribute('type', 'hidden');
+		expect(sent[0]).toHaveValue('40');
 	});
 
 	it('applies disabled state', () => {
@@ -763,9 +851,8 @@ describe('SwitchField', () => {
 				label: 'Enable Notifications'
 			}
 		});
-		// Label appears in both FormField wrapper and switch label
-		const labels = screen.getAllByText('Enable Notifications');
-		expect(labels.length).toBeGreaterThanOrEqual(1);
+		// Printed once: the switch carries its own label, FormField prints none above.
+		expect(screen.getAllByText('Enable Notifications')).toHaveLength(1);
 	});
 
 	it('renders switch with role="switch"', () => {
@@ -800,17 +887,13 @@ describe('SwitchField', () => {
 		expect(screen.getByRole('switch')).toBeDisabled();
 	});
 
-	it('supports label position left', () => {
-		render(SwitchField, {
-			props: {
-				name: 'notifications',
-				label: 'Enable Notifications',
-				labelPosition: 'left'
-			}
+	it('read-only cannot be flipped but is still sent when on', () => {
+		const { container } = render(SwitchField, {
+			props: { name: 'notifications', label: 'Enable Notifications', checked: true, readonly: true }
 		});
-		// Component should render without errors - label appears in multiple places
-		const labels = screen.getAllByText('Enable Notifications');
-		expect(labels.length).toBeGreaterThanOrEqual(1);
+		expect(screen.getByRole('switch')).toBeDisabled();
+		const sent = container.querySelector('input[type="hidden"][name="notifications"]');
+		expect(sent).toBeInTheDocument();
 	});
 });
 
@@ -828,7 +911,7 @@ describe('ColorField', () => {
 		expect(screen.getByText('Brand Colour')).toBeInTheDocument();
 	});
 
-	it('renders colour preview', () => {
+	it("shows the browser's own colour input, with the current colour", () => {
 		const { container } = render(ColorField, {
 			props: {
 				name: 'brand',
@@ -836,9 +919,73 @@ describe('ColorField', () => {
 				value: '#ff0000'
 			}
 		});
-		const preview = container.querySelector('.color-preview');
-		expect(preview).toBeInTheDocument();
-		expect(preview).toHaveStyle('background-color: #ff0000');
+		const picker = container.querySelector('input[type="color"]');
+		expect(picker).toBeInTheDocument();
+		expect(picker).toHaveValue('#ff0000');
+		expect(picker).toHaveAttribute('name', 'brand');
+	});
+
+	it('lets a colour code be typed, and only follows it once the code is complete', async () => {
+		const { container } = render(ColorField, {
+			props: { name: 'brand', label: 'Brand Colour', value: '#ff0000' }
+		});
+		const picker = container.querySelector('input[type="color"]') as HTMLInputElement;
+		const hex = screen.getByLabelText(/colour code/i) as HTMLInputElement;
+		expect(hex).not.toHaveAttribute('readonly');
+
+		await fireEvent.input(hex, { target: { value: '#12' } });
+		expect(picker).toHaveValue('#ff0000'); // Half a code changes nothing.
+		expect(hex).toHaveValue('#12'); // And what was typed is left alone.
+
+		await fireEvent.input(hex, { target: { value: '#00FF7f' } });
+		expect(picker).toHaveValue('#00ff7f');
+
+		await fireEvent.input(hex, { target: { value: 'abc' } }); // Short form, no hash.
+		expect(picker).toHaveValue('#aabbcc');
+	});
+
+	it('tidies the typed text back to the real colour on blur', async () => {
+		render(ColorField, { props: { name: 'brand', label: 'Brand Colour', value: '#ff0000' } });
+		const hex = screen.getByLabelText(/colour code/i) as HTMLInputElement;
+		await fireEvent.input(hex, { target: { value: 'nonsense' } });
+		await fireEvent.blur(hex);
+		expect(hex).toHaveValue('#ff0000');
+	});
+
+	it('read-only cannot be changed but is still sent with the form', () => {
+		const { container } = render(ColorField, {
+			props: { name: 'brand', label: 'Brand Colour', value: '#ff0000', readonly: true }
+		});
+		expect(container.querySelector('input[type="color"]')).toBeDisabled();
+		const sent = container.querySelectorAll('[name="brand"]');
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toHaveAttribute('type', 'hidden');
+		expect(sent[0]).toHaveValue('#ff0000');
+	});
+
+	it('disabled sends nothing', () => {
+		const { container } = render(ColorField, {
+			props: { name: 'brand', label: 'Brand Colour', value: '#ff0000', disabled: true }
+		});
+		// A disabled input is left out of the form by the browser.
+		expect(container.querySelectorAll('[name="brand"]:not(:disabled)')).toHaveLength(0);
+	});
+
+	it('an empty value means nothing chosen: empty code box, empty value sent', () => {
+		const { container } = render(ColorField, {
+			props: { name: 'brand', label: 'Brand Colour', value: '' }
+		});
+		expect(screen.getByLabelText(/colour code/i)).toHaveValue('');
+		const sent = container.querySelectorAll('[name="brand"]');
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toHaveValue('');
+	});
+
+	it('does not send the colour twice with the form', () => {
+		const { container } = render(ColorField, {
+			props: { name: 'brand', label: 'Brand Colour' }
+		});
+		expect(container.querySelectorAll('[name="brand"]')).toHaveLength(1);
 	});
 
 	it('renders hex value display', () => {
@@ -849,7 +996,7 @@ describe('ColorField', () => {
 				value: '#146ef5'
 			}
 		});
-		// The hex value is displayed in a readonly text input
+		// The hex value is shown in a text box
 		const hexInput = container.querySelector('.color-hex');
 		expect(hexInput).toBeInTheDocument();
 		expect(hexInput).toHaveValue('#146ef5');
@@ -894,8 +1041,73 @@ describe('ColorField', () => {
 describe('Form Components Accessibility', () => {
 	it('all text-based fields have associated labels', () => {
 		render(TextField, { props: { name: 'test', label: 'Test' } });
+		// Pairing, not a fixed id: the label's `for` must land on this input.
 		const input = screen.getByRole('textbox');
-		expect(input).toHaveAttribute('id', 'field-test');
+		const label = screen.getByText('Test').closest('label')!;
+		expect(input.id).toBeTruthy();
+		expect(label).toHaveAttribute('for', input.id);
+		expect(screen.getByLabelText('Test')).toBe(input);
+	});
+
+	it('keeps `name` as the submission key but not as the id', () => {
+		render(TextField, { props: { name: 'email', label: 'Email' } });
+		const input = screen.getByRole('textbox');
+		expect(input).toHaveAttribute('name', 'email');
+		expect(input.id).not.toBe('field-email');
+	});
+
+	it('honours an explicit id override for label, help and error wiring', () => {
+		render(TextField, {
+			props: {
+				id: 'signup-email',
+				name: 'email',
+				label: 'Email',
+				helpText: 'We never share it.',
+				error: 'Required',
+				touched: true
+			}
+		});
+		const input = screen.getByRole('textbox');
+		expect(input).toHaveAttribute('id', 'signup-email');
+		expect(screen.getByLabelText('Email')).toBe(input);
+		expect(input).toHaveAttribute('aria-describedby', 'signup-email-help');
+		expect(input).toHaveAttribute('aria-errormessage', 'signup-email-error');
+		expect(document.getElementById('signup-email-help')).toHaveTextContent('We never share it.');
+		expect(document.getElementById('signup-email-error')).toHaveTextContent('Required');
+	});
+
+	it('help text and error ids resolve to the field\'s own elements', () => {
+		render(TextareaField, {
+			props: {
+				name: 'bio',
+				label: 'Bio',
+				helpText: 'A short intro.',
+				error: 'Too short',
+				touched: true,
+				maxlength: 100,
+				showCharCount: true
+			}
+		});
+		const textarea = screen.getByRole('textbox');
+		const describedBy = textarea.getAttribute('aria-describedby')!.split(' ');
+		expect(describedBy).toHaveLength(2);
+		for (const id of describedBy) expect(document.getElementById(id)).toBeTruthy();
+		expect(document.getElementById(describedBy[0])).toHaveTextContent('A short intro.');
+		const errorId = textarea.getAttribute('aria-errormessage')!;
+		expect(document.getElementById(errorId)).toHaveTextContent('Too short');
+	});
+
+	it('radio and checkbox groups are labelled by their visible label', () => {
+		const options = [
+			{ value: 'a', label: 'Alpha' },
+			{ value: 'b', label: 'Beta' }
+		];
+		render(RadioGroup, { props: { name: 'pick', label: 'Pick one', options, helpText: 'Choose.' } });
+		render(CheckboxGroup, { props: { name: 'many', label: 'Pick many', options } });
+		expect(screen.getByRole('radiogroup', { name: 'Pick one' })).toBeInTheDocument();
+		expect(screen.getByRole('group', { name: 'Pick many' })).toBeInTheDocument();
+		const radioGroup = screen.getByRole('radiogroup');
+		expect(document.getElementById(radioGroup.getAttribute('aria-describedby')!)).toHaveTextContent('Choose.');
 	});
 
 	it('error messages have alert role', () => {

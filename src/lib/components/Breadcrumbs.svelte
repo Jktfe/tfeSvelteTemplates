@@ -1,3 +1,48 @@
+<!--
+  ============================================================
+  Breadcrumbs — Hierarchical Path Navigation
+  ============================================================
+  WHAT — An ordered trail of links from a root (e.g. Home) to the current
+  page, with the last item shown as plain text.
+
+  WHY — Orientation in deep content hierarchies; collapses long paths so
+  the row stays on one line on narrow screens.
+
+  FEATURES
+  - Last item rendered as text with aria-current="page"
+  - Optional middle collapse to "…" via maxVisible, always keeping the
+    first and last items
+  - Custom separator string
+  - Follows the page or system theme, with six colours you can change
+    (see the notes in the script)
+
+  ACCESSIBILITY
+  - <nav aria-label="Breadcrumb"> wrapper around a semantic <ol>
+  - aria-current="page" on the final item
+  - Separators and the ellipsis are aria-hidden
+  - Visible keyboard focus ring on links
+
+  DEPENDENCIES — Zero. Pure Svelte 5 runes and scoped CSS.
+
+  PERFORMANCE — One derived array; negligible.
+
+  USAGE
+      <Breadcrumbs items={[
+        { label: 'Home', href: '/' },
+        { label: 'Components', href: '/components' },
+        { label: 'Breadcrumbs' }
+      ]} />
+
+  PROPS
+  | Prop       | Type    | Default      | Description |
+  |------------|---------|--------------|-------------|
+  | items      | Crumb[] | required     | Trail items ({ label, href? }) |
+  | separator  | string  | '/'          | Text between items |
+  | maxVisible | number  | 0            | Collapse the middle when longer (0 = never) |
+  | ariaLabel  | string  | 'Breadcrumb' | Label for the nav landmark |
+  | class      | string  | ''           | Extra classes on the nav |
+  ============================================================
+-->
 <script lang="ts">
 	/*
 	 * Breadcrumbs
@@ -20,13 +65,13 @@
 	 *
 	 * Theming:
 	 *   Six CSS custom properties declared on the .breadcrumbs selector,
-	 *   with light defaults plus a dark flip under
-	 *   @media (prefers-color-scheme: dark).
+	 *   each with a light and a dark value. They follow data-theme on the
+	 *   page or a wrapper, and the system setting when there is neither.
 	 *   - --breadcrumbs-fg            base text colour (slate-600 / slate-400)
 	 *   - --breadcrumbs-fg-strong     hover + current label (slate-900 / slate-50)
 	 *   - --breadcrumbs-link-hover-bg link hover background (slate-100 / slate-800)
 	 *   - --breadcrumbs-focus-ring    keyboard focus outline (TFE blue / blue-400)
-	 *   - --breadcrumbs-ellipsis-fg   "…" marker colour (slate-400 / slate-500)
+	 *   - --breadcrumbs-ellipsis-fg   "…" marker colour (slate-600 / slate-400)
 	 *   - --breadcrumbs-separator-fg  divider colour (slate-300 / slate-600)
 	 *
 	 *   How overrides work: because the defaults are declared on
@@ -46,12 +91,10 @@
 	 *   the defaults — that's a CSS cascade limitation of the inline-default
 	 *   pattern, not a component bug. Same caveat applies to all components
 	 *   in this library that follow this convention (Tooltip, Slider,
-	 *   RatingStars, KbdShortcut).
+	 *   RatingStars).
 	 *
-	 *   Manual dark-mode toggling (e.g. a `.dark` class on `<html>`) is NOT
-	 *   wired up — the component flips automatically with the OS via the
-	 *   media query. To add a manual toggle, override the tokens against
-	 *   your toggle class using the variant-class pattern above.
+	 *   If your switch uses a class such as `.dark`, replace
+	 *   [data-theme='dark'] with it in the style block below.
 	 *
 	 * Usage:
 	 *   <Breadcrumbs items={[
@@ -97,18 +140,17 @@
 <nav aria-label={ariaLabel} class="breadcrumbs {className}">
 	<ol class="breadcrumb-list">
 		{#each visible as item, index (index)}
-			{@const isLast = index === visible.length - 1}
 			<li class="breadcrumb-item">
 				{#if 'ellipsis' in item}
 					<span class="crumb-ellipsis" aria-hidden="true">…</span>
-				{:else if isLast || !item.href}
-					<span class="crumb-current" aria-current={isLast ? 'page' : undefined}>
+				{:else if index === visible.length - 1 || !item.href}
+					<span class="crumb-current" aria-current={index === visible.length - 1 ? 'page' : undefined}>
 						{item.label}
 					</span>
 				{:else}
 					<a class="crumb-link" href={item.href}>{item.label}</a>
 				{/if}
-				{#if !isLast}
+				{#if index !== visible.length - 1}
 					<span class="crumb-sep" aria-hidden="true">{separator}</span>
 				{/if}
 			</li>
@@ -118,20 +160,25 @@
 
 <style>
 	.breadcrumbs {
+		color-scheme: light dark;
 		/* Light-mode chrome tokens. To retheme, override these against a
 		   higher-specificity selector that targets .breadcrumbs (see the
 		   Theming section in the script docblock for the full pattern). */
-		--breadcrumbs-fg: #475569;
-		--breadcrumbs-fg-strong: #0f172a;
-		--breadcrumbs-link-hover-bg: #f1f5f9;
-		--breadcrumbs-focus-ring: #146ef5;
-		--breadcrumbs-ellipsis-fg: #94a3b8;
-		--breadcrumbs-separator-fg: #cbd5e1;
+		--breadcrumbs-fg: light-dark(#475569, #94a3b8);
+		--breadcrumbs-fg-strong: light-dark(#0f172a, #f8fafc);
+		--breadcrumbs-link-hover-bg: light-dark(#f1f5f9, #1e293b);
+		--breadcrumbs-focus-ring: light-dark(#146ef5, #60a5fa);
+		--breadcrumbs-ellipsis-fg: light-dark(#475569, #94a3b8);
+		--breadcrumbs-separator-fg: light-dark(#cbd5e1, #475569);
 
 		font-size: 0.875rem;
 		line-height: 1.4;
 		color: var(--breadcrumbs-fg);
 	}
+
+	:global([data-theme='light']) .breadcrumbs { color-scheme: light; }
+	:global([data-theme='dark']) .breadcrumbs { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .breadcrumbs { color-scheme: light; }
 
 	.breadcrumb-list {
 		display: flex;
@@ -199,24 +246,4 @@
 		}
 	}
 
-	/*
-	 * Dark mode — flip every chrome token so the path stays high-contrast
-	 * on dark surfaces. Light text on dark hover patch, lighter slate
-	 * separator, and a softer blue-400 focus ring (saturated TFE blue
-	 * gets too vivid against deep slate). Consumer overrides that target
-	 * .breadcrumbs with at least equal specificity (e.g. body .breadcrumbs,
-	 * or .breadcrumbs.brand-pink) still win in dark mode because they
-	 * cascade after this block. Bare :root overrides remain shadowed in
-	 * both modes — see the Theming section in the script docblock.
-	 */
-	@media (prefers-color-scheme: dark) {
-		.breadcrumbs {
-			--breadcrumbs-fg: #94a3b8;
-			--breadcrumbs-fg-strong: #f8fafc;
-			--breadcrumbs-link-hover-bg: #1e293b;
-			--breadcrumbs-focus-ring: #60a5fa;
-			--breadcrumbs-ellipsis-fg: #64748b;
-			--breadcrumbs-separator-fg: #475569;
-		}
-	}
 </style>

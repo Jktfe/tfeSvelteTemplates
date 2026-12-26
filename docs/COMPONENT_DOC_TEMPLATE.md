@@ -121,5 +121,4 @@ src/lib/components/Foo.svelte         # implementation
 src/lib/components/Foo.md             # this file (rendered inside ComponentPageShell)
 src/lib/components/Foo.test.ts        # vitest unit tests
 src/routes/foo/+page.svelte           # demo page
-src/lib/data/storyboards/foo.ts       # interactive storyboard data
 ```

@@ -1,93 +1,50 @@
+<!--
+  SwitchField: an on/off switch. The label sits beside it and is printed once.
+  Use: <SwitchField name="sharing" label="Share a room?" bind:checked={sharing} />
+-->
 <script lang="ts">
-	/**
-	 * ============================================================
-	 * SwitchField - iOS-Style Toggle Switch
-	 * ============================================================
-	 *
-	 * [CR] WHAT IT DOES
-	 * A toggle switch styled like iOS, built on a hidden checkbox for
-	 * native form submission and accessibility. Uses role="switch" for
-	 * proper screen reader announcement.
-	 *
-	 * [NTL] THE SIMPLE VERSION
-	 * That satisfying sliding toggle you see on your phone settings!
-	 * Swipe it on, swipe it off. Perfect for yes/no options.
-	 *
-	 * ============================================================
-	 * @component
-	 */
-
-	// [CR] IMPORTS
 	import FormField from './FormField.svelte';
-	import type { SwitchFieldProps } from '$lib/types';
+	import type { SwitchFieldProps } from './types';
 
-	// [CR] COMPONENT PROPS
-	// [NTL] Control how the switch looks and behaves!
 	let {
 		name,
+		id,
 		label,
-		checked = $bindable(false), // [CR] Two-way binding for on/off state
+		checked = $bindable(false),
 		helpText = '',
 		required = false,
 		disabled = false,
 		readonly = false,
 		error = '',
 		touched = false,
-		labelPosition = 'right', // [NTL] Put the label text on left or right!
 		onblur,
 		oninput
 	}: SwitchFieldProps = $props();
 
-	// [CR] DERIVED VALUES - Computed IDs for accessibility
-	let fieldId = $derived(`field-${name}`);
-	let helpId = $derived(`${name}-help`);
-	let errorId = $derived(`${name}-error`);
-
-	// [CR] Error state for conditional styling
+	const uid = $props.id();
+	let fieldId = $derived(id ?? `field-${uid}`);
+	let helpId = $derived(`${fieldId}-help`);
+	let errorId = $derived(`${fieldId}-error`);
 	let hasError = $derived(touched && !!error);
 
-	// [CR] EVENT HANDLERS
+	// Browsers ignore `readonly` on switches, so a read-only switch is turned off and a
+	// hidden input sends its value.
+	let off = $derived(disabled || readonly);
 
-	/**
-	 * [CR] Handle switch toggle - updates bound checked state
-	 * [NTL] Click the switch and it flips! Magic.
-	 */
-	function handleChange(e: Event) {
-		if (readonly) return; // [CR] Readonly prevents state changes
-		const target = e.target as HTMLInputElement;
-		checked = target.checked;
-		oninput?.(checked);
-	}
-
-	/**
-	 * [CR] Handle blur event - marks field as touched
-	 */
-	function handleBlur() {
-		onblur?.();
-	}
+	// Where the field started, so a form's reset button puts it back there.
+	const start = checked;
 </script>
 
-<FormField {name} {label} {required} {error} {touched} {helpText}>
-	<label
-		class="switch-container"
-		class:disabled
-		class:readonly
-		class:error={hasError}
-		class:label-left={labelPosition === 'left'}
-		class:label-right={labelPosition === 'right'}
-	>
-		{#if labelPosition === 'left'}
-			<span class="switch-label">{label}</span>
-		{/if}
-
+<FormField id={fieldId} {label} hideLabel {required} {error} {touched} {helpText}>
+	<label class={['switch-container', { off, error: hasError }]}>
 		<input
 			type="checkbox"
 			id={fieldId}
-			{name}
-			{checked}
+			name={readonly ? undefined : name}
+			bind:checked
+			defaultChecked={start}
 			{required}
-			{disabled}
-			readonly={readonly}
+			disabled={off}
 			class="switch-input"
 			role="switch"
 			aria-checked={checked}
@@ -95,152 +52,121 @@
 			aria-describedby={helpText ? helpId : undefined}
 			aria-errormessage={hasError ? errorId : undefined}
 			aria-required={required}
-			onchange={handleChange}
-			onblur={handleBlur}
+			onchange={() => oninput?.(checked)}
+			onblur={() => onblur?.()}
 		/>
-
-		<!-- Custom switch indicator -->
-		<div class="switch-track" aria-hidden="true">
-			<div class="switch-thumb"></div>
-		</div>
-
-		{#if labelPosition === 'right'}
-			<span class="switch-label">{label}</span>
+		{#if readonly && !disabled && checked}
+			<input type="hidden" {name} value="on" />
 		{/if}
+		<span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+		<span class="switch-label">{label}{#if required}<span class="switch-required" aria-hidden="true"> *</span>{/if}</span>
 	</label>
 </FormField>
 
 <style>
-	/**
-	 * Switch Field Styles
-	 * iOS-style toggle switch with smooth animation
-	 */
-
+	/* The whole row is the button, and at least 44px tall. */
 	.switch-container {
 		display: flex;
 		align-items: center;
+		gap: 0.75rem;
+		position: relative;
+		min-block-size: 2.75rem;
 		cursor: pointer;
 		user-select: none;
-		padding: 0.5rem 0;
 	}
-
-	.switch-container.label-left {
-		gap: 0.75rem;
-	}
-
-	.switch-container.label-right {
-		gap: 0.75rem;
-		flex-direction: row-reverse;
-		justify-content: flex-end;
-	}
-
-	.switch-container.disabled {
-		opacity: 0.5;
+	.switch-container.off {
+		opacity: 0.6;
 		cursor: not-allowed;
 	}
 
-	.switch-container.readonly {
-		cursor: default;
-		pointer-events: none;
-	}
-
-	/* Hide native checkbox */
+	/* The real checkbox stays in place for keyboards and screen readers, just not drawn. */
 	.switch-input {
 		position: absolute;
 		opacity: 0;
-		width: 0;
-		height: 0;
-		pointer-events: none;
+		inline-size: 1px;
+		block-size: 1px;
+		margin: 0;
 	}
 
-	/* Switch Track */
 	.switch-track {
 		position: relative;
-		width: 3rem;
-		height: 1.75rem;
-		background-color: #cbd5e0;
+		flex: none;
+		inline-size: 3rem;
+		block-size: 1.75rem;
+		background-color: var(--ff-switch-off);
+		border: 2px solid var(--ff-switch-off);
+		box-sizing: border-box;
 		border-radius: 1rem;
-		transition: background-color 0.25s ease;
-		flex-shrink: 0;
+		transition: background-color 0.2s ease, border-color 0.2s ease;
 	}
-
-	/* Switch Thumb */
 	.switch-thumb {
 		position: absolute;
-		top: 0.25rem;
-		left: 0.25rem;
-		width: 1.25rem;
-		height: 1.25rem;
-		background-color: #ffffff;
+		inset-block-start: 0.125rem;
+		inset-inline-start: 0.125rem;
+		inline-size: 1.25rem;
+		block-size: 1.25rem;
+		background-color: #fff;
+		border: 1px solid transparent;
 		border-radius: 50%;
-		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-		transition: transform 0.25s ease;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+		/* Moving the start edge (not a translate) makes it slide the right way in both directions. */
+		transition: inset-inline-start 0.2s ease;
 	}
-
-	/* Switch Label */
-	.switch-label {
-		font-size: 0.9375rem;
-		line-height: 1.5;
-		color: #1a202c;
-	}
-
-	/* Checked State */
 	.switch-input:checked + .switch-track {
-		background-color: #146ef5;
+		background-color: var(--ff-focus, #146ef5);
+		border-color: var(--ff-focus, #146ef5);
 	}
-
 	.switch-input:checked + .switch-track .switch-thumb {
-		transform: translateX(1.25rem);
+		inset-inline-start: 1.375rem;
 	}
-
-	/* Hover State */
-	.switch-container:not(.disabled):not(.readonly):hover .switch-track {
-		opacity: 0.9;
+	.switch-container.error .switch-track {
+		outline: 2px solid var(--ff-error, #dc2626);
+		outline-offset: 2px;
 	}
-
-	/* Focus State */
 	.switch-input:focus-visible + .switch-track {
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.2);
+		outline: 2px solid var(--ff-focus, #146ef5);
+		outline-offset: 2px;
 	}
 
-	/* Error State */
-	.switch-container.error .switch-input:checked + .switch-track {
-		background-color: #dc2626;
+	.switch-label {
+		font-size: 1rem;
+		line-height: 1.4;
+	}
+	.switch-required {
+		color: var(--ff-error-text);
 	}
 
-	/* Disabled State */
-	.switch-container.disabled .switch-track {
-		background-color: #e2e8f0;
-	}
-
-	.switch-container.disabled .switch-input:checked + .switch-track {
-		background-color: #a0aec0;
-	}
-
-	/* Responsive adjustments */
-	@media (max-width: 640px) {
-		.switch-container {
-			padding: 0.375rem 0;
-		}
-
+	/* High contrast removes background colours, so the track and knob are told apart by their
+	   borders and the system colours instead. */
+	@media (forced-colors: active) {
 		.switch-track {
-			width: 2.75rem;
-			height: 1.625rem;
+			forced-color-adjust: none;
+			background-color: Canvas;
+			border-color: ButtonText;
 		}
-
 		.switch-thumb {
-			width: 1.125rem;
-			height: 1.125rem;
+			background-color: ButtonText;
+			border-color: ButtonText;
 		}
-
+		.switch-input:checked + .switch-track {
+			background-color: Highlight;
+			border-color: Highlight;
+		}
 		.switch-input:checked + .switch-track .switch-thumb {
-			transform: translateX(1.125rem);
+			background-color: HighlightText;
 		}
+		.switch-input:disabled + .switch-track {
+			border-color: GrayText;
+		}
+		.switch-input:focus-visible + .switch-track {
+			outline-color: Highlight;
+		}
+	}
 
-		.switch-label {
-			font-size: 0.875rem;
+	@media (prefers-reduced-motion: reduce) {
+		.switch-track,
+		.switch-thumb {
+			transition: none;
 		}
 	}
 </style>
-
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

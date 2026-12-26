@@ -1,873 +1,410 @@
 <!--
-	============================================================
-	CardStack - Interactive Card Stack with Selection Navigation
-	============================================================
-
-	[CR] WHAT IT DOES
-	Interactive card stack with direction-detecting hover and keyboard/swipe selection.
-	Features two-stage interaction: hover to preview (partial reveal), click/arrow/swipe
-	to select (full reveal). Uses a constraint-based mathematical layout system that
-	calculates optimal dimensions at runtime based on container size.
-
-	[NTL] THE SIMPLE VERSION
-	Imagine a hand of playing cards fanned out on a table. When you hover over one,
-	it peeks up to show you more. When you click it, it fully emerges! You can also
-	use arrow keys or swipe on mobile to flip through the cards. The clever bit?
-	The component does maths to figure out exactly how big each card should be so
-	they all fit nicely on any screen size.
-
-	============================================================
-
-	MATHEMATICAL LAYOUT MODEL:
-	This component uses a constraint-based layout system that calculates optimal dimensions
-	at runtime based on container size and content. Four key constraints are applied:
-
-	1. Container fit: sum(cardw) × 1.1 + hoverShift × 2 ≤ containerWidth
-	2. Title visibility: hoverUp ≥ titleHeight × 1.2 (hover always reveals full title)
-	3. Content fit: cardHeight ≥ 1.1 × (titleHeight + bodyHeight)
-	4. Hover zone: hoverZoneWidth = 0.9 × overlap × 2
-
-	DIRECTION DETECTION:
-	This component detects mouse entry direction to determine which way the card should shift.
-	When mouse enters from the left side of the hover zone, the card shifts right (and vice versa).
-	Direction is locked on entry - subsequent mouse movement doesn't change the shift.
-
-	FEATURES:
-	- Mathematical constraint-based layout (calculated at mount + resize)
-	- Direction-detecting hover zone (entry side determines shift direction)
-	- Two-stage interaction: hover for preview, click for full reveal
-	- Arrow keys navigate between cards (left/right to select)
-	- Swipe gestures navigate between cards on mobile
-	- Escape key deselects the current card
-	- Body text only shown when card is selected (prevents overlap)
-	- Smooth animations for card transitions
-	- Touch-optimised interaction
-	- Fully accessible with semantic button elements, ARIA labels, and keyboard navigation support
-
-	USAGE:
-	<CardStack
-		cards={[
-			{ image: '/path/to/image.jpg', title: 'Card Title', content: 'Description' },
-			// ... more cards
-		]}
-		cardWidth={300}
-		cardHeight={400}
-		partialRevealSide="right"
-	/>
-
-	PROPS:
-	- cards: Array of card objects with { image, title, content }
-	- cardWidth: Width of each card in pixels (default: 300, used as base)
-	- cardHeight: Height of each card in pixels (default: 400, used as base)
-	- partialRevealSide: Which side stays hidden on hover - 'left' or 'right' (default: 'right')
-
-	KEYBOARD CONTROLS:
-	- Right Arrow: Select next card (wraps around)
-	- Left Arrow: Select previous card (wraps around)
-	- Escape: Deselect current card
-
-	MOBILE GESTURES:
-	- Swipe Left: Select next card
-	- Swipe Right: Select previous card
-
-	INTERACTION:
-	- Hover: Mouse entry direction determines shift direction (left entry → shift right)
-	- Click/Enter/Space: Toggle card selection (fully emerges with content visible)
-
-	DEPENDENCIES:
-	- $lib/types (CardStackProps, CardLayoutConfig, CalculatedCardLayout)
-	- Zero external dependencies
-
-	ACCESSIBILITY:
-	- Full keyboard support (Arrow keys, Enter/Space, Escape)
-	- ARIA labels on all interactive elements
-	- Focus visible indicators
-	- Respects prefers-reduced-motion
-
-	WARNINGS:
-	- a11y_no_noninteractive_tabindex: Intentional for keyboard navigation
-	- a11y_no_noninteractive_element_interactions: Intentional for touch/keyboard handlers
-
-	============================================================
+  CardStack — a hand of photo prints you can peek at and pick up.
+  Start with <CardStack {cards} />, where each card can have an image URL, title and caption (content).
+  Hover or focus to peek; activate a print to read its caption. Captions are plain text.
+  Svelte 5 only. Previous/Next, arrows and touch swipes browse; Escape puts the print back.
 -->
-
-<script lang="ts">
-	// [CR] Type imports for props and layout configuration
-	import type { CardStackProps, CardLayoutConfig, CalculatedCardLayout } from '$lib/types';
-	import { sanitizeHTML } from '$lib/utils';
-
-	// [CR] Props with sensible defaults - dimensions are base values, recalculated at runtime
-	// [NTL] These are the "starter settings" - the maths will adjust them to fit your screen!
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	let { cards = [], cardWidth: baseCardWidth = 300, cardHeight: baseCardHeight = 400, partialRevealSide: _partialRevealSide = 'right', stackDirection = 'ltr' }: CardStackProps & { stackDirection?: 'ltr' | 'rtl' } = $props();
-
-	// [CR] DOM reference for measuring container width
-	let containerEl = $state<HTMLElement | null>(null);
-
-	// [CR] Calculated layout from constraint equations - derived at mount + resize
-	// [NTL] This stores all the maths results: how big cards should be, how much they overlap, etc.
-	let layout = $state<CalculatedCardLayout | null>(null);
-
-	// [CR] Interaction state - hoveredCard includes locked direction to prevent "dancing"
-	// [NTL] We remember which card you're hovering AND which direction you came from
-	let hoveredCard = $state<{ index: number; shiftDirection: 'left' | 'right' } | null>(null);
-	let selectedIndex = $state<number | null>(null);
-	let touchStartX = $state(0);
-	let touchStartY = $state(0);
-
-	// [CR] SSR-safe reduced motion preference
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	let prefersReducedMotion = $state(false);
-
-	/**
-	 * Get the hover shift for a specific card
-	 * Only the hovered card gets a shift value, all others get 0
-	 * Direction is determined once on mouseenter and locked until mouseleave
-	 */
-	function getCardHoverShift(displayIndex: number): number {
-		if (hoveredCard === null || hoveredCard.index !== displayIndex) {
-			return 0; // Not hovered, no shift
-		}
-		const shiftAmount = layout?.hoverShift ?? 60;
-		// Left entry → shift right (positive), Right entry → shift left (negative)
-		return hoveredCard.shiftDirection === 'right' ? shiftAmount : -shiftAmount;
+<script lang="ts" module>
+	interface PrintCard {
+		image?: string;
+		title?: string;
+		content?: string;
 	}
 
-	// [CR] ============================================================
-	// [CR] MATHEMATICAL LAYOUT CALCULATOR
-	// [CR] ============================================================
-	// [CR] Implements constraint-based layout to calculate optimal card
-	// [CR] dimensions guaranteeing visibility, smooth transitions, and fit.
-	//
-	// [NTL] Here's where the "brain" of the component lives! It figures out:
-	// [NTL] - How big each card should be (now FIXED for consistency)
-	// [NTL] - How much cards should overlap (adjusted based on available width)
-	// [NTL] - How far cards should rise on hover
-	// [NTL] Cards stay the same size regardless of how many are in the stack!
-	function calculateCardLayout(config: CardLayoutConfig): CalculatedCardLayout {
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const { containerWidth, cardCount, titleHeight, bodyHeight: _bodyHeight } = config;
-
-		// Safety minimums
-		const MIN_HOVER_UP = 30;
-		const MIN_HOVER_SHIFT = 40;
-		const MIN_OVERLAP = 30;
-
-		// [CR] FIXED DIMENSIONS: Cards stay at base size for consistency across all stacks
-		// This ensures Navigation (2 cards) and Data Viz (5 cards) have identical card sizes
-		const calculatedCardWidth = baseCardWidth;
-		const calculatedCardHeight = baseCardHeight;
-
-		// Constraint 2: Hover up must reveal entire title plus 20% margin
-		// hoverUp ≥ titleHeight × 1.2
-		const hoverUp = Math.max(titleHeight * 1.2, MIN_HOVER_UP);
-
-		// Hover shift should be proportional to card size but have a reasonable minimum
-		const hoverShift = Math.max(calculatedCardHeight * 0.15, MIN_HOVER_SHIFT);
-
-		// Calculate available width for cards
-		const availableWidth = containerWidth - 2 * hoverShift - 40; // 40px margin
-
-		// [CR] DYNAMIC OVERLAP: Adjust overlap based on card count to fit container
-		// More cards = more overlap to fit the available width
-		let overlap: number;
-		if (cardCount > 1) {
-			// Calculate required overlap to fit all cards
-			// Total width = cardWidth + (n-1) × (cardWidth - overlap)
-			// availableWidth = cardWidth + (n-1) × (cardWidth - overlap)
-			// overlap = cardWidth - (availableWidth - cardWidth) / (n-1)
-			const requiredOverlap = calculatedCardWidth - (availableWidth - calculatedCardWidth) / (cardCount - 1);
-			// Clamp overlap between minimum and 80% of card width
-			overlap = Math.max(MIN_OVERLAP, Math.min(requiredOverlap, calculatedCardWidth * 0.8));
-		} else {
-			overlap = MIN_OVERLAP;
-		}
-
-		// Constraint 4: Hover zone width = 0.9 × overlap × 2
-		// This creates a centred detection zone where we can determine entry direction
-		const hoverZoneWidth = Math.max(0.9 * (overlap * 2), calculatedCardWidth * 0.5);
-
-		return {
-			cardWidth: Math.round(calculatedCardWidth),
-			cardHeight: Math.round(calculatedCardHeight),
-			overlap: Math.round(overlap),
-			hoverUp: Math.round(hoverUp),
-			hoverShift: Math.round(hoverShift),
-			hoverZoneWidth: Math.round(hoverZoneWidth)
-		};
-	}
-
-	/**
-	 * Measure container and content, then calculate layout
-	 * Called on mount and when container resizes
-	 */
-	function measureAndCalculate() {
-		if (!containerEl) return;
-
-		// Get container dimensions
-		const rect = containerEl.getBoundingClientRect();
-		const containerWidth = rect.width;
-
-		// Measure title and content from the first card (assume consistent sizing)
-		// We look for the first visible card's elements
-		const firstCard = containerEl.querySelector('.card');
-		const titleEl = firstCard?.querySelector('.card-title');
-		const contentEl = firstCard?.querySelector('.card-content');
-
-		// Get actual heights or use sensible defaults
-		const titleHeight = titleEl instanceof HTMLElement ? titleEl.offsetHeight : 40;
-		const bodyHeight = contentEl instanceof HTMLElement ? contentEl.offsetHeight : 80;
-
-		// Calculate layout using constraint equations
-		layout = calculateCardLayout({
-			containerWidth,
-			cardCount: cards.length,
-			titleHeight,
-			bodyHeight
-		});
-	}
-
-	/**
-	 * Handle mouse enter on a card for direction detection
-	 * Determines which direction the card should shift based on entry position
-	 * Direction is locked for this card until mouseleave - subsequent mouse
-	 * movement within the card does NOT change the shift direction
-	 * @param e - MouseEvent from the browser
-	 * @param displayIndex - The display position of the card being entered
-	 * @param cardElement - The card-wrapper element being entered
-	 */
-	function handleCardMouseEnter(e: MouseEvent, displayIndex: number, cardElement: HTMLElement) {
-		// Get the card's bounding rect
-		const rect = cardElement.getBoundingClientRect();
-		const cardCenterX = rect.left + rect.width / 2;
-
-		// Determine direction based on which side of center the mouse entered
-		// Left of center → card should shift right (mouse coming from left)
-		// Right of center → card should shift left (mouse coming from right)
-		const shiftDirection: 'left' | 'right' = e.clientX < cardCenterX ? 'right' : 'left';
-
-		// Store both the hovered index AND the locked direction
-		hoveredCard = { index: displayIndex, shiftDirection };
-	}
-
-	/**
-	 * Handle mouse leave - clear the hovered card state
-	 */
-	function handleCardMouseLeave() {
-		hoveredCard = null;
-	}
-
-	/**
-	 * Effect to detect reduced motion preference
-	 * Uses $effect for SSR-safe initialization and cleanup
-	 */
-	$effect(() => {
-		// SSR guard - only run in browser
-		if (typeof window === 'undefined') return;
-
-		// Check reduced motion preference
-		const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-		prefersReducedMotion = mediaQuery.matches;
-
-		const handleMotionChange = (e: MediaQueryListEvent) => {
-			prefersReducedMotion = e.matches;
-		};
-
-		mediaQuery.addEventListener('change', handleMotionChange);
-
-		return () => {
-			mediaQuery.removeEventListener('change', handleMotionChange);
-		};
-	});
-
-	/**
-	 * Effect to measure container and calculate layout on mount + resize
-	 * Uses ResizeObserver for performant responsive recalculation
-	 */
-	$effect(() => {
-		// SSR guard - only run in browser
-		if (typeof window === 'undefined' || !containerEl) return;
-
-		// Initial measurement (defer to allow DOM to render)
-		requestAnimationFrame(measureAndCalculate);
-
-		// Set up ResizeObserver for responsive recalculation
-		const resizeObserver = new ResizeObserver(() => {
-			measureAndCalculate();
-		});
-		resizeObserver.observe(containerEl);
-
-		return () => {
-			resizeObserver.disconnect();
-		};
-	});
-
-	/**
-	 * Keyboard navigation handler - scoped to component container
-	 * Arrow keys select the next/previous card in the stack
-	 * This prevents multiple CardStackAdvanced instances from all responding
-	 * to the same keypress. The container must be focused for keys to work.
-	 */
-	function handleKeyDown(e: KeyboardEvent) {
-		if (e.key === 'ArrowRight') {
-			e.preventDefault();
-			selectNext();
-		} else if (e.key === 'ArrowLeft') {
-			e.preventDefault();
-			selectPrevious();
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			selectedIndex = null; // Deselect on Escape
-		}
-	}
-
-	/**
-	 * Select the next card to the right
-	 * If nothing selected, selects the first card
-	 * Wraps around to first card when at the end
-	 */
-	function selectNext() {
-		if (cards.length === 0) return;
-
-		if (selectedIndex === null) {
-			selectedIndex = 0;
-		} else {
-			selectedIndex = (selectedIndex + 1) % cards.length;
-		}
-	}
-
-	/**
-	 * Select the previous card to the left
-	 * If nothing selected, selects the last card
-	 * Wraps around to last card when at the beginning
-	 */
-	function selectPrevious() {
-		if (cards.length === 0) return;
-
-		if (selectedIndex === null) {
-			selectedIndex = cards.length - 1;
-		} else {
-			selectedIndex = (selectedIndex - 1 + cards.length) % cards.length;
-		}
-	}
-
-	/**
-	 * Handle touch start event for mobile swipe detection
-	 * Records the initial touch position for delta calculation in handleTouchEnd
-	 * @param e - TouchEvent from the browser
-	 */
-	function handleTouchStart(e: TouchEvent) {
-		touchStartX = e.touches[0].clientX;
-		touchStartY = e.touches[0].clientY;
-	}
-
-	/**
-	 * Handle touch move event for mobile swipe detection
-	 * Prevents default page scrolling when horizontal swipe is detected
-	 * @param e - TouchEvent from the browser
-	 */
-	function handleTouchMove(e: TouchEvent) {
-		const deltaX = e.touches[0].clientX - touchStartX;
-		const deltaY = e.touches[0].clientY - touchStartY;
-
-		// Prevent page scroll if horizontal swipe is dominant
-		if (Math.abs(deltaX) > Math.abs(deltaY)) {
-			e.preventDefault();
-		}
-	}
-
-	/**
-	 * Handle touch end event for mobile swipe detection
-	 * Calculates swipe direction and selects next/previous card if horizontal swipe > 50px
-	 * Only triggers if horizontal movement dominates vertical (prevents conflict with scrolling)
-	 * @param e - TouchEvent from the browser
-	 */
-	function handleTouchEnd(e: TouchEvent) {
-		const touchEndX = e.changedTouches[0].clientX;
-		const touchEndY = e.changedTouches[0].clientY;
-
-		const deltaX = touchEndX - touchStartX;
-		const deltaY = touchEndY - touchStartY;
-
-		// Only trigger if horizontal swipe is dominant
-		if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 50) {
-			e.preventDefault();
-			if (deltaX > 0) {
-				// Swipe right - select previous card (to the left)
-				selectPrevious();
-			} else {
-				// Swipe left - select next card (to the right)
-				selectNext();
-			}
-		}
-	}
-
-	/**
-	 * Svelte action to attach non-passive touch event listeners
-	 * Touch events need { passive: false } to allow preventDefault() for swipe handling
-	 * Keyboard events use inline handlers on the container element
-	 */
-	function attachTouchListeners(node: HTMLElement) {
-		node.addEventListener('touchstart', handleTouchStart, { passive: false });
-		node.addEventListener('touchmove', handleTouchMove, { passive: false });
-		node.addEventListener('touchend', handleTouchEnd, { passive: false });
-
-		return {
-			destroy() {
-				node.removeEventListener('touchstart', handleTouchStart);
-				node.removeEventListener('touchmove', handleTouchMove);
-				node.removeEventListener('touchend', handleTouchEnd);
-			}
-		};
+	export interface CardStackProps {
+		cards?: PrintCard[];
+		cardWidth?: number;
+		cardHeight?: number;
+		stackDirection?: 'ltr' | 'rtl';
 	}
 </script>
 
-<!-- Main container that holds all cards -->
-<!-- tabindex="0" makes the container focusable for keyboard navigation -->
-<!-- Keyboard events are scoped to this element to prevent conflicts with multiple instances -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-	class="stack-container"
-	bind:this={containerEl}
-	use:attachTouchListeners
-	onkeydown={handleKeyDown}
-	role="region"
-	aria-label="Card stack with swipe navigation. Use arrow keys to select cards when focused. Press Escape to deselect."
-	tabindex="0"
-	style="
-		--card-width: {layout?.cardWidth ?? baseCardWidth}px;
-		--card-height: {layout?.cardHeight ?? baseCardHeight}px;
-		--card-overlap: {layout?.overlap ?? 50}px;
-		--hover-up: {layout?.hoverUp ?? 30}px;
-		--hover-zone-width: {layout?.hoverZoneWidth ?? 100}px;
-	"
->
-	<div class="cards-wrapper" class:stack-rtl={stackDirection === 'rtl'}>
-		<!-- Render each card in stack order -->
-		{#each cards as card, displayIndex (displayIndex)}
-			{@const isHovered = hoveredCard?.index === displayIndex && selectedIndex !== displayIndex}
-			<div
-				class="card-hit-area"
-				style="
-					--card-index: {displayIndex};
-					--total-cards: {cards.length};
-				"
-				role="button"
-				tabindex={0}
-				onmouseenter={(e: MouseEvent) => handleCardMouseEnter(e, displayIndex, e.currentTarget as HTMLElement)}
-				onmouseleave={handleCardMouseLeave}
-				onclick={(e: MouseEvent) => {
-					// Don't toggle selection when clicking links inside cards
-					// This allows SvelteKit to handle link navigation properly
-					const target = e.target as HTMLElement;
-					if (target.closest('a')) return;
-					selectedIndex = selectedIndex === displayIndex ? null : displayIndex;
-				}}
-				onkeydown={(e: KeyboardEvent) => {
-					if (e.key === 'Enter' || e.key === ' ') {
-						e.preventDefault();
-						selectedIndex = selectedIndex === displayIndex ? null : displayIndex;
-					}
-				}}
-				aria-label="Card {displayIndex + 1} of {cards.length}: {card?.title || 'Untitled'}"
-				aria-pressed={selectedIndex === displayIndex}
-			>
-				<!-- The visual card that transforms - pointer-events disabled so hit area stays static -->
-				<div
-					class="card-wrapper"
-					class:hovered={isHovered}
-					class:selected={selectedIndex === displayIndex}
-					style="--hover-shift: {getCardHoverShift(displayIndex)}px;"
+<script lang="ts">
+	let { cards = [], cardWidth = 300, cardHeight = 400, stackDirection = 'ltr' }: CardStackProps =
+		$props();
+
+	// The print someone picked up, or null while they are all in the fan.
+	let picked = $state<number | null>(null);
+	let hovered = $state<number | null>(null);
+	let focused = $state(0);
+	let thrown = $state<number[]>([]); // prints flying back into the fan
+	// The picked index, if it is still in range after `cards` changes.
+	const selected = $derived(picked !== null && picked < cards.length ? picked : null);
+	const front = $derived(selected ?? 0);
+	// A fan that opens to the left also reverses the arrow keys and swipes.
+	const direction = $derived(stackDirection === 'rtl' ? -1 : 1);
+	const id = $props.id();
+
+	// Plain variables: nothing on screen changes when these do.
+	let touchStart: { id: number; x: number; y: number } | null = null;
+	let swiped = false;
+	let clickPoint: { x: number; y: number } | null = null;
+
+	function wrap(index: number) {
+		return (index + cards.length) % cards.length;
+	}
+
+	function pick(index: number | null) {
+		hovered = null;
+		thrown = thrown.filter((print) => print !== index); // picking one up catches it
+		// Moving on throws the front print. With only one, there is nowhere to move on to.
+		if (index !== null && index !== front && index === wrap(front + 1)) thrown.push(front);
+		picked = index;
+	}
+
+	function trackPeek(event: PointerEvent, index: number) {
+		if (event.pointerType !== 'mouse') return;
+		// Rotating the stack puts a different print beneath the cursor. Wait for
+		// real pointer movement before allowing it to cover the one just picked.
+		if (clickPoint?.x === event.clientX && clickPoint.y === event.clientY) return;
+		clickPoint = null;
+		hovered = index;
+	}
+
+	function handleKeys(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
+		if (event.key === 'Escape' && selected !== null) {
+			event.preventDefault();
+			event.stopPropagation();
+			pick(null);
+		} else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			event.preventDefault();
+			const step = event.key === 'ArrowRight' ? 1 : -1;
+			const next = wrap(index + step * direction);
+			pick(next);
+			// Follow the new print, not its old spot in the fan. Keep the page in place.
+			event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-print="${next}"]`)?.focus({ preventScroll: true });
+		}
+	}
+
+	function startTouch(event: PointerEvent) {
+		if (!event.isPrimary) return;
+		swiped = false;
+		if (event.pointerType === 'touch') {
+			touchStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+		}
+	}
+
+	function endTouch(event: PointerEvent) {
+		if (touchStart?.id !== event.pointerId) return;
+		const dx = event.clientX - touchStart.x;
+		const dy = event.clientY - touchStart.y;
+		touchStart = null;
+		// Under 44px is a tap, and a mostly vertical move is the page scrolling.
+		if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+		swiped = true;
+		pick(wrap(front - Math.sign(dx) * direction));
+	}
+
+	function activate(event: MouseEvent, index: number) {
+		// Touch browsers can send a click after pointerup, even after a swipe.
+		// `detail` counts pointer clicks, so it is 0 when Enter or Space was pressed.
+		if (swiped && event.detail > 0) return;
+		if (event.detail > 0) clickPoint = { x: event.clientX, y: event.clientY };
+		pick(selected === index ? null : index);
+	}
+</script>
+
+{#if cards.length}
+	<section class="stack-container" aria-label="Card stack">
+		<div
+			class="cards-wrapper"
+			dir={stackDirection}
+			style:--width={`${Math.max(1, cardWidth)}px`}
+			style:--shape={`${Math.max(1, cardWidth)} / ${Math.max(1, cardHeight)}`}
+			style:--count={cards.length}
+			style:--mouse-slot={hovered === null ? undefined : wrap(hovered - front)}
+			style:--focus-slot={wrap(focused - front)}
+		>
+			{#each cards as card, index (index)}
+				<!-- Slot zero is the front. Each later slot peeks out from underneath it. -->
+				<button
+					type="button"
+					class={['card-hit-area', index === front && 'front', hovered === index && 'peeking', thrown.includes(index) && 'thrown']}
+					onanimationend={() => (thrown = thrown.filter((print) => print !== index))}
+					style:--slot={wrap(index - front)}
+					data-print={index}
+					aria-label={`Card ${index + 1} of ${cards.length}: ${card.title || 'Untitled'}`}
+					aria-pressed={selected === index}
+					aria-describedby={`${id}-keys${selected === index ? ` ${id}-caption` : ''}`}
+					onclick={(event) => activate(event, index)}
+					onkeydown={(event) => handleKeys(event, index)}
+					onfocus={() => (focused = index)}
+					onpointermove={(event) => trackPeek(event, index)}
+					onpointerleave={() => { if (hovered === index) hovered = null; }}
+					onpointerdown={startTouch}
+					onpointerup={endTouch}
+					onpointercancel={() => (touchStart = null)}
 				>
-					<div class="card">
-					<!-- Background image (if provided) -->
-					<!-- draggable="false" prevents unwanted drag behaviour on touch devices -->
-					{#if card?.image}
-						<img
-							src={card.image}
-							alt={card.title ? `${card.title} - Image ${displayIndex + 1}` : `Card image ${displayIndex + 1} of ${cards.length}`}
-							class="card-image"
-							draggable="false"
-						/>
-						<!-- Top gradient overlay for title readability -->
-						<div class="card-title-overlay"></div>
-					{/if}
+					<span class="card-wrapper" aria-hidden="true">
+						<span class="photo">
+							{#if card.image}
+								<img src={card.image} alt="" class="card-image" draggable="false" />
+							{/if}
+						</span>
+						<span class="card-title">{card.title || 'Untitled'}</span>
+					</span>
+				</button>
+			{/each}
+		</div>
 
-					<!-- Card title overlay (if provided) -->
-					{#if card?.title}
-						<div class="card-title">{card.title}</div>
-					{/if}
-
-					<!-- Card content with gradient background (if provided) -->
-					{#if card?.content}
-						<div class="card-content" role="presentation" onclick={(e) => {
-							// Only stop propagation for non-link clicks to prevent card toggle
-							// Allow links to bubble so SvelteKit can handle navigation
-							const target = e.target as HTMLElement;
-							if (!target.closest('a')) {
-								e.stopPropagation();
-							}
-						}}>
-							<!-- Render HTML content - sanitized to prevent XSS -->
-							<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-							{@html sanitizeHTML(card.content || '')}
-						</div>
-					{/if}
-					</div>
-				</div>
+		<p class="sr-only" id={`${id}-keys`}>Use the arrow keys to browse. Escape puts a print back.</p>
+		<div class="readout">
+			<span class="counter" aria-live="polite">{front + 1} of {cards.length}</span>
+			<p id={`${id}-caption`} class="caption" aria-live="polite">
+				{#if selected !== null}
+					{cards[selected].content || 'No caption for this print.'}
+				{:else}
+					<span class="pointer-hint">Hover to peek. Click to pick up.</span>
+					<span class="swipe-hint">{cards.length > 1 ? 'Tap to pick up. Swipe to browse.' : 'Tap to pick up.'}</span>
+				{/if}
+			</p>
+		</div>
+		{#if cards.length > 1}
+			<div class="browse" role="group" aria-label="Browse prints">
+				<button type="button" onclick={() => pick(wrap(front - 1))}>Previous</button>
+				<button type="button" onclick={() => pick(wrap(front + 1))}>Next</button>
 			</div>
-		{/each}
-	</div>
-
-	<!-- Navigation hint for mobile -->
-	<div class="swipe-hint" aria-hidden="true">
-		<span>← Swipe to select cards →</span>
-	</div>
-</div>
+		{/if}
+	</section>
+{/if}
 
 <style>
-	/* Container that holds the card stack */
 	.stack-container {
-		width: 100%;
-		padding: 4rem 2rem;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
-		outline: none;
-		position: relative;
-		touch-action: pan-y; /* Allow vertical scroll only, prevent horizontal pan */
-		overflow: hidden; /* [CR] Prevent cards from overflowing container on mobile */
+		position: relative; /* Keeps the words for screen readers from escaping when this is in a box that scrolls. */
+		container-type: inline-size;
+		width: 100%; /* Without this, it has no width at all in a flex row. */
+		color: var(--cardstack-text, light-dark(#303745, #e1e3e7));
+		color-scheme: light dark;
 	}
 
-	/* Wrapper for cards with horizontal layout */
+	/* Follow an explicit host theme; otherwise light-dark() follows the OS. */
+	:global([data-theme='light']) .stack-container { color-scheme: light; }
+	:global([data-theme='dark']) .stack-container { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .stack-container { color-scheme: light; }
+
 	.cards-wrapper {
-		display: flex;
-		align-items: center;
-		padding: 2rem 2rem 2rem 0;
-		gap: 0;
-		justify-content: center;
-		max-width: 100%;
-		overflow: visible;
+		/* Share the available width between one full print and the edges behind it.
+		   1cqi is 1% of the component's width.
+		   --peek: how much of each covered print shows. For a tighter fan, lower its 60px.
+		   --room: the width left after the side margins.
+		   --frame: the width of one print. */
+		--edges: calc(var(--count) - 1);
+		--nudge: min(14px, 2cqi);
+		--room: max(1px, 100cqi - 16px - 2 * var(--nudge));
+		--fan-dir: 1;
+		--peek: min(clamp(24px, 7cqi, 60px), calc(var(--room) * .37 / max(1, var(--edges))));
+		--frame: min(var(--width), calc(var(--room) - var(--edges) * var(--peek)));
+		display: grid;
+		grid-template-columns: var(--frame);
+		inline-size: calc(var(--frame) + var(--edges) * var(--peek));
+		margin-inline: auto;
+		isolation: isolate;
+		/* The browser still handles vertical page scroll and pinch zoom. */
+		touch-action: pan-y pinch-zoom;
 	}
 
-	/* Hit area - STATIC element that doesn't transform */
-	/* This is what receives mouse events - it stays in place so hover doesn't "dance" */
+	.cards-wrapper[dir='rtl'] { --fan-dir: -1; }
+
+	/* Keyboard focus takes precedence if the pointer happens to be over the fan. */
+	/* --preview-slot is the lifted print. Its neighbours lean away from it. */
+	.cards-wrapper:has(.card-hit-area:focus-visible) {
+		--preview-slot: var(--focus-slot);
+	}
+
 	.card-hit-area {
+		grid-area: 1 / 1;
 		position: relative;
-		flex: 0 0 auto;
-		width: var(--card-width, 220px);
-		height: var(--card-height, 300px);
-		margin-left: calc(-1 * var(--card-overlap, 50px));
-		z-index: calc(var(--card-index) + 1);
+		inset-inline-start: calc(var(--slot) * var(--peek));
+		z-index: calc(var(--count) - var(--slot));
+		padding: 20px 0 24px;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
 		cursor: pointer;
-		/* Debug: uncomment to visualize hit area */
-		/* background: rgba(255, 0, 0, 0.1); */
+		-webkit-tap-highlight-color: transparent;
+		transition: inset-inline-start 360ms cubic-bezier(.22, .72, .28, 1);
 	}
 
-	/* First card shouldn't have negative margin */
-	.card-hit-area:first-child {
-		margin-left: 0;
-	}
-
-	/* RTL stacking: reverse z-index so leftmost card is on top */
-	.stack-rtl .card-hit-area {
-		z-index: calc(var(--total-cards) - var(--card-index));
-	}
-
-	/* Focus visible for keyboard navigation accessibility */
-	.card-hit-area:focus-visible {
-		outline: 3px solid #667eea;
-		outline-offset: 4px;
-		border-radius: 20px;
-	}
-
-	/* Visual card wrapper - this TRANSFORMS but has NO pointer events */
-	/* The transform happens here, but mouse detection stays on the static hit area */
 	.card-wrapper {
-		position: absolute;
-		top: 0;
-		left: 0;
-		width: 100%;
-		height: 100%;
-		transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-		will-change: transform;
-		pointer-events: none; /* Critical: let events pass through to hit area */
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		aspect-ratio: var(--shape);
+		min-block-size: 7rem;
+		padding: clamp(5px, 1.2cqi, 9px);
+		border: 1px solid var(--cardstack-edge, light-dark(#d5d0c8, #50545c));
+		border-radius: 9px;
+		box-sizing: border-box;
+		background: var(--cardstack-paper, light-dark(#fffaf0, #292c33));
+		box-shadow: 0 6px 16px var(--cardstack-shadow, light-dark(#251b292d, #0008));
+		/* Move the paper, not the hit area, so the preview cannot chase the cursor. */
+		--side: clamp(-1, var(--slot) - var(--preview-slot, var(--slot)), 1);
+		--part: calc(var(--side) * var(--nudge) * var(--fan-dir));
+		pointer-events: none;
+		translate: var(--part) calc(min(var(--slot), 5) * 3px);
+		transition: translate 260ms cubic-bezier(.22, .72, .28, 1), box-shadow 260ms;
 	}
 
-	/* Hover effect: partial reveal - card rises and shifts based on entry direction */
-	/* --hover-shift is calculated per-card based on mouse entry position */
-	/* --hover-up comes from constraint equation: hoverUp ≥ titleHeight × 1.2 */
-	/* NOTE: No :hover pseudo-class - only .hovered class from JavaScript */
-	.card-wrapper.hovered {
-		transform: translate(var(--hover-shift), calc(-1 * var(--hover-up, 30px))) scale(1.05);
-	}
-
-	/* Selected effect: full reveal - card completely emerges */
-	.card-wrapper.selected {
-		transform: translateY(calc(-1 * var(--hover-up, 30px) - 10px)) scale(1.1);
-	}
-
-	/* Ensure selected cards appear above hovered */
-	.card-hit-area:has(.card-wrapper.hovered) {
-		z-index: 50;
-	}
-
-	.card-hit-area:has(.card-wrapper.selected) {
-		z-index: 100;
-	}
-
-
-	/* The actual card content container */
-	.card {
-		width: 100%;
-		height: 100%;
-		border-radius: 20px;
+	.photo {
+		display: block;
+		min-inline-size: 0;
 		overflow: hidden;
-		background: white;
-		box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-		transition: box-shadow 0.3s ease;
-		backdrop-filter: blur(10px); /* Note: Can be performance-intensive on mobile devices */
-		position: relative;
+		border-radius: 4px;
+		background: linear-gradient(145deg, #716e84, #394551);
 	}
 
-	/* Enhanced shadow on hover */
-	.card-wrapper.hovered .card {
-		box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-	}
-
-	/* Maximum shadow on selected */
-	.card-wrapper.selected .card {
-		box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4);
-	}
-
-	/* Background image styling */
 	.card-image {
-		position: absolute;
-		top: 0;
-		left: 0;
+		display: block;
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
-		user-select: none;
-		pointer-events: none;
-		-webkit-user-drag: none;
 	}
 
-	/* Top gradient overlay for title readability */
-	.card-title-overlay {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 100px;
-		background: linear-gradient(
-			180deg,
-			rgba(255, 255, 255, 0.95) 0%,
-			rgba(255, 255, 255, 0.85) 40%,
-			rgba(255, 255, 255, 0) 100%
-		);
-		z-index: 5;
-		pointer-events: none;
-	}
-
-	/* Card title overlay (positioned at top) */
 	.card-title {
+		visibility: hidden;
+		padding: .55em .18em .15em;
+		font: 700 clamp(.85rem, 3cqi, 1.25rem) / 1.12 Georgia, serif;
+		overflow-wrap: anywhere;
+	}
+
+	/* Covered labels stay hidden until the whole print comes forward. */
+	.card-hit-area.front .card-title,
+	.card-hit-area:focus-visible .card-title {
+		visibility: visible;
+	}
+
+	.card-hit-area[aria-pressed='true'] .card-wrapper {
+		translate: var(--part) -7px;
+	}
+
+	.card-hit-area:focus-visible {
+		z-index: calc(var(--count) + 2);
+		/* The ring belongs to the moving print, not the invisible button padding. */
+		outline: none;
+	}
+
+	.card-hit-area:focus-visible .card-wrapper {
+		outline: 3px solid var(--cardstack-focus, light-dark(#194caf, #acd3ff));
+		outline-offset: 3px;
+		translate: 0 -13px;
+	}
+
+	.cards-wrapper:has(.card-hit-area:not(.front):focus-visible) .front .card-title {
+		visibility: hidden;
+	}
+
+	/* Hover only counts while nothing has keyboard focus, so two prints never lift at once. */
+	@media (any-hover: hover) {
+		.cards-wrapper:not(:has(:focus-visible)):has(.peeking) {
+			--preview-slot: var(--mouse-slot);
+		}
+
+		.cards-wrapper:not(:has(:focus-visible)) .peeking {
+			z-index: calc(var(--count) + 1);
+		}
+
+		.cards-wrapper:not(:has(:focus-visible)) .peeking .card-wrapper {
+			translate: 0 -16px;
+			box-shadow: 0 12px 19px var(--cardstack-shadow, light-dark(#251b292d, #0008));
+		}
+
+		.cards-wrapper:not(:has(:focus-visible)) .peeking .card-title {
+			visibility: visible;
+		}
+
+		.cards-wrapper:not(:has(:focus-visible)):has(.peeking:not(.front)) .front .card-title {
+			visibility: hidden;
+		}
+	}
+
+	/* Moving on from the front print: it flies off, then tucks in at the back. */
+	.thrown {
+		animation: stay-on-top 450ms step-end;
+	}
+	.thrown .card-wrapper {
+		animation: throw 450ms ease-in-out;
+	}
+	@keyframes stay-on-top {
+		0% { z-index: calc(var(--count) + 3); }
+		50% { z-index: calc(var(--count) - var(--slot)); }
+	}
+	@keyframes throw {
+		/* Out to the side, allowing for its own slide to the back, then in underneath.
+		   It fades as it passes behind, so a phone needs no room for a whole print. */
+		35%, 70% { opacity: 1; }
+		50% {
+			opacity: 0;
+			transform: translate(calc((-45% - var(--slot) * var(--peek)) * var(--fan-dir)), -8%) rotate(calc(-14deg * var(--fan-dir)));
+		}
+	}
+
+	.readout {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: clamp(.55rem, 2cqi, 1rem);
+		max-inline-size: 32rem;
+		min-block-size: 4em;
+		margin-inline: auto;
+		padding: .6em .25em 0;
+		border-block-start: 1px solid var(--cardstack-edge, light-dark(#d5d0c8, #50545c));
+		font-size: .875rem;
+		line-height: 1.45;
+	}
+
+	.counter {
+		font: .85em / 1.65 ui-monospace, monospace;
+		white-space: nowrap;
+	}
+
+	.browse {
+		display: flex;
+		justify-content: end;
+		gap: .45rem;
+		max-inline-size: 32rem;
+		margin-inline: auto;
+	}
+
+	.browse button {
+		min-block-size: 44px;
+		padding-inline: .75rem;
+		border: 1px solid var(--cardstack-edge, light-dark(#d5d0c8, #50545c));
+		border-radius: 6px;
+		background: var(--cardstack-paper, light-dark(#fffaf0, #292c33));
+		color: inherit;
+		font: inherit;
+		font-size: .82rem;
+		cursor: pointer;
+	}
+
+	.browse button:focus-visible {
+		outline: 2px solid var(--cardstack-focus, light-dark(#194caf, #acd3ff));
+		outline-offset: 2px;
+	}
+
+	.caption {
+		margin: 0;
+		overflow-wrap: anywhere;
+		white-space: pre-line;
+	}
+
+	.swipe-hint { display: none; }
+	@media (hover: none) {
+		.swipe-hint { display: inline; }
+		.pointer-hint { display: none; }
+	}
+
+	.sr-only {
 		position: absolute;
-		top: 16px;
-		left: 16px;
-		right: 16px;
-		font-size: 22px;
-		font-weight: 700;
-		z-index: 10;
-		color: #1d4ed8;
-		letter-spacing: 0.3px;
-		pointer-events: none;
-		line-height: 1.2;
-	}
-
-	/* Title styling when card has no image - same blue text */
-	.card:not(:has(.card-image)) .card-title {
-		color: #1d4ed8;
-	}
-
-	/* Card content area (positioned at bottom with gradient) */
-	/* Hidden by default for image cards - only shown when card is selected to prevent overlap */
-	.card-content {
-		position: absolute;
-		bottom: 0;
-		left: 0;
-		right: 0;
-		padding: 20px 20px 24px;
-		background: linear-gradient(
-			180deg,
-			transparent 0%,
-			rgba(0, 0, 0, 0.4) 20%,
-			rgba(0, 0, 0, 0.7) 50%,
-			rgba(0, 0, 0, 0.85) 100%
-		);
-		color: white;
-		z-index: 10;
-		font-size: 14px;
-		line-height: 1.5;
-		pointer-events: none;
-		display: none; /* Hidden by default */
-		min-height: 45%;
-	}
-
-	/* Ensure all text in card content is white and readable */
-	.card-content :global(p) {
-		color: white !important;
-		text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-	}
-
-	/* Show content only when card is selected (for image cards) */
-	.card-wrapper.selected .card-content {
-		display: block;
-		pointer-events: auto;
-	}
-
-	/* Content styling for no-image cards - always visible with different positioning */
-	.card:not(:has(.card-image)) .card-content {
-		display: block;
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		left: 0;
-		right: 0;
-		background: transparent;
-		color: #4a5568;
-		padding: 16px 20px;
+		width: 1px;
+		height: 1px;
 		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 
-	/* No-image cards need pointer events for links */
-	.card:not(:has(.card-image)) .card-content {
-		pointer-events: auto;
-	}
-
-	/* Swipe hint for mobile users */
-	.swipe-hint {
-		margin-top: 2rem;
-		padding: 0.75rem 1.5rem;
-		background: rgba(102, 126, 234, 0.1);
-		border-radius: 9999px;
-		color: #667eea;
-		font-size: 14px;
-		font-weight: 600;
-		opacity: 0.7;
-		transition: opacity 0.3s ease;
-	}
-
-	.stack-container:hover .swipe-hint {
-		opacity: 1;
-	}
-
-	/* Smaller title when cards get small */
-	@media (max-width: 1000px) {
-		.card-title {
-			font-size: 18px;
-			top: 12px;
-			left: 12px;
-			right: 12px;
-		}
-
-		.card-title-overlay {
-			height: 80px;
-		}
-	}
-
-	/* MOBILE RESPONSIVE STYLES */
-	/* Note: Card dimensions now come from mathematical layout calculator via CSS custom properties */
-	/* These media queries handle mobile-specific behaviours, not sizes */
-	@media (max-width: 768px) {
-		.stack-container {
-			padding: 2rem 0.5rem;
-		}
-
-		.cards-wrapper {
-			padding: 1rem 0.5rem 1rem 0;
-			max-width: 100%;
-			justify-content: center;
-		}
-
-		/* Touch-optimised interactions - simpler transform on mobile */
-		.card-wrapper.hovered {
-			transform: translateY(calc(-1 * var(--hover-up, 20px) * 0.7)) scale(1.03);
-		}
-
-		/* Selected card expands on mobile to show full content */
-		.card-hit-area:has(.card-wrapper.selected) {
-			position: fixed;
-			left: 50%;
-			top: 50%;
-			transform: translate(-50%, -50%);
-			width: 280px;
-			height: 400px;
-			margin-left: 0;
-			z-index: 9999;
-		}
-
-		.card-title {
-			font-size: 16px;
-			top: 10px;
-			left: 10px;
-			right: 10px;
-		}
-
-		.card-title-overlay {
-			height: 70px;
-		}
-
-		.card-wrapper.selected .card-title {
-			font-size: 18px;
-		}
-
-		.swipe-hint {
-			font-size: 12px;
-			padding: 0.5rem 1rem;
-		}
-	}
-
-	/* Hide swipe hint on desktop */
-	@media (min-width: 769px) {
-		.swipe-hint {
-			display: none;
-		}
-	}
-
-	/**
-	 * REDUCED MOTION SUPPORT
-	 * Respect user preference for reduced animations (accessibility requirement)
-	 * Users with vestibular disorders can experience nausea from animations
-	 */
 	@media (prefers-reduced-motion: reduce) {
-		.card-wrapper {
-			transition: none;
-		}
-
-		.card {
-			transition: none;
-		}
-
-		/* Provide instant visual feedback without animation */
-		/* Uses custom properties but with reduced movement */
-		/* Note: :hover/:focus removed - card-wrapper has pointer-events: none */
-		.card-wrapper.hovered {
-			transform: translateY(calc(-1 * var(--hover-up, 30px) * 0.3));
-		}
-
-		.card-wrapper.selected {
-			transform: translateY(calc(-1 * var(--hover-up, 30px) * 0.5)) scale(1.05);
-		}
-
-		.swipe-hint {
-			transition: none;
-		}
+		.card-hit-area, .card-wrapper { transition: none; }
+		.thrown, .thrown .card-wrapper { animation: none; }
 	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-

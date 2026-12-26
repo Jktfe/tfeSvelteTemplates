@@ -25,7 +25,7 @@
 	}
 
 	const codeExplanation =
-		'Drawer mounts a fixed-position panel that slides from any of four edges. On open it snapshots the active element, locks body scroll, and runs a manual focus trap so Tab and Shift+Tab cycle inside the dialog. On close it restores focus and unlocks scroll. Backdrop click and Escape both dismiss unless persistent is set; reduced-motion swaps the slide for a calm opacity fade.';
+		'Drawer is a native <dialog>, so the browser moves focus in, holds it there, closes on Esc and puts focus back. CSS slides it in from the edge and away again. Click outside to close it, or set persistent to make people choose a button. With reduced motion on, it fades instead.';
 </script>
 
 <svelte:head>
@@ -35,7 +35,7 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Focus trap', 'Modal']}
+	tags={['Svelte 5', 'A11y', 'Native dialog', 'Modal']}
 	{codeExplanation}
 >
 	{#snippet demo()}
@@ -43,8 +43,8 @@
 			<section class="dr-section">
 				<h4>Basic — right edge</h4>
 				<p>
-					Default 320px panel sliding from the right. Press <kbd>Esc</kbd> or click the backdrop
-					to close — focus snaps back to the trigger.
+					320px wide. Press <kbd>Esc</kbd> or click outside to close it, and you are back on the
+					button you started from.
 				</p>
 				<button type="button" class="dr-btn dr-btn--primary" onclick={() => (basicOpen = true)}>
 					Open right drawer
@@ -73,14 +73,14 @@
 			</section>
 
 			<section class="dr-section">
-				<h4>With a form (focus-trap proof)</h4>
+				<h4>With a form</h4>
 				<button type="button" class="dr-btn dr-btn--primary" onclick={() => (formOpen = true)}>
 					Open form drawer
 				</button>
 			</section>
 
 			<section class="dr-section">
-				<h4>Persistent — no Esc / backdrop dismiss</h4>
+				<h4>Persistent — you must choose a button</h4>
 				<button
 					type="button"
 					class="dr-btn dr-btn--primary"
@@ -91,7 +91,7 @@
 			</section>
 
 			<section class="dr-section">
-				<h4>Focus restore on auto-close</h4>
+				<h4>Closed by your own code</h4>
 				<button type="button" class="dr-btn dr-btn--primary" onclick={openRestoreDemo}>
 					Open & auto-close in 1.5s
 				</button>
@@ -102,8 +102,8 @@
 			<div class="dr-content">
 				<h3>Hello from the drawer</h3>
 				<p>
-					Tab cycles inside this dialog and never escapes back to the page. Background scroll is
-					locked. Press <kbd>Esc</kbd> or click the backdrop to close.
+					The page behind can't be scrolled, clicked or tabbed to. Press <kbd>Esc</kbd> or click
+					outside to close.
 				</p>
 				<button type="button" class="dr-btn" onclick={() => (basicOpen = false)}>Close</button>
 			</div>
@@ -145,8 +145,7 @@
 			<div class="dr-content">
 				<h3>Tall bottom sheet</h3>
 				<p>
-					70% viewport height. Try Tab — focus stays inside. Try scrolling behind the dimmed
-					backdrop — page scroll is locked.
+					70% of the screen's height. Try scrolling the dimmed page behind it: it stays still.
 				</p>
 				<button type="button" class="dr-btn" onclick={() => (bottomSheetOpen = false)}>Close</button>
 			</div>
@@ -184,7 +183,7 @@
 			<div class="dr-content">
 				<h3>Sticky drawer</h3>
 				<p>
-					Backdrop and Escape are no-ops. You must use one of the buttons below to leave.
+					Esc and clicks outside do nothing here. Use one of the buttons to leave.
 				</p>
 				<div class="dr-form-actions">
 					<button type="button" class="dr-btn" onclick={() => (persistentOpen = false)}>
@@ -234,14 +233,14 @@
 				<tr>
 					<td><code>size</code></td>
 					<td><code>number | string</code></td>
-					<td><code>undefined</code></td>
-					<td>Numeric (px) or any CSS length string (<code>'70vh'</code>).</td>
+					<td><code>320</code></td>
+					<td>Pixels, or any CSS length such as <code>'70vh'</code>.</td>
 				</tr>
 				<tr>
 					<td><code>persistent</code></td>
 					<td><code>boolean</code></td>
 					<td><code>false</code></td>
-					<td>When true, backdrop click and Escape no longer dismiss.</td>
+					<td>Ignore Esc and clicks outside. Give people a button that closes it.</td>
 				</tr>
 				<tr>
 					<td><code>ariaLabel</code></td>
@@ -259,7 +258,7 @@
 					<td><code>onClose</code></td>
 					<td><code>() =&gt; void</code></td>
 					<td><code>undefined</code></td>
-					<td>Callback fired whenever the drawer closes.</td>
+					<td>Called once each time it closes, however it was closed.</td>
 				</tr>
 				<tr>
 					<td><code>children</code></td>
@@ -331,7 +330,7 @@
 	.dr-btn--primary {
 		background: var(--accent);
 		border-color: var(--accent);
-		color: var(--fg-on-dark, #ffffff);
+		color: var(--accent-on);
 	}
 	.dr-btn--primary:hover {
 		background: var(--accent-strong, var(--accent));

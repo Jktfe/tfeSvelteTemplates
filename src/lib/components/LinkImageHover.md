@@ -2,160 +2,126 @@
 
 ## What Does It Do? (Plain English)
 
-LinkImageHover is an inline link that reveals a floating image preview when the user hovers it on a desktop or taps it once on a phone. The link itself stays a plain anchor so it inherits everything anchors get for free — keyboard navigation, screen-reader semantics, right-click "open in new tab", and the user's preferred external-link behaviour. The preview is a small thumbnail that drops in from above with a blur transition; on touch devices it stays open until the user taps it again to navigate or taps elsewhere to dismiss.
+LinkImageHover is a link that shows a picture of where it leads. Hover over it, or press Tab until you reach it, and the picture springs up beside the link. Move away, or press Escape, and it goes.
 
-It is the kind of decoration that earns its keep on documentation pages, reference lists, and anywhere a link would benefit from a visual aside without forcing the reader off-page first.
+It suits writing with a lot of links in it: travel notes, reading lists, a portfolio. The link works like any other, so never put anything essential in the picture. Someone on a phone won't see it.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  isHover            = false   // desktop hover state
-  showPreviewMobile  = false   // touch tap-to-preview state
-  isTouchDevice      = false   // capability flag
-  containerRef                 // bound DOM node for click-outside
+hovered = a mouse or pen is over the link
+focused = someone reached the link with the keyboard
+open    = (hovered or focused), the page isn't scrolling, and the picture isn't broken
 
-on mount:
-  isTouchDevice = matchMedia('(pointer: coarse)').matches
+when open changes:
+  show or hide the preview, which is a popover
 
-effect (re-runs when state changes):
-  if isTouchDevice and showPreviewMobile:
-    after 10ms (avoid same-tap closure):
-      addEventListener(document, 'click', handleClickOutside)
-    on cleanup:
-      removeEventListener
+when something scrolls:
+  hide the picture
+  once it stops, show it again if the link is still on screen
 
-on link mouseenter (desktop only via use:linkEffect):
-  isHover = true
+when Escape is pressed:
+  hovered = focused = false
 
-on link mouseleave (desktop only):
-  isHover = false
-
-on link click:
-  if isTouchDevice and not showPreviewMobile:
-    event.preventDefault()           // don't navigate yet
-    showPreviewMobile = true
-  // else (desktop, or mobile second-tap) → allow native navigation
-
-on preview button click (mobile only):
-  event.stopPropagation()            // don't bubble to document
-  showPreviewMobile = false
-  window.open(href, target)          // navigate
-
-render:
-  if (isHover and not isTouchDevice) or (showPreviewMobile and isTouchDevice):
-    if isTouchDevice:
-      <button onclick={handlePreviewClick}> <img in:blur /> </button>
-    else:
-      <img in:blur />                // not interactive on desktop
-  <a href target onclick={handleLinkClick}>{ text }</a>
+when the picture fails to load:
+  remember its address, so the preview stays closed
 ```
 
-The desktop and touch paths are deliberately split because the underlying gestures differ. Hover is continuous and reversible; tap is discrete and stateful. Trying to share one path produces a worst-of-both-worlds component that double-fires on hybrid devices.
+Everything else is ordinary HTML and CSS. The picture sits inside the link, so clicking it follows the link too.
 
-## The Core Concept: Capability-Switched Behaviour
+## The Core Concept: Let the Browser Place It
 
-Two media queries decide which path runs:
+A picture that floats beside a link has two classic problems. A parent with `overflow: hidden` can cut it off, and near the top of the screen there's no room for it.
 
-- `(pointer: coarse)` — true for primarily touch-driven devices (phones, most tablets). Stays false for laptops with touchscreens whose primary input is the trackpad.
-- *(implicit)* hover semantics — only fire on devices that actually emit hover events.
+The browser now solves both:
 
-Detection happens once on mount via `matchMedia`, and the result drives a hard fork in render and event-handling logic.
+```css
+.link {
+	anchor-name: --my-link;
+}
 
-```
-┌──────────────────────┐      ┌──────────────────────┐
-│  (pointer: fine)     │      │  (pointer: coarse)   │
-│  desktop / laptop    │      │  phone / tablet      │
-└──────────┬───────────┘      └──────────┬───────────┘
-           │                             │
-           ▼                             ▼
-   hover handlers fire             tap handlers fire
-   isHover toggles                 showPreviewMobile toggles
-   preview = <img>                 preview = <button><img></button>
-   click → navigate immediately    1st tap → preview only
-                                   2nd tap → navigate
-                                   tap elsewhere → dismiss
+.preview {
+	position-anchor: --my-link; /* stay beside this link */
+	position-area: top; /* above it */
+	position-try-fallbacks: flip-block; /* or below, if there's no room */
+}
 ```
 
-The `linkEffect` Svelte action is how desktop hover is wired without polluting the markup. Actions are functions called once per element with `(node) => { destroy() }` semantics — perfect for adding/removing listeners deterministically.
+The `popover` attribute does the rest. It lifts the preview above the whole page, where no parent can cut it off.
 
-The first-tap-prevent-default path is the trick that makes the touch UX work without wrapper buttons everywhere: the link is still a real `<a>`, but on touch devices the first tap calls `event.preventDefault()` to suppress navigation, sets state to "preview shown", and the second tap (which by that point hits a wrapping `<button>` over the image) calls `window.open(href, target)` explicitly.
+## Touch Screens
+
+A finger can't hover. Some previews make the first tap open the picture and the second tap follow the link, but then the link seems broken the first time someone taps it.
+
+Here, one tap follows the link. The component checks what kind of pointer arrived, so a laptop with a touch screen gets the preview for its mouse and a normal link for a finger.
 
 ## CSS Animation Strategy
 
-The reveal uses Svelte's built-in `blur` transition rather than a custom animation. The `in:blur={{ duration: 300 }}` directive on the image runs once per mount: a fade-in plus a CSS filter blur that resolves to clarity over 300 ms. There is no `out:` transition — the image is removed instantly when state flips back, which keeps the dismissal snappy on mobile and avoids visible "stuck preview" feel.
+The picture starts small and tilted, then springs to full size. `@starting-style` tells the browser where to begin each time the preview opens:
 
-```svelte
-<img in:blur={{ duration: 300 }} … />
+```css
+@starting-style {
+	.open img {
+		scale: 0.8;
+		rotate: -5deg;
+	}
+}
 ```
 
-The image is absolutely positioned `bottom: 40px` (Tailwind utilities or inline style) so it sits 40 px above the link text, regardless of viewport size. Tailwind's `h-44 w-44` (the default `imageWidth`) sizes it consistently — the `imageWidth` prop is a Tailwind utility class string so consumers can adjust without writing CSS.
+The timing curve goes slightly past the end before it settles, which gives the spring. There's a short wait before the picture appears, so pictures don't flash up as the pointer crosses a page.
 
-`rounded-lg shadow-lg` on the image and `z-50` on both the link and preview ensure the preview floats over neighbouring inline content without being clipped by overflow boundaries.
+When it closes, the picture fades, if the browser can hold it in place while it does. Other browsers, including Safari, close it at once.
+
+For people who prefer less motion, the picture simply appears.
 
 ## State Flow Diagram
 
 ```
-                       ┌──────────────────────┐
-                       │       IDLE           │
-                       │  isHover = false     │
-                       │  showPreview = false │
-                       └──────────┬───────────┘
-                                  │
-              ┌───────────────────┼────────────────────┐
-              │ desktop hover                          │ touch first tap
-              ▼                                        ▼
-        ┌──────────────┐                       ┌─────────────────┐
-        │  HOVER OPEN  │                       │  TAP OPEN       │
-        │  preview img │                       │  preview button │
-        └──────┬───────┘                       └─────┬─────┬─────┘
-               │                                     │     │
-   pointer leaves                            tap preview   tap outside
-               │                                     │     │
-               ▼                                     ▼     ▼
-        ┌──────────────┐                       ┌─────────────────┐
-        │   IDLE       │                       │  navigate href  │
-        │   img gone   │                       │  & set IDLE     │
-        └──────────────┘                       └─────────────────┘
+              mouse arrives, or Tab
+   ┌────────┐ ─────────────────────► ┌────────┐
+   │ closed │                        │  open  │
+   └────────┘ ◄───────────────────── └────────┘
+                mouse and focus leave,
+             Escape, or the picture fails
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `href` | `string` | `'https://example.com'` | URL the link points to. Standard anchor semantics. |
-| `text` | `string` | `'Link Text'` | Visible link text. Inherits the host typography. |
-| `imageSrc` | `string` | a Pinterest example URL | Source URL of the preview image. |
-| `imageAlt` | `string` | `'Preview Image'` | Alt text — read by screen readers. Required for accessibility even though the preview is decorative. |
-| `imageWidth` | `string` | `'h-44 w-44'` | Tailwind utility class string sizing the preview. Pass anything Tailwind understands (e.g. `'h-32 w-48'`). |
-| `target` | `string` | `'_blank'` | Standard anchor `target`. When `_blank`, `rel="noopener noreferrer"` is added automatically. |
+| `href` | `string` | Required | Where the link goes. |
+| `text` | `string` | Required | The words of the link. |
+| `imageSrc` | `string` | Required | The picture to show. |
+| `imageAlt` | `string` | `''` | What the picture shows, if it adds something the link's words don't say. Screen readers read it after the link. |
+| `imageSize` | `string` | `'176px'` | Width and height of the picture, as any CSS length. |
+| `target` | `string` | None | Use `"_blank"` to open the link in a new tab. |
+
+The link takes its colour from the text around it. The picture's frame follows `data-theme="light"` or `data-theme="dark"`, or the system if neither is set.
 
 ## Edge Cases
 
 | Situation | Behaviour |
 |-----------|-----------|
-| User has `pointer: coarse` but also a mouse | The first detected primary pointer wins on mount. We honour the coarse path; users get tap-to-preview. Acceptable — hybrid devices are rare and the mobile UX is no worse than tap-to-navigate. |
-| `target='_self'` | The component sets `rel` only when target is `_blank`. Same-window navigation works as a normal anchor would. |
-| Image fails to load | Standard `<img>` failure — the alt text is shown. The preview button (mobile) remains tappable; consumers can wire `onerror` themselves if they need a fallback. |
-| Multiple instances side by side | Each tracks its own state. Hovering one does not affect the others. Click-outside handlers are scoped per-instance via `containerRef`, so opening one preview on mobile dismisses any other. |
-| User taps the preview rapidly | `stopPropagation` stops the document click-outside fire-back, so the navigation runs cleanly. The 10 ms `setTimeout` before adding the click-outside listener prevents the *opening* tap from immediately closing the preview. |
-| Preview overflows the viewport edge | The preview is `position: absolute` with `bottom: 40px` from the link — it always floats up. Near the top of the viewport it can extend beyond the page edge; consumers can override positioning via CSS or wrap with their own constraints. |
-| `prefers-reduced-motion: reduce` | Not specifically handled — Svelte's `blur` transition still runs at the configured 300 ms. Consumers wanting strict suppression should wrap with their own `@media` rule and override the duration to 0. |
-| Component unmounts with mobile preview open | The `$effect` cleanup removes the document click listener; no leaked handler. |
+| No room above the link | The picture opens below it. |
+| The link is at the side of the screen | The picture slides along to stay on screen. |
+| The screen is short, or the picture is very large | The picture shrinks to fit above or below the link. |
+| The page scrolls | The picture hides, then comes back beside the link if it's still on screen. |
+| A parent has `overflow: hidden` | The picture still shows in full. |
+| The picture is missing | Nothing opens, and the link still works. |
+| Dozens of links on one page | No pictures are downloaded until someone asks to see one. |
+| The picture isn't square | It's cropped to a square from the middle. |
+| An older browser | The picture shows above the link, or at the bottom of the screen. |
 
 ## Dependencies
 
-- **Svelte 5** — `$state`, `$props`, `$effect`, `onMount`, action syntax (`use:linkEffect`).
-- **`svelte/transition`** — built-in `blur` transition for the preview reveal. No third-party animation library.
-- **`$lib/types`** — `LinkImageHoverProps` interface for type safety.
-- **TailwindCSS** — sizing utilities (`h-44 w-44`, `rounded-lg`, `shadow-lg`, `z-50`) drive the preview presentation. Removing Tailwind would mean porting these to scoped CSS.
+None beyond Svelte 5. The component works with or without Tailwind.
 
 ## File Structure
 
 ```
-src/lib/components/LinkImageHover.svelte      # implementation
-src/lib/components/LinkImageHover.md          # this explainer
-src/routes/linkimagehover/+page.svelte        # demo page
-src/routes/linkimagehover/+page.server.ts     # SSR data load (curated link sets)
-src/lib/types.ts                              # LinkImageHoverProps interface
+src/lib/components/LinkImageHover.svelte     # the component
+src/lib/components/LinkImageHover.md         # this guide
+src/lib/components/LinkImageHover.test.ts    # unit tests
+tests/link-image-hover.spec.ts               # tests in real browsers
+src/routes/linkimagehover/+page.svelte       # the demo page
 ```

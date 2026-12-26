@@ -1,563 +1,511 @@
-<script lang="ts">
-	/**
-	 * ============================================================
-	 * Editor - CRUD Modal for ExpandingCard Data
-	 * ============================================================
-	 *
-	 * [CR] WHAT IT DOES
-	 * A comprehensive modal component for Create, Read, Update, Delete operations.
-	 * Demonstrates best practices for form handling, validation, and database
-	 * integration in Svelte 5. Uses focus trap for accessibility and keyboard nav.
-	 *
-	 * [NTL] THE SIMPLE VERSION
-	 * This is the popup form that lets you create new cards or edit existing ones!
-	 * It checks your input is valid, shows helpful error messages, and saves
-	 * everything to the database (or warns you if there's no database).
-	 *
-	 * ============================================================
-	 *
-	 * [CR] FEATURES
-	 * - Modal presentation with backdrop blur and focus trap
-	 * - Real-time form validation with "touched" state UX
-	 * - Create and edit modes
-	 * - Database-aware (shows warnings when not connected)
-	 * - Keyboard: Tab cycling, Escape to close
-	 * - Loading states for async operations
-	 * - Accessible: ARIA roles, focus management
-	 *
-	 * [CR] TECHNICAL DETAILS
-	 * - Uses Svelte 5 runes: $state, $derived, $effect
-	 * - Zero external dependencies (pure CSS animations)
-	 * - Respects prefers-reduced-motion
-	 * - TypeScript typed throughout
-	 *
-	 * ============================================================
-	 * @component
-	 */
+<!--
+  ===========================================================
+  EDITOR
+  ===========================================================
+  WHAT — a pop-up form for adding or changing a card, with a live preview.
 
-	// [CR] IMPORTS
-	import type { EditorProps, EditorData } from '$lib/types';
-	import TextField from './forms/TextField.svelte';
-	import TextareaField from './forms/TextareaField.svelte';
-	import SelectField from './forms/SelectField.svelte';
+  FEATURES
+  - See the card change as you type
+  - The browser checks the form, and points to the first thing to fix
+  - If saving fails, the form stays open with everything still in it
+  - Clicking outside won't throw away work you've started
 
-	// [CR] COMPONENT PROPS
-	// [NTL] Settings passed in from the parent component
-	let {
-		mode = 'create', // [NTL] 'create' for new cards, 'edit' for existing ones
-		initialData = {}, // [CR] Pre-fill form with existing data when editing
-		usingDatabase = false, // [NTL] Shows warning if no database connected
-		onSave = () => {}, // [CR] Callback when form is successfully submitted
-		onCancel = () => {} // [CR] Callback when user cancels/closes
-	}: EditorProps = $props();
+  ACCESSIBILITY
+  - A native <dialog> keeps the keyboard inside, closes on Escape, and
+    puts you back where you were
+  - Every field has a visible label; the colours are ordinary radio buttons
 
-	// [CR] FORM STATE MANAGEMENT
-	// [NTL] This is the component's "memory" - all the form field values!
+  DEPENDENCIES — none
 
-	/**
-	 * [CR] Form data object - tracks all field values
-	 * [NTL] Every field in the form stores its value here
-	 */
-	/* svelte-ignore state_referenced_locally */
-	let formData = $state<EditorData>({
-		id: initialData.id,
-		heading: initialData.heading || '',
-		compactText: initialData.compactText || '',
-		expandedText: initialData.expandedText || '',
-		imageSrc: initialData.imageSrc || '',
-		imageAlt: initialData.imageAlt || '',
-		bgColor: initialData.bgColor || 'bg-lime-100',
-		category: initialData.category || 'editor-demo'
-	});
+  USAGE — show it while you need it, and hide it when it's done
+    {#if open}
+      <Editor onSave={save} onCancel={() => (open = false)} />
+    {/if}
 
-	/**
-	 * [CR] Validation errors state - key is field name, value is error message
-	 * [NTL] If something's wrong with your input, the error message goes here
-	 */
-	let errors = $state<Record<string, string>>({});
-
-	/**
-	 * [CR] Field "touched" state - only show errors after user interaction
-	 * [NTL] We don't show errors until you've actually tried typing!
-	 */
-	let touched = $state<Record<string, boolean>>({});
-
-	/**
-	 * [CR] Saving state for async operations - disables form during submit
-	 */
-	let saving = $state(false);
-
-	/**
-	 * [CR] Computed validation status using $derived
-	 * [NTL] The form is valid when there are no errors - simple as that!
-	 */
-	let isValid = $derived(Object.keys(errors).length === 0);
-
-	/**
-	 * Validate a single field
-	 * @param field - Field name to validate
-	 * @param value - Field value
-	 * @returns Error message or empty string if valid
-	 */
-	function validateField(field: string, value: string): string {
-		// Required field validation
-		if (['heading', 'compactText', 'expandedText', 'imageSrc', 'imageAlt'].includes(field)) {
-			if (!value || value.trim() === '') {
-				return `${field.replace(/([A-Z])/g, ' $1').trim()} is required`;
-			}
-		}
-
-		// URL format validation for image source
-		if (field === 'imageSrc' && value) {
-			try {
-				new URL(value);
-			} catch {
-				return 'Please enter a valid URL';
-			}
-		}
-
-		// Length validation
-		if (field === 'heading' && value.length > 255) {
-			return 'Heading must be 255 characters or fewer';
-		}
-
-		if (field === 'imageAlt' && value.length > 255) {
-			return 'Image alt text must be 255 characters or fewer';
-		}
-
-		return '';
+  PROPS
+  | Prop          | Type                          | Default  | Description                       |
+  | ------------- | ----------------------------- | -------- | --------------------------------- |
+  | mode          | 'create' | 'edit'             | 'create' | Changes the title and the button  |
+  | initialData   | Partial<EditorData>           | {}       | Fills in the form to begin with   |
+  | usingDatabase | boolean                       | false    | False warns that nothing is kept  |
+  | onSave        | (data) => void | Promise<void> | —        | Gets the finished card            |
+  | onCancel      | () => void                    | —        | They closed it without saving     |
+  ===========================================================
+-->
+<script lang="ts" module>
+	export interface EditorData {
+		id?: number;
+		heading: string;
+		compactText: string;
+		expandedText: string;
+		imageSrc: string;
+		imageAlt: string;
+		bgColor?: string;
+		category?: string;
 	}
 
-	/**
-	 * Validate all fields
-	 * Updates the errors state object
-	 */
-	function validateForm() {
-		const newErrors: Record<string, string> = {};
-
-		// Validate each field
-		Object.entries(formData).forEach(([key, value]) => {
-			if (key === 'id') return; // Skip ID field
-			const error = validateField(key, String(value || ''));
-			if (error) {
-				newErrors[key] = error;
-			}
-		});
-
-		errors = newErrors;
+	export interface EditorProps {
+		mode?: 'create' | 'edit';
+		initialData?: Partial<EditorData>;
+		usingDatabase?: boolean;
+		onSave?: (data: EditorData) => void | Promise<void>;
+		onCancel?: () => void;
 	}
 
-	/**
-	 * Effect to validate form whenever formData changes
-	 * Uses Svelte 5 $effect rune for reactive validation
-	 */
-	$effect(() => {
-		// Re-run validation when any form field changes
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const _ = JSON.stringify(formData);
-		validateForm();
-	});
-
-	/**
-	 * Handle field blur - mark as touched
-	 */
-	function handleBlur(fieldName: string) {
-		touched[fieldName] = true;
-	}
-
-	/**
-	 * Handle form submission
-	 */
-	async function handleSubmit(e: Event) {
-		e.preventDefault();
-
-		// Mark all fields as touched to show any remaining errors
-		Object.keys(formData).forEach((key) => {
-			if (key !== 'id') touched[key] = true;
-		});
-
-		// Don't submit if form is invalid
-		if (!isValid) return;
-
-		saving = true;
-		try {
-			await onSave(formData);
-		} finally {
-			saving = false;
-		}
-	}
-
-	/**
-	 * Handle cancel button
-	 */
-	function handleCancel() {
-		onCancel();
-	}
-
-	/**
-	 * Handle Escape key to close modal
-	 */
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			handleCancel();
-		}
-	}
-
-	/**
-	 * Focus trap for modal accessibility
-	 * Keeps focus within modal when Tab/Shift+Tab pressed
-	 */
-	function setupFocusTrap(node: HTMLElement) {
-		const focusableElements = node.querySelectorAll<HTMLElement>(
-			'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-		);
-		const firstElement = focusableElements[0];
-		const lastElement = focusableElements[focusableElements.length - 1];
-
-		function handleTabKey(e: KeyboardEvent) {
-			if (e.key !== 'Tab') return;
-
-			if (e.shiftKey && document.activeElement === firstElement) {
-				e.preventDefault();
-				lastElement?.focus();
-			} else if (!e.shiftKey && document.activeElement === lastElement) {
-				e.preventDefault();
-				firstElement?.focus();
-			}
-		}
-
-		node.addEventListener('keydown', handleTabKey);
-
-		// Focus first element on mount
-		firstElement?.focus();
-
-		return {
-			destroy() {
-				node.removeEventListener('keydown', handleTabKey);
-			}
-		};
-	}
-
-	/**
-	 * Available background colours for the card
-	 */
-	const bgColorOptions = [
-		{ value: 'bg-lime-100', label: 'Lime' },
-		{ value: 'bg-blue-100', label: 'Blue' },
-		{ value: 'bg-cyan-100', label: 'Cyan' },
-		{ value: 'bg-green-100', label: 'Green' },
-		{ value: 'bg-amber-100', label: 'Amber' },
-		{ value: 'bg-purple-100', label: 'Purple' },
-		{ value: 'bg-pink-100', label: 'Pink' },
-		{ value: 'bg-red-100', label: 'Red' }
+	// "value" is what gets saved. These are Tailwind's names for the colours, but
+	// you don't need Tailwind: change them to anything your own cards understand.
+	const colours = [
+		{ name: 'Lime', value: 'bg-lime-100', css: '#ecfccb' },
+		{ name: 'Paper', value: '#fbf7ee', css: '#fbf7ee' },
+		{ name: 'Blue', value: 'bg-blue-100', css: '#dbeafe' },
+		{ name: 'Cyan', value: 'bg-cyan-100', css: '#cffafe' },
+		{ name: 'Green', value: 'bg-green-100', css: '#dcfce7' },
+		{ name: 'Amber', value: 'bg-amber-100', css: '#fef3c7' },
+		{ name: 'Purple', value: 'bg-purple-100', css: '#f3e8ff' },
+		{ name: 'Pink', value: 'bg-pink-100', css: '#fce7f3' },
+		{ name: 'Red', value: 'bg-red-100', css: '#fee2e2' }
 	];
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<script lang="ts">
+	import { tick, untrack } from 'svelte';
 
-<!-- Modal Backdrop -->
-<!-- Note: backdrop is aria-hidden="true" because the modal dialog inside is the focus target -->
-<div class="editor-backdrop" onclick={handleCancel} aria-hidden="true">
-	<!-- Modal Container - Stop propagation to prevent backdrop click from closing -->
-	<!-- Note: onclick is to stop event propagation only, not for interaction -->
-	<div
-		class="editor-modal"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="editor-title"
-		tabindex="-1"
-		use:setupFocusTrap
-		onclick={(e) => e.stopPropagation()}
-		onkeydown={(e) => e.stopPropagation()}
-	>
-		<!-- Modal Header -->
-		<header class="editor-header">
-			<h2 id="editor-title" class="editor-title">
-				{mode === 'create' ? 'Create New Card' : 'Edit Card'}
-			</h2>
+	let {
+		mode = 'create',
+		initialData = {},
+		usingDatabase = false,
+		onSave,
+		onCancel
+	}: EditorProps = $props();
 
-			{#if !usingDatabase}
-				<div class="editor-warning" role="alert">
-					<span class="warning-icon" aria-hidden="true">⚠️</span>
-					<span>Database not connected - changes will not be persisted</span>
-				</div>
-			{/if}
-		</header>
+	const uid = $props.id();
 
-		<!-- Form -->
-		<form class="editor-form" onsubmit={handleSubmit}>
-			<!-- Heading -->
-			<TextField
-				name="heading"
-				label="Heading"
-				bind:value={formData.heading}
-				error={errors.heading}
-				touched={touched.heading}
-				required={true}
-				maxlength={255}
-				placeholder="Enter card heading"
-				onblur={() => handleBlur('heading')}
-			/>
+	// A copy, so that nothing outside changes until you save.
+	const card = $state<EditorData>(
+		untrack(() => ({
+			heading: '',
+			compactText: '',
+			expandedText: '',
+			imageSrc: '',
+			imageAlt: '',
+			bgColor: 'bg-lime-100',
+			category: 'editor-demo',
+			...$state.snapshot(initialData)
+		}))
+	);
 
-			<!-- Compact Text -->
-			<TextareaField
-				name="compactText"
-				label="Compact Text"
-				bind:value={formData.compactText}
-				error={errors.compactText}
-				touched={touched.compactText}
-				required={true}
-				rows={2}
-				placeholder="Short description shown in compact layout"
-				onblur={() => handleBlur('compactText')}
-			/>
+	let dialogEl: HTMLDialogElement;
+	let formEl: HTMLFormElement;
+	let problemEl = $state<HTMLElement>();
+	let changed = $state(false);
+	let saving = $state(false);
+	let problem = $state('');
+	let gone = false;
 
-			<!-- Expanded Text -->
-			<TextareaField
-				name="expandedText"
-				label="Expanded Text"
-				bind:value={formData.expandedText}
-				error={errors.expandedText}
-				touched={touched.expandedText}
-				required={true}
-				rows={4}
-				placeholder="Full description shown in expanded layout"
-				onblur={() => handleBlur('expandedText')}
-			/>
+	// Updated when you finish typing an address, not at every letter.
+	let previewSrc = $state(untrack(() => card.imageSrc));
+	const background = $derived(
+		colours.find((colour) => colour.value === card.bgColor)?.css ?? card.bgColor
+	);
 
-			<!-- Image URL -->
-			<TextField
-				name="imageSrc"
-				label="Image URL"
-				type="url"
-				bind:value={formData.imageSrc}
-				error={errors.imageSrc}
-				touched={touched.imageSrc}
-				required={true}
-				placeholder="https://example.com/image.jpg"
-				onblur={() => handleBlur('imageSrc')}
-			/>
+	// Open as soon as we are on the page. When we are taken away, go back to
+	// whatever opened us.
+	$effect(() => {
+		const opener = document.activeElement as HTMLElement | null;
+		const dialog = dialogEl;
+		dialog.showModal();
+		return () => {
+			gone = true;
+			dialog.close(); // Until it closes, nothing behind it can have focus.
+			opener?.focus();
+		};
+	});
 
-			<!-- Image Alt Text -->
-			<TextField
-				name="imageAlt"
-				label="Image Alt Text"
-				bind:value={formData.imageAlt}
-				error={errors.imageAlt}
-				touched={touched.imageAlt}
-				required={true}
-				maxlength={255}
-				placeholder="Descriptive text for screen readers"
-				onblur={() => handleBlur('imageAlt')}
-			/>
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving) return;
 
-			<!-- Background Colour -->
-			<SelectField
-				name="bgColor"
-				label="Background Colour"
-				bind:value={formData.bgColor}
-				options={bgColorOptions}
-				onblur={() => handleBlur('bgColor')}
-			/>
+		// Spaces alone don't count as an answer, so tidy up and check again.
+		for (const field of ['heading', 'compactText', 'expandedText', 'imageAlt'] as const) {
+			card[field] = card[field]?.trim() ?? '';
+		}
+		await tick();
+		if (!formEl.reportValidity()) return;
 
-			<!-- Category (Hidden - for demo purposes) -->
-			<input type="hidden" bind:value={formData.category} />
+		// Safari lets you keep typing in a locked field if you're already in it.
+		(document.activeElement as HTMLElement | null)?.blur();
+		saving = true;
+		problem = '';
+		try {
+			await onSave?.($state.snapshot(card));
+		} catch (error) {
+			problem = error instanceof Error ? error.message : 'Please try again.';
+		}
+		saving = false;
+		await tick();
+		problemEl?.focus();
+		problemEl?.scrollIntoView({ block: 'start' }); // A long message is read from its first line.
+	}
+</script>
 
-			<!-- Form Actions -->
-			<div class="form-actions">
-				<button
-					type="button"
-					class="btn btn-cancel"
-					onclick={handleCancel}
-					disabled={saving}
-				>
-					Cancel
-				</button>
-				<button
-					type="submit"
-					class="btn btn-save"
-					disabled={!isValid || saving}
-					aria-busy={saving}
-				>
-					{#if saving}
-						Saving...
-					{:else}
-						{mode === 'create' ? 'Create Card' : 'Save Changes'}
-					{/if}
-				</button>
+<!-- Clicking the dialog itself, not something inside it, means the backdrop. -->
+<dialog
+	bind:this={dialogEl}
+	class="editor"
+	aria-labelledby="{uid}-title"
+	oncancel={(event) => saving && event.preventDefault()}
+	onclose={() => !gone && onCancel?.()}
+	onclick={(event) => event.target === dialogEl && !changed && !saving && dialogEl.close()}
+>
+	<form bind:this={formEl} onsubmit={save} oninput={() => (changed = true)}>
+		<h2 id="{uid}-title">{mode === 'create' ? 'Create a card' : 'Edit card'}</h2>
+
+		{#if !usingDatabase}
+			<p class="note">No database is connected, so your changes won't be kept.</p>
+		{/if}
+
+		<div class="preview" style:background aria-hidden="true">
+			<div class="picture">
+				{#if previewSrc}
+					<img src={previewSrc} alt="" onerror={() => (previewSrc = '')} />
+				{/if}
 			</div>
-		</form>
-	</div>
-</div>
+			<div class="words">
+				<strong>{card.heading || 'Your heading'}</strong>
+				<span>{card.compactText || 'A short description'}</span>
+			</div>
+		</div>
+
+		<!-- Locked while saving, so a late change can't be left behind. -->
+		<div class="fields" inert={saving}>
+			<label>
+				Heading
+				<input name="heading" bind:value={card.heading} required maxlength="255" />
+			</label>
+
+			<label>
+				Short description
+				<textarea name="compactText" bind:value={card.compactText} required rows="2"></textarea>
+			</label>
+
+			<label>
+				Full description
+				<textarea name="expandedText" bind:value={card.expandedText} required rows="4"></textarea>
+			</label>
+
+			<label>
+				Image address
+				<input
+					name="imageSrc"
+					type="url"
+					bind:value={card.imageSrc}
+					onchange={() => (previewSrc = card.imageSrc)}
+					required
+					placeholder="https://example.com/photo.jpg"
+				/>
+			</label>
+
+			<label>
+				What the image shows
+				<input name="imageAlt" bind:value={card.imageAlt} required maxlength="255" />
+				<small>Read aloud to people who can't see it.</small>
+			</label>
+
+			<fieldset>
+				<legend>Background colour</legend>
+				{#each colours as colour (colour.value)}
+					<label class="swatch" style:--swatch={colour.css}>
+						<input type="radio" name="bgColor" value={colour.value} bind:group={card.bgColor} />
+						{colour.name}
+					</label>
+				{/each}
+			</fieldset>
+		</div>
+
+		<footer>
+			{#if problem}
+				<p bind:this={problemEl} class="problem" role="alert" tabindex="-1">
+					That didn't save. {problem}
+				</p>
+			{/if}
+			<button type="button" disabled={saving} onclick={() => dialogEl.close()}>Cancel</button>
+			<button class="save" aria-busy={saving}>
+				{#if saving}Saving…{:else}{mode === 'create' ? 'Create card' : 'Save changes'}{/if}
+			</button>
+		</footer>
+	</form>
+</dialog>
 
 <style>
-	/**
-	 * Editor Modal Styles
-	 * All styles are scoped and self-contained
-	 * Uses CSS custom properties for easy theming
-	 */
-
-	/* Backdrop */
-	.editor-backdrop {
-		position: fixed;
-		inset: 0;
-		background-color: rgba(0, 0, 0, 0.5);
-		backdrop-filter: blur(8px);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		z-index: 1000;
-		padding: 1rem;
-		animation: fadeIn 0.3s ease-out;
+	.editor {
+		color-scheme: light dark;
+		--ed-surface: light-dark(#ffffff, #1b1e24);
+		--ed-text: light-dark(#111827, #f1f5f9);
+		--ed-muted: light-dark(#59636f, #a8b3c2);
+		--ed-field: light-dark(#ffffff, #12151a);
+		--ed-border: light-dark(#8691a1, #6c7888);
+		--ed-line: light-dark(#e5e7eb, #333a45);
+		--ed-accent: light-dark(#1d62d8, #8ab8ff);
+		--ed-on-accent: light-dark(#ffffff, #0b1524);
+		--ed-problem: light-dark(#b42318, #ff9c92);
+		--ed-note: light-dark(#fef3c7, #3b2f10);
+		box-sizing: border-box;
+		width: min(38rem, 100% - 1.5rem);
+		max-width: none;
+		max-height: calc(100% - 1.5rem);
+		padding: 0;
+		border: 0;
+		border-radius: 14px;
+		background: var(--ed-surface);
+		color: var(--ed-text);
+		box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+		overscroll-behavior: contain;
 	}
 
-	@keyframes fadeIn {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
+	:global([data-theme='light']) .editor {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .editor {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .editor {
+		color-scheme: light;
 	}
 
-	/* Modal Container */
-	.editor-modal {
-		background-color: white;
-		border-radius: 12px;
-		box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-		max-width: 600px;
-		width: 100%;
-		max-height: 90vh;
-		overflow-y: auto;
-		animation: slideUp 0.3s ease-out;
+	/* Keep the page behind still while this is open. */
+	:global(html:has(.editor[open])) {
+		overflow: hidden;
 	}
 
-	@keyframes slideUp {
-		from {
-			transform: translateY(2rem);
-			opacity: 0;
-		}
-		to {
-			transform: translateY(0);
-			opacity: 1;
-		}
+	.editor::backdrop {
+		background: rgba(0, 0, 0, 0.55);
 	}
 
-	/* Respect reduced motion preference */
-	@media (prefers-reduced-motion: reduce) {
-		.editor-backdrop,
-		.editor-modal {
-			animation: none;
-		}
+	form,
+	.fields {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.1rem;
 	}
 
-	/* Header */
-	.editor-header {
-		padding: 1.5rem;
-		border-bottom: 1px solid #e5e7eb;
+	form {
+		--edge: min(1.5rem, 5vw);
+		padding: 1.5rem var(--edge) 0;
 	}
 
-	.editor-title {
-		font-size: 1.5rem;
+	.fields[inert] {
+		opacity: 0.6;
+	}
+
+	h2,
+	p {
+		margin: 0;
+	}
+
+	h2 {
+		font-size: 1.4rem;
 		font-weight: 600;
-		color: #111827;
-		margin: 0 0 0.5rem 0;
 	}
 
-	.editor-warning {
+	.note {
+		padding: 0.7rem 0.9rem;
+		border-radius: 8px;
+		background: var(--ed-note);
+		font-size: 0.925rem;
+	}
+
+	/* ---------- The preview ---------- */
+
+	/* The card's own colours are all pale, so its words are always dark. */
+	.preview {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1rem;
+		padding: 0.75rem;
+		border: 1px solid var(--ed-line);
+		border-radius: 12px;
+		color: #1a202c;
+		transition: background 0.25s;
+	}
+
+	/* Always takes up the same space, so nothing jumps when a picture loads. */
+	.picture {
+		flex: none;
+		width: 5rem;
+		height: 5rem;
+		overflow: hidden;
+		border-radius: 8px;
+		background: rgba(0, 0, 0, 0.08);
+	}
+
+	.picture img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	/* Drops below the picture when the text is too large to sit beside it. */
+	.words {
+		flex: 1 1 10rem;
+		display: grid;
+		gap: 0.2rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.words span {
+		font-size: 0.925rem;
+	}
+
+	/* ---------- The fields ---------- */
+
+	label,
+	legend {
+		font-size: 0.95rem;
+		font-weight: 600;
+	}
+
+	label {
+		display: grid;
+		gap: 0.35rem;
+	}
+
+	small {
+		color: var(--ed-muted);
+		font-size: 0.85rem;
+		font-weight: 400;
+	}
+
+	/* 16px or more, or iPhones zoom in when you tap a field. */
+	input,
+	textarea,
+	button {
+		box-sizing: border-box;
+		font: inherit;
+		font-size: max(16px, 1rem);
+	}
+
+	input:not([type='radio']),
+	textarea {
+		width: 100%;
+		padding: 0.6rem 0.8rem;
+		border: 1px solid var(--ed-border);
+		border-radius: 8px;
+		background: var(--ed-field);
+		color: inherit;
+		font-weight: 400;
+	}
+
+	textarea {
+		resize: vertical;
+	}
+
+	/* Only turns red after you've had a chance to fill it in. */
+	input:user-invalid,
+	textarea:user-invalid {
+		border-color: var(--ed-problem);
+		box-shadow: 0 0 0 1px var(--ed-problem);
+	}
+
+	:is(input, textarea, button, .problem):focus-visible {
+		outline: 3px solid var(--ed-accent);
+		outline-offset: 2px;
+	}
+
+	fieldset {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	legend {
+		margin-bottom: 0.4rem;
+		padding: 0;
+	}
+
+	.swatch {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem;
-		background-color: #fef3c7;
-		border: 1px solid #f59e0b;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		color: #92400e;
-		margin-top: 1rem;
-	}
-
-	.warning-icon {
-		flex-shrink: 0;
-	}
-
-	/* Form */
-	.editor-form {
-		padding: 1.5rem;
-		display: flex;
-		flex-direction: column;
-		gap: 1.25rem;
-	}
-
-	/* Form Actions */
-	.form-actions {
-		display: flex;
-		gap: 0.75rem;
-		justify-content: flex-end;
-		margin-top: 0.5rem;
-		padding-top: 1rem;
-		border-top: 1px solid #e5e7eb;
-	}
-
-	.btn {
-		padding: 0.625rem 1.25rem;
-		border-radius: 6px;
-		font-size: 0.9375rem;
+		gap: 0.45rem;
+		padding: 0.5rem 0.8rem;
+		border: 1px solid var(--ed-border);
+		border-radius: 99px;
+		background: var(--swatch);
+		color: #1a202c;
+		font-size: 0.9rem;
 		font-weight: 500;
 		cursor: pointer;
-		transition: all 0.15s ease-in-out;
-		border: none;
 	}
 
-	.btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
+	.swatch input {
+		margin: 0;
+		accent-color: #1a202c;
+		color-scheme: light;
 	}
 
-	.btn-cancel {
-		background-color: white;
-		color: #374151;
-		border: 1px solid #d1d5db;
+	/* ---------- The buttons ---------- */
+
+	footer {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.75rem;
+		margin: 0 calc(-1 * var(--edge));
+		padding: 1rem var(--edge);
+		border-top: 1px solid var(--ed-line);
 	}
 
-	.btn-cancel:hover:not(:disabled) {
-		background-color: #f9fafb;
+	.problem {
+		flex: 1 1 100%;
+		color: var(--ed-problem);
+		overflow-wrap: anywhere;
 	}
 
-	.btn-save {
-		background-color: #3b82f6;
-		color: white;
+	button {
+		min-height: 44px;
+		padding: 0.5rem 1.2rem;
+		border: 1px solid var(--ed-border);
+		border-radius: 8px;
+		background: none;
+		color: inherit;
+		cursor: pointer;
 	}
 
-	.btn-save:hover:not(:disabled) {
-		background-color: #2563eb;
+	.save {
+		border-color: var(--ed-accent);
+		background: var(--ed-accent);
+		color: var(--ed-on-accent);
+		font-weight: 600;
 	}
 
-	.btn-save:disabled {
-		background-color: #93c5fd;
+	button:disabled,
+	[aria-busy='true'] {
+		cursor: progress;
+		opacity: 0.65;
 	}
 
-	/* Responsive */
-	@media (max-width: 640px) {
-		.editor-modal {
-			max-height: 100vh;
-			border-radius: 0;
+	@media (prefers-reduced-motion: no-preference) {
+		.editor[open] {
+			animation: editor-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 		}
+	}
 
-		.editor-header,
-		.editor-form {
-			padding: 1rem;
+	@media (prefers-reduced-motion: reduce) {
+		.preview {
+			transition: none;
 		}
+	}
 
-		.form-actions {
-			flex-direction: column-reverse;
-		}
-
-		.btn {
-			width: 100%;
+	@keyframes editor-rise {
+		from {
+			opacity: 0;
+			translate: 0 2rem;
 		}
 	}
 </style>
-
-<!-- Claude is happy that this file is mint. Signed off 19.11.25. -->
-

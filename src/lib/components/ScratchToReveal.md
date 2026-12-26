@@ -2,255 +2,132 @@
 
 ## What Does It Do? (Plain English)
 
-ScratchToReveal puts a grey (or image, or coloured) coating over any content. Drag your finger or mouse across the coating and the pixels under your touch disappear, revealing the content underneath — exactly like a real lottery scratch card. Once you've cleared roughly 70% of the coating, the rest disappears automatically and a `onReveal` callback fires.
+ScratchToReveal is a scratch card. It puts a shiny coating over something, and you rub it off with a finger or a mouse. Once half of it is gone, the rest fades away.
 
-Think of a silver scratch panel on a physical card: drag, scrape, peek, win. The coating is a `<canvas>`, the content is regular DOM, and the "scraping" is real-time pixel erasure.
+It suits a joke's answer, a fortune, or a small surprise.
+
+**This isn't security.** The coating only covers things on the screen. What's underneath is already in the page, and anyone can find it. If a prize or a code is worth something, choose it on your server, and send it only when it's been won.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  isScratching     = false
-  isFullyRevealed  = false
-  scratchPercentage = 0
-  ctx              = canvas 2D context
-  rafId            = pending RAF handle
+when a finger or mouse goes down on the coating:
+  start a scratch
 
-on mount:
-  measure container width/height (or use explicit width/height props)
-  size canvas: physical = logical × devicePixelRatio
-  ctx.scale(dpr, dpr)
-  draw coating: solid colour OR image, with optional overlay text
+as it moves:
+  draw a thick line from the last place to this one
+  tick off every dot the line passes over
 
-events:
-  on pointerdown(e):
-    if disabled or isFullyRevealed: return
-    isScratching = true
-    canvas.setPointerCapture(e.pointerId)            // keep events even if cursor leaves canvas
-    erase brush at (e.x, e.y) relative to canvas
-
-  on pointermove(e):
-    if not isScratching: return
-    cancelAnimationFrame(rafId)
-    rafId = requestAnimationFrame(() => erase brush at (e.x, e.y))
-
-  on pointerup(e) / pointercancel(e):
-    isScratching = false
-    canvas.releasePointerCapture(e.pointerId)
-    sample alpha pixels (every 4th) → scratchPercentage
-    onProgress?.(scratchPercentage)
-    if autoReveal AND scratchPercentage ≥ revealThreshold:
-      ctx.clearRect(...)                              // wipe the rest
-      isFullyRevealed = true
-      onReveal?.()
-
-  on Skip button click / Space / Enter:
-    ctx.clearRect(...)
-    isFullyRevealed = true
-    onReveal?.()
-
-  on Reset button click / R key:
-    isFullyRevealed = false
-    redraw coating from scratch
-
-erase brush at (x, y):
-  ctx.globalCompositeOperation = 'destination-out'
-  if brushShape === 'circle':
-    ctx.beginPath(); ctx.arc(x, y, brushSize / 2, 0, 2π); ctx.fill()
-  else:
-    ctx.fillRect(x − brushSize/2, y − brushSize/2, brushSize, brushSize)
+when it's let go:
+  if half the dots are ticked off: fade out the rest
 ```
 
-The clever bit is `globalCompositeOperation = 'destination-out'`: anything you draw under that mode *removes* the corresponding pixels from the canvas instead of painting over them. The coating is being erased, not over-painted, so the canvas itself becomes transparent and the DOM behind shows through.
+## The Core Concept: Black Cuts, White Shows
 
-## The Core Concept: destination-out Compositing
+The coating is an SVG drawn over the content, with a mask. In a mask, white parts show and black parts are cut away. So the mask starts as a white rectangle, and each scratch is a thick black line on top:
 
-Canvas 2D supports multiple compositing modes via `globalCompositeOperation`. The default is `'source-over'` — new pixels paint on top of existing ones. `'destination-out'` flips the relationship: new pixels punch a hole in what's already there, leaving transparency.
-
-```
-ctx.globalCompositeOperation = 'destination-out';
-ctx.beginPath();
-ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
-ctx.fill();
-// The circle drawn at (x, y) is now a transparent hole in the coating.
-// The DOM beneath the canvas is visible through the hole.
+```svelte
+<mask id="…">
+	<rect width="100%" height="100%" fill="white" />
+	<path d={scratches} stroke-width={brush} />
+</mask>
 ```
 
-```
-Before scratching                     After scratching
-┌──────────────────────┐              ┌──────────────────────┐
-│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│              │▓▓▓▓▓▓░░░░░░░▓▓▓▓▓▓▓▓│
-│▓▓▓▓SCRATCH HERE!▓▓▓▓▓│      →       │▓▓▓░░░░░░░░░░░▓▓▓▓▓▓▓│
-│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│              │▓▓░░PRIZE INSIDE░░▓▓▓│
-│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│              │▓▓▓░░░░░░░░░░░▓▓▓▓▓▓▓│
-└──────────────────────┘              └──────────────────────┘
-   Opaque coating                     Transparent holes show DOM
-   (canvas pixels)                    underneath
-```
+A browser doesn't report every place a fast finger touches. Because the places are joined by lines, a quick swipe still leaves a solid scratch.
 
-`destination-out` keeps the entire image intact except where you draw, which is why partial scratching looks naturally jagged rather than a clean rectangle of removed coating.
+## Keeping Score With Dots
 
-## Progress Calculation: Pixel Sampling
+How much has been scratched off? Counting pixels is slow and fiddly. Instead, the script imagines 144 dots spread evenly over the card. Each time the scratch moves, it ticks off any dot close enough to the new line. When half are gone, that's half the card.
 
-To decide when to auto-reveal, the component reads back the canvas's pixel buffer and counts transparent pixels. The full pixel array is `width × height × 4` bytes (RGBA per pixel) — for a 600 × 800 canvas at 2× DPR that's nearly 4 million entries. Reading every byte every frame is too expensive, so the component samples.
+## People Who Can't Scratch
 
-```
-function updateProgress():
-  imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  pixels = imageData.data                  // [R,G,B,A, R,G,B,A, ...]
+Scratching needs a steady hand, and it's impossible with a screen reader, a switch or voice control. So there's always a button, and everyone can see it.
 
-  sampleRate = 4                           // check every 4th pixel
-  transparentCount = 0
-  totalSamples = 0
+- Until the card is revealed, the content is `inert`. Tab and screen readers can't reach the surprise early.
+- After the button is pressed, keyboard focus moves to what was underneath.
+- On a phone, moving a finger sideways scratches. Moving it up or down still scrolls the page, so nobody gets stuck on a big card. The arrow on the coating shows which way to go. If someone scrolls by mistake, their mark is undone and the words come back.
 
-  for i = 0; i < pixels.length; i += 4 × sampleRate:
-    totalSamples++
-    if pixels[i + 3] === 0:                // alpha channel
-      transparentCount++
+## Giving Someone a New Card
 
-  scratchPercentage = (transparentCount / totalSamples) × 100
+Put the card inside `{#key}`. When the key changes, Svelte makes a new card with a fresh coating:
+
+```svelte
+<script lang="ts">
+	import ScratchToReveal from '#lib/components/ScratchToReveal.svelte';
+	let card = $state(1);
+</script>
+
+{#key card}
+	<ScratchToReveal>This is card {card}</ScratchToReveal>
+{/key}
+<button type="button" onclick={() => card++}>New card</button>
 ```
 
-Two performance moves:
-
-1. **Sampling.** Every 4th pixel is good enough — the error margin is well under 1% on real scratch patterns, and the loop is 16× faster than the naïve version.
-2. **Only on `pointerup`.** Sampling never runs while the user is actively scratching. The cost is paid once, when the gesture ends.
-
-The canvas is created with `getContext('2d', { willReadFrequently: true })`, which hints to the browser that `getImageData` will be called and asks for a software-backed buffer rather than a GPU texture (GPU readback is slow). Without the hint, sampling can stutter on first call.
-
-## Retina / HiDPI Support
-
-Canvas has two coordinate systems: physical pixels (the actual buffer) and logical pixels (CSS layout). On a Retina display, one CSS pixel maps to four physical pixels, and a naïvely-sized canvas looks blurry.
-
-```
-dpr = window.devicePixelRatio || 1     // 2 on Retina, 3 on some phones
-
-canvas.width  = logicalWidth  * dpr     // physical buffer
-canvas.height = logicalHeight * dpr
-canvas.style.width  = `${logicalWidth}px`   // CSS layout
-canvas.style.height = `${logicalHeight}px`
-
-ctx.scale(dpr, dpr)                     // now 1 unit = 1 CSS pixel
-```
-
-After `ctx.scale(dpr, dpr)`, every drawing call is expressed in CSS pixels — a brush of `brushSize: 40` is a 40 × 40 CSS-pixel blob, but the underlying buffer paints 80 × 80 physical pixels on Retina. Crisp edges, no maths in the rest of the codebase.
-
-## Pointer Events: Unified Input
-
-Mouse, touch, and stylus all fire the same Pointer Events, so one set of handlers covers every input type:
-
-```
-onpointerdown
-onpointermove
-onpointerup
-onpointercancel    // phone call, browser context menu, OS interruption
-```
-
-`canvas.setPointerCapture(pointerId)` is the move that makes scratching feel right. Without it, a user dragging too fast and crossing the canvas boundary would have the events go to whatever they drag over — typically the body — and scratching would stop mid-stroke. Pointer capture redirects all events from that pointer back to the canvas until `releasePointerCapture` is called or the pointer is lifted.
-
-CSS `touch-action: none` on the canvas blocks the browser's default scroll/zoom gestures, so a vertical swipe inside a scratch card scratches instead of scrolling the page.
+Setting `open` to `false` covers a revealed card again. But it does nothing to a card that's only partly scratched, because `open` was already `false`. Always use `{#key}` when what's underneath changes, or an old scratch will show part of the new surprise.
 
 ## State Flow Diagram
 
 ```
-                ┌─────────────────────────┐
-                │  IDLE (coating intact)  │
-                │  isScratching=false     │
-                │  isFullyRevealed=false  │
-                └────────────┬────────────┘
-                             │
-                pointerdown ▼
-                ┌─────────────────────────┐
-                │  SCRATCHING             │
-                │  isScratching=true      │
-                │  pointer captured       │
-                │  destination-out        │
-                │  erasure each rAF tick  │
-                └────────────┬────────────┘
-                             │
-                 pointerup  ▼
-                ┌─────────────────────────┐
-                │  SAMPLING               │
-                │  read pixel buffer      │
-                │  → scratchPercentage    │
-                │  → onProgress?.()       │
-                └────────────┬────────────┘
-                             │
-              percentage ≥ threshold AND autoReveal
-                             ▼
-                ┌─────────────────────────┐
-                │  REVEALED               │
-                │  ctx.clearRect()        │
-                │  isFullyRevealed=true   │
-                │  onReveal?.()           │
-                └────────────┬────────────┘
-                             │
-                  Reset / R ▼
-                ┌─────────────────────────┐
-                │  redraw coating         │
-                │  → IDLE                 │
-                └─────────────────────────┘
-
-   Skip / Space / Enter at any non-revealed state ──▶ direct to REVEALED
+             press and move
+  covered ──────────────────► scratching
+   ▲  ▲  │                       │   │
+   │  │  │ button                │   │ let go, with half gone
+   │  │  └──────────► open ◄─────────┘
+   │  │                 │        │
+   │  │ set open to     │        │ let go, with less than half gone
+   │  │ false           │        │ (the scratches stay)
+   │  └─────────────────┘        │
+   └─────────────────────────────┘
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `scratchColor` | `string` | `'#999999'` | Solid colour for the coating. Ignored when `scratchImage` is set. |
-| `scratchImage` | `string` | — | Image URL drawn as the coating. Replaces `scratchColor`. |
-| `scratchText` | `string` | — | Optional overlay text painted on the coating (e.g. "SCRATCH HERE!"). |
-| `scratchTextColor` | `string` | `'#ffffff'` | Colour of the overlay text. |
-| `scratchTextSize` | `string` | `'24px'` | CSS font-size of the overlay text. |
-| `revealThreshold` | `number` | `70` | Percentage of pixels cleared before auto-reveal fires. |
-| `autoReveal` | `boolean` | `true` | When false, the user must scratch the entire surface manually. |
-| `brushSize` | `number` | `40` | Brush diameter in CSS pixels. |
-| `brushShape` | `'circle' \| 'square'` | `'circle'` | Brush shape — circle is softer, square is faster to clear. |
-| `width` | `number \| 'auto'` | `'auto'` | Canvas width. `'auto'` measures the parent on mount. |
-| `height` | `number \| 'auto'` | `'auto'` | Canvas height. `'auto'` measures the parent on mount. |
-| `showProgress` | `boolean` | `false` | Render a progress bar reflecting `scratchPercentage`. |
-| `progressColor` | `string` | `'#3b82f6'` | Progress bar fill colour. |
-| `allowReset` | `boolean` | `true` | Show the Reset button after the reveal. |
-| `resetButtonText` | `string` | `'Reset'` | Label for the Reset button. |
-| `skipText` | `string` | `'Skip'` | Label for the Skip button. Pass `null` to hide it. |
-| `onReveal` | `() => void` | — | Fires once when the surface is fully cleared. |
-| `onProgress` | `(percentage: number) => void` | — | Fires after each `pointerup` with the latest scratch percentage. |
-| `disabled` | `boolean` | `false` | Disables scratching entirely; cursor changes to indicate. |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
-| `children` | `Snippet` | required | The content revealed beneath the coating. |
+| `children` | `Snippet` | — | What's under the coating. |
+| `open` | `boolean` | `false` | Whether the coating has gone. Use `bind:open` to follow it. For a new card, use `{#key}`. |
+| `label` | `string` | `'Scratch here'` | The words on the coating. They fade as soon as someone starts to scratch. |
+| `buttonLabel` | `string` | `'Show me'` | The button for people who can't scratch, or would rather not. |
+| `color` | `string` | `'#b8c0cc'` | Colour of the coating. The words on it are dark, so pick a light one. |
+| `brush` | `number` | `44` | How wide each scratch is, in pixels. |
 
-### Keyboard
+## Moving From the Old Version
 
-| Key | Action |
-|-----|--------|
-| `Space` / `Enter` | Skip — clear the coating immediately. |
-| `R` | Reset (only when fully revealed and `allowReset` is true). |
+| Before | Now |
+|--------|-----|
+| `onReveal={…}` | `bind:open` |
+| `scratchText`, `scratchColor`, `brushSize`, `skipText` | `label`, `color`, `brush`, `buttonLabel` |
+| `allowReset`, `resetButtonText` | Use `{#key}` and a button of your own. See "Giving Someone a New Card". |
+| `width`, `height` | Gone. The card is the size of its content, so style that. |
+| `class` | Gone. Put the card inside an element of your own, and style that. |
+| `revealThreshold`, `autoReveal` | Gone. Half is enough, which is the `ENOUGH` number in the component. |
+| `scratchImage`, `scratchTextColor`, `scratchTextSize`, `brushShape`, `showProgress`, `progressColor`, `onProgress`, `disabled` | Gone, to keep it simple. |
 
 ## Edge Cases
 
 | Situation | Behaviour |
 |-----------|-----------|
-| User scratches a tiny area then releases | `pointerup` samples the buffer; `scratchPercentage` rounds to ≈1–5%; `onProgress` fires; coating stays. |
-| Pointer leaves the canvas mid-stroke | Pointer capture keeps events flowing to the canvas. The brush continues to follow the cursor / finger correctly. |
-| User has `prefers-reduced-motion: reduce` | The reveal-complete fade is replaced with an instant cut. The scratching itself is unaffected — it's a direct manipulation, not an animation. |
-| `width: 'auto'` on a parent with no measured width | The mount measurement reads 0 and the canvas renders empty. Set an explicit `width` or ensure the parent has a known size before the component mounts. |
-| `disabled={true}` after partial scratching | Already-erased pixels stay cleared. New `pointerdown` events are ignored; cursor switches to `not-allowed`. |
-| Rapid scratching at 120 Hz (high-refresh display) | RAF coalesces brush draws to one per frame. The visual is smooth; the underlying buffer doesn't accumulate redundant work. |
-| User triggers a phone call mid-scratch | `pointercancel` fires; `isScratching` flips to false; pointer capture released. State is consistent — no orphan brush. |
-| `scratchImage` URL fails to load | The canvas falls back to `scratchColor` (so a partial coating is still drawn). |
+| JavaScript is turned off | There's no coating. People simply see what's inside. |
+| JavaScript is on, but fails to load | The coating lifts by itself after ten seconds. |
+| The script arrives after that | The coating stays off, so it never comes back over something people are reading. |
+| Animations are turned off and the script fails to load | The coating stays. |
+| Your site's CSS overrides `animation-delay` | The card may open by itself as the page loads. |
+| Someone right-clicks, or uses a second finger | Nothing is scratched. |
+| The card changes size part-way through | The scratches stay where they are, measured from the top left. |
+| You cover the card again while keyboard focus is inside it | Focus is lost, because the content can't be used any more. Keep the button that covers it outside the card. |
+| Someone prefers less motion | The rest of the coating goes at once, instead of fading. |
+| The content is very small | The card stays at least 8rem tall, so there's room to scratch. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$effect`, `$props`, snippets, and `bind:this` for the canvas reference.
-- Zero external dependencies — pure HTML5 Canvas API for compositing, native Pointer Events for input, no animation library.
+None beyond Svelte 5. The component works with or without Tailwind.
 
 ## File Structure
 
 ```
-src/lib/components/ScratchToReveal.svelte         # implementation
-src/lib/components/ScratchToReveal.md             # this file
-src/lib/components/ScratchToReveal.test.ts        # vitest unit tests
-src/routes/scratchtoreveal/+page.svelte           # demo page
-src/lib/types.ts                                  # ScratchToRevealProps
+src/lib/components/ScratchToReveal.svelte     # the component
+src/lib/components/ScratchToReveal.md         # this guide
+src/lib/components/ScratchToReveal.test.ts    # tests for the dots, and for the button
+tests/scratch-to-reveal.spec.ts               # tests in real browsers
+src/routes/scratchtoreveal/+page.svelte       # the demo page
 ```

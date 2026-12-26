@@ -1,7 +1,3 @@
-<!--
-	MagneticButton Demo Page (TFE shell)
--->
-
 <script lang="ts">
 	import MagneticButton from '$lib/components/MagneticButton.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
@@ -9,104 +5,65 @@
 
 	const shell = catalogShellPropsForSlug('/magneticbutton')!;
 
-	const usageSnippet = `<script>
-  import MagneticButton from '$lib/components/MagneticButton.svelte';
-</${'script'}>
-
-<MagneticButton strength={0.3} radius={120}>
-  <button type="button">Hover me</button>
-</MagneticButton>`;
+	const volunteers = [
+		{ words: 'Pick me!', pull: 0.7, look: 'gold', reply: "Wonderful. They've already broken a plate." },
+		{ words: 'Not me', pull: -0.8, look: 'ink', reply: 'They did it. They are not speaking to you.' },
+		{ words: 'If I must', pull: 0.12, look: 'plain', reply: 'One spoon. That was one spoon.' }
+	];
+	let reply = $state('');
 
 	const codeExplanation =
-		'MagneticButton wraps any focusable element and pulls it toward the cursor when the pointer enters its radius. The translation is interpolated each frame using a critically-damped easing (the damping prop), so motion stays smooth even when the cursor changes direction sharply. Touch and reduced-motion users see a static control — the wrapper short-circuits before binding listeners.';
+		'Each time the pointer moves, the button works out how far away it is, and shifts part of the way towards it. The nearer the pointer, the stronger the pull. When you leave, a CSS transition springs it back, going slightly too far before it settles. The button is wrapped twice: the outer part stays where it lives, so there is always something still to measure from.';
 </script>
 
 <svelte:head>
 	<title>MagneticButton — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Wrap any button or link in a subtle magnetic pull toward the cursor. Reduced-motion safe."
-	/>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Hover', 'Reduced-motion safe', 'Zero deps']}
-	{usageSnippet}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Pointer', 'Button', 'Micro-interaction']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="mb-grid">
-			<article class="mb-cell">
-				<h3>Default</h3>
-				<p class="mb-cell__hint">strength 0.3 · radius 100 · damping 0.1</p>
-				<div class="mb-stage">
-					<MagneticButton>
-						<button class="mb-cta mb-cta--primary" type="button">Hover me</button>
+		<section class="kitchen">
+			<h3>Who wants to wash up?</h3>
+			<svg viewBox="0 0 200 128" aria-hidden="true">
+				<path class="gold" d="M36 40a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM52 24a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM172 52a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM182 34a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z" />
+				<path d="M20 124h160M46 112h104q-8 12-22 12H68q-14 0-22-12ZM54 100h104q-8 12-22 12H76q-14 0-22-12ZM44 88h104q-8 12-22 12H66q-14 0-22-12ZM58 76h96q-8 12-22 12H80q-14 0-22-12ZM52 64h96q-8 12-22 12H74q-14 0-22-12Z" />
+				<path d="M78 34h36v20q0 10-10 10H88q-10 0-10-10ZM114 40q14-2 12 8t-13 7M88 34 77 12M79 5a4 7-25 1 1-7 3 4 7-25 0 1 7-3Z" />
+			</svg>
+			<div class="volunteers">
+				{#each volunteers as { words, pull, look, reply: answer } (words)}
+					<MagneticButton {pull}>
+						<button type="button" class={look} onclick={() => (reply = answer)}>{words}</button>
 					</MagneticButton>
-				</div>
-			</article>
-
-			<article class="mb-cell">
-				<h3>Strong &amp; wide</h3>
-				<p class="mb-cell__hint">strength 0.6 · radius 180</p>
-				<div class="mb-stage">
-					<MagneticButton strength={0.6} radius={180}>
-						<button class="mb-cta mb-cta--secondary" type="button">Pulls harder</button>
-					</MagneticButton>
-				</div>
-			</article>
-
-			<article class="mb-cell">
-				<h3>Subtle &amp; quick</h3>
-				<p class="mb-cell__hint">strength 0.15 · damping 0.05</p>
-				<div class="mb-stage">
-					<MagneticButton strength={0.15} damping={0.05}>
-						<button class="mb-cta mb-cta--ghost" type="button">Barely moves</button>
-					</MagneticButton>
-				</div>
-			</article>
-
-			<article class="mb-cell">
-				<h3>Wraps a link</h3>
-				<p class="mb-cell__hint">Any element works — semantics stay on the child.</p>
-				<div class="mb-stage">
-					<MagneticButton>
-						<a class="mb-cta mb-cta--link" href="#docs">Docs &amp; API ↗</a>
-					</MagneticButton>
-				</div>
-			</article>
-		</div>
+				{/each}
+			</div>
+			<p role="status">{reply}</p>
+		</section>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
 				<tr>
-					<td><code>strength</code></td>
-					<td><code>number</code></td>
-					<td><code>0.3</code></td>
-					<td>Fraction of cursor-to-centre distance to travel. Higher = stronger pull.</td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td>—</td>
+					<td>The button or link to move.</td>
 				</tr>
 				<tr>
-					<td><code>radius</code></td>
+					<td><code>pull</code></td>
+					<td><code>number</code></td>
+					<td><code>0.5</code></td>
+					<td>How far it follows the pointer: 0.5 is half-way. Below 0, it backs away instead.</td>
+				</tr>
+				<tr>
+					<td><code>reach</code></td>
 					<td><code>number</code></td>
 					<td><code>100</code></td>
-					<td>Trigger radius in pixels around the wrapped element.</td>
-				</tr>
-				<tr>
-					<td><code>damping</code></td>
-					<td><code>number</code></td>
-					<td><code>0.1</code></td>
-					<td>0–1. Lower values smooth the motion across more frames.</td>
+					<td>How near the pointer has to be before it notices, in pixels.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -114,81 +71,71 @@
 </ComponentPageShell>
 
 <style>
-	.mb-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-		gap: 16px;
-	}
-	.mb-cell {
-		display: grid;
-		gap: 8px;
-		padding: 16px;
-		border-radius: 12px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-	}
-	.mb-cell h3 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.mb-cell__hint {
-		margin: 0;
-		font-family: var(--font-mono);
-		font-size: 11px;
-		letter-spacing: 0.06em;
-		color: var(--fg-3);
-		text-transform: uppercase;
-	}
-	.mb-stage {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		min-height: 120px;
-		padding: 18px;
-		border-radius: 10px;
-		background: var(--surface-2);
+	.kitchen {
+		padding: clamp(1.5rem, 6vw, 3rem) 1rem;
+		border-radius: 1rem;
+		background: #fbf7ee;
+		color: #10151f;
+		text-align: center;
 	}
 
-	.mb-cta {
-		display: inline-flex;
-		align-items: center;
+	h3 {
+		margin: 0;
+		font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif;
+		text-transform: none;
+		text-wrap: balance;
+	}
+
+	.volunteers {
+		display: flex;
+		flex-wrap: wrap;
 		justify-content: center;
-		padding: 12px 22px;
+		gap: 1.5rem 2.25rem;
+		padding-block: 3.5rem 4rem;
+	}
+
+	svg {
+		display: block;
+		width: 100%;
+		max-width: 15rem;
+		margin: 1.5rem auto 0;
+		overflow: visible;
+		fill: none;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		stroke: #10151f;
+	}
+	svg .gold {
+		stroke: #a87b2d;
+	}
+
+	button {
+		padding: 1rem 1.75rem;
+		border: 1px solid #10151f;
 		border-radius: 999px;
-		border: 1px solid transparent;
+		background: #fff;
+		color: #10151f;
+		font: inherit;
+		font-size: 1.25rem;
 		font-weight: 600;
-		font-size: 14px;
 		cursor: pointer;
-		text-decoration: none;
-		transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
 	}
-	.mb-cta--primary {
-		background: var(--accent);
-		color: var(--accent-on);
+	button.gold {
+		background: #d9b45b;
 	}
-	.mb-cta--primary:hover {
-		background: var(--accent-strong);
+	button.ink {
+		background: #10151f;
+		color: #f4f1ea;
 	}
-	.mb-cta--secondary {
-		background: var(--fg-1);
-		color: var(--bg);
+	button:focus-visible {
+		outline: 3px solid #8a6a1c;
+		outline-offset: 4px;
 	}
-	.mb-cta--ghost {
-		background: transparent;
-		color: var(--fg-1);
-		border-color: var(--border-strong);
-	}
-	.mb-cta--ghost:hover {
-		background: var(--surface);
-	}
-	.mb-cta--link {
-		background: var(--surface);
-		color: var(--accent);
-		border-color: var(--border-strong);
+
+	p {
+		min-height: 3em;
+		margin: 0;
+		font: italic 1.25rem / 1.4 Georgia, serif;
 	}
 </style>

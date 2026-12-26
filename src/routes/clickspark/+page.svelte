@@ -1,194 +1,76 @@
-<!--
-	ClickSpark Demo Page (TFE shell)
--->
-
 <script lang="ts">
-	import ClickSpark, { type SparkShape } from '$lib/components/ClickSpark.svelte';
+	import ClickSpark from '$lib/components/ClickSpark.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/clickspark')!;
 
-	let primaryClicks = $state(0);
-	let likeCount = $state(48);
-	let liked = $state(false);
-
-	function handleLike() {
-		liked = !liked;
-		likeCount += liked ? 1 : -1;
-	}
-
-	let liveShape = $state<SparkShape>('star');
-	let liveColor = $state('#fbbf24');
-	let liveCount = $state(8);
-	let liveSize = $state(10);
-	let liveSpread = $state(60);
-	let liveDuration = $state(500);
-
-	const shapes: { id: SparkShape; label: string }[] = [
-		{ id: 'dot', label: 'Dot' },
-		{ id: 'plus', label: 'Plus' },
-		{ id: 'line', label: 'Line' },
-		{ id: 'star', label: 'Star' }
+	const story = [
+		"There's something inside this rock. Hit it.",
+		'It felt that.',
+		'A crack!',
+		'Something is moving in there.',
+		'Nearly…',
+		'It was a potato.'
 	];
+	let hits = $state(0);
+	const open = $derived(hits === story.length - 1);
 
-	const colorPresets: { hex: string; name: string }[] = [
-		{ hex: '#fbbf24', name: 'Amber' },
-		{ hex: '#f43f5e', name: 'Rose' },
-		{ hex: '#22d3ee', name: 'Cyan' },
-		{ hex: '#a855f7', name: 'Violet' },
-		{ hex: '#10b981', name: 'Emerald' },
-		{ hex: '#ffffff', name: 'White' }
-	];
-
-	const usageSnippet = `<script>
-  import ClickSpark from '$lib/components/ClickSpark.svelte';
-</${'script'}>
-
-<ClickSpark sparkColor="#fbbf24" sparkCount={12} shape="star">
-  <button>Try the demo</button>
-</ClickSpark>`;
+	const things = [
+		{ name: 'A bell', shape: 'star', color: '#a87b2d', count: 10, distance: 80, lines: 'M12 35c4-3 3-9 4-14 1-6 4-9 8-9s7 3 8 9c1 5 0 11 4 14ZM24 12V8M20 35a4 4 0 0 0 8 0' },
+		{ name: 'A fish', shape: 'dot', color: '#5b82b5', count: 16, distance: 80, lines: 'M6 24c8-13 22-13 30 0-8 13-22 13-30 0M36 24l8-8v16ZM14 21v.1M22 17c3 4 3 10 0 14' },
+		{ name: 'A cactus', shape: 'plus', color: '#3f9179', count: 10, distance: 130, lines: 'M20 40V12a4 4 0 0 1 8 0v28M20 28h-4a5 5 0 0 1-5-5v-6M28 24h4a5 5 0 0 0 5-5v-5M12 40h24' }
+	] as const;
 
 	const codeExplanation =
-		'ClickSpark is a wrap-anything decoration. Each click spawns an independent burst of CSS-keyframed particles that origin from the actual click point — never the wrapper centre — so the burst feels tied to the gesture. Bursts self-clean on animation end, and reduced-motion users get the click semantics with no particles at all.';
+		'A click bubbles up from the button to ClickSpark, which draws a ring of sparks where the pointer was. Each spark is turned to face its own way, and CSS flies it straight ahead. The sparks live in a popover, which the browser puts on top of everything else, so nothing cuts them off.';
 </script>
 
 <svelte:head>
 	<title>ClickSpark — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Wrap any element to spray a configurable particle burst on click. Pure CSS, four shapes."
-	/>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Click', 'CSS-only', 'Reduced-motion safe']}
-	{usageSnippet}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'CSS animation', 'Click', 'Popover']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="cs-demo">
-			<section class="cs-section">
-				<h3>Default — try it</h3>
-				<div class="cs-stage cs-stage--centered">
-					<ClickSpark>
-						<button class="cs-cta cs-cta--primary" onclick={() => primaryClicks++}>
-							Click me · {primaryClicks}
-						</button>
-					</ClickSpark>
-				</div>
-			</section>
-
-			<section class="cs-section">
-				<h3>Four spark shapes</h3>
-				<div class="cs-stage cs-stage--row">
-					<ClickSpark sparkColor="#ffffff" shape="dot">
-						<button class="cs-cta cs-cta--dark">dot</button>
-					</ClickSpark>
-					<ClickSpark sparkColor="#22d3ee" shape="plus" sparkCount={10}>
-						<button class="cs-cta cs-cta--dark">plus</button>
-					</ClickSpark>
-					<ClickSpark sparkColor="#f97316" shape="line" sparkCount={12} sparkSize={14}>
-						<button class="cs-cta cs-cta--dark">line</button>
-					</ClickSpark>
-					<ClickSpark sparkColor="#fbbf24" shape="star" sparkCount={6} sparkSize={14}>
-						<button class="cs-cta cs-cta--dark">star</button>
-					</ClickSpark>
-				</div>
-			</section>
-
-			<section class="cs-section">
-				<h3>Like — composes with stateful UI</h3>
-				<div class="cs-stage cs-stage--centered">
-					<ClickSpark
-						sparkColor="#f43f5e"
-						shape="star"
-						sparkCount={10}
-						spreadRadius={70}
-						duration={650}
+		<div class="demo">
+			<section class="quarry">
+				<h3>A mysterious rock</h3>
+				<ClickSpark>
+					<button
+						type="button"
+						class={['rock', { open }]}
+						aria-label={open ? 'Put it back' : 'Hit the rock'}
+						onclick={() => (hits = open ? 0 : hits + 1)}
 					>
-						<button class="cs-like" class:liked onclick={handleLike} aria-pressed={liked}>
-							<span class="cs-like__heart" aria-hidden="true">{liked ? '♥' : '♡'}</span>
-							<span>{likeCount}</span>
-						</button>
-					</ClickSpark>
-				</div>
+						{#if open}
+							<svg class="drawing potato" viewBox="0 0 100 80" aria-hidden="true">
+								<path d="M20 58C8 44 16 22 38 20c10-1 16-8 30-5 20 4 30 25 18 40-9 12-24 7-36 12-12 4-22 1-30-9ZM34 38l4 2M62 30l5 1M66 52l4-3M44 56l3 3" />
+							</svg>
+						{:else}
+							<svg class="drawing" viewBox="0 0 100 80" aria-hidden="true">
+								<path class="stone" d="M8 74 2 48 18 20 44 5 74 12 95 38 97 64 88 75Z" />
+								<path class="shade" d="M8 74 2 48 18 20 30 44 24 75Z" />
+								{#each ['M44 5 50 24 42 36', 'M42 36 56 48 50 62', 'M50 24 68 30 76 24', 'M50 62 60 75'].slice(0, hits) as crack (crack)}
+									<path class="crack" d={crack} />
+								{/each}
+							</svg>
+						{/if}
+					</button>
+				</ClickSpark>
+				<p role="status">{story[hits]}</p>
 			</section>
 
-			<!-- Live playground.
-			     Every control rebinds straight into the ClickSpark wrapping the
-			     button below. Clicking the button after each tweak shows the
-			     new burst — no page reload, no remount needed. -->
-			<section class="cs-section">
-				<h3>Live playground — tune every prop in real time</h3>
-
-				<div class="cs-controls">
-					<div class="cs-control">
-						<span class="cs-control__label">Shape</span>
-						<div class="cs-buttons">
-							{#each shapes as opt (opt.id)}
-								<button
-									type="button"
-									class="cs-pill"
-									class:cs-pill--active={liveShape === opt.id}
-									onclick={() => (liveShape = opt.id)}
-								>{opt.label}</button>
-							{/each}
-						</div>
-					</div>
-
-					<div class="cs-control">
-						<span class="cs-control__label">Colour</span>
-						<div class="cs-swatches">
-							{#each colorPresets as preset (preset.hex)}
-								<button
-									type="button"
-									class="cs-swatch"
-									class:cs-swatch--active={liveColor === preset.hex}
-									style:background={preset.hex}
-									title={preset.name}
-									aria-label={`Use ${preset.name}`}
-									onclick={() => (liveColor = preset.hex)}
-								></button>
-							{/each}
-						</div>
-					</div>
-
-					<div class="cs-control">
-						<span class="cs-control__label">Count <strong>{liveCount}</strong></span>
-						<input type="range" min="2" max="24" step="1" bind:value={liveCount} aria-label="Spark count" />
-					</div>
-
-					<div class="cs-control">
-						<span class="cs-control__label">Size <strong>{liveSize}px</strong></span>
-						<input type="range" min="2" max="24" step="1" bind:value={liveSize} aria-label="Spark size" />
-					</div>
-
-					<div class="cs-control">
-						<span class="cs-control__label">Spread <strong>{liveSpread}px</strong></span>
-						<input type="range" min="20" max="160" step="5" bind:value={liveSpread} aria-label="Spread radius" />
-					</div>
-
-					<div class="cs-control">
-						<span class="cs-control__label">Duration <strong>{liveDuration}ms</strong></span>
-						<input type="range" min="200" max="1500" step="50" bind:value={liveDuration} aria-label="Burst duration" />
-					</div>
-				</div>
-
-				<div class="cs-stage cs-stage--centered cs-stage--dark">
-					<ClickSpark
-						sparkColor={liveColor}
-						shape={liveShape}
-						sparkCount={liveCount}
-						sparkSize={liveSize}
-						spreadRadius={liveSpread}
-						duration={liveDuration}
-					>
-						<button class="cs-cta cs-cta--primary" type="button">
-							Click anywhere on the button
-						</button>
-					</ClickSpark>
+			<section>
+				<h3>Other things to poke</h3>
+				<div class="things">
+					{#each things as { name, shape, color, count, distance, lines } (name)}
+						<ClickSpark {shape} {color} {count} {distance}>
+							<button type="button" aria-label={name}>
+								<svg class="drawing" viewBox="0 0 48 48" aria-hidden="true"><path d={lines} /></svg>
+							</button>
+						</ClickSpark>
+					{/each}
 				</div>
 			</section>
 		</div>
@@ -197,55 +79,38 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
 				<tr>
-					<td><code>sparkColor</code></td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td>—</td>
+					<td>What people click.</td>
+				</tr>
+				<tr>
+					<td><code>color</code></td>
 					<td><code>string</code></td>
-					<td><code>'#ffffff'</code></td>
-					<td>Hex / RGB colour for each particle.</td>
+					<td><code>'#f59e0b'</code></td>
+					<td>Any CSS colour.</td>
 				</tr>
 				<tr>
 					<td><code>shape</code></td>
-					<td><code>'dot' | 'plus' | 'line' | 'star'</code></td>
-					<td><code>'dot'</code></td>
-					<td>Particle shape rendered via pure CSS.</td>
+					<td><code>'line' | 'dot' | 'plus' | 'star'</code></td>
+					<td><code>'line'</code></td>
+					<td>What each spark looks like.</td>
 				</tr>
 				<tr>
-					<td><code>sparkCount</code></td>
-					<td><code>number</code></td>
-					<td><code>8</code></td>
-					<td>Number of particles per burst.</td>
-				</tr>
-				<tr>
-					<td><code>sparkSize</code></td>
+					<td><code>count</code></td>
 					<td><code>number</code></td>
 					<td><code>10</code></td>
-					<td>Base particle size in pixels.</td>
+					<td>How many sparks fly each time.</td>
 				</tr>
 				<tr>
-					<td><code>spreadRadius</code></td>
+					<td><code>distance</code></td>
 					<td><code>number</code></td>
-					<td><code>60</code></td>
-					<td>Distance particles travel from origin.</td>
-				</tr>
-				<tr>
-					<td><code>duration</code></td>
-					<td><code>number</code></td>
-					<td><code>500</code></td>
-					<td>Burst lifetime in milliseconds.</td>
-				</tr>
-				<tr>
-					<td><code>easing</code></td>
-					<td><code>string</code></td>
-					<td><code>'cubic-bezier(0.25, 1, 0.5, 1)'</code></td>
-					<td>CSS easing curve applied to each particle's flight.</td>
+					<td><code>80</code></td>
+					<td>How far they fly, in pixels.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -253,179 +118,81 @@
 </ComponentPageShell>
 
 <style>
-	.cs-demo {
+	.demo {
 		display: grid;
-		gap: 20px;
-	}
-	.cs-section {
-		display: grid;
-		gap: 10px;
-	}
-	.cs-section h3 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.cs-stage {
-		padding: 24px;
-		border-radius: 12px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-	}
-	.cs-stage--centered {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		min-height: 120px;
-	}
-	.cs-stage--row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-		justify-content: center;
-		align-items: center;
-		min-height: 120px;
+		gap: 2rem;
 	}
 
-	.cs-cta {
-		padding: 10px 20px;
-		font-size: 14px;
-		font-weight: 500;
-		border-radius: 8px;
-		cursor: pointer;
-		border: 1px solid transparent;
-		transition: transform 120ms ease, background 120ms ease;
-	}
-	.cs-cta:active {
-		transform: scale(0.97);
-	}
-	.cs-cta--primary {
-		background: var(--accent);
-		color: var(--accent-on);
-		border-color: var(--accent-strong);
-	}
-	.cs-cta--primary:hover {
-		background: var(--accent-strong);
-	}
-	.cs-cta--dark {
-		background: #1e293b;
-		color: white;
-		border-color: #0f172a;
-		min-width: 80px;
-	}
-	.cs-cta--dark:hover {
-		background: #0f172a;
-	}
-
-	.cs-like {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		padding: 8px 16px;
-		font-size: 16px;
-		font-weight: 500;
-		background: var(--surface-2);
-		color: var(--fg-2);
-		border: 1px solid var(--border-strong);
-		border-radius: 999px;
-		cursor: pointer;
-		transition: color 200ms ease, background 200ms ease, border-color 200ms ease;
-	}
-	.cs-like__heart {
-		font-size: 20px;
-		line-height: 1;
-	}
-	.cs-like:hover {
-		color: #f43f5e;
-		border-color: #fecdd3;
-	}
-	.cs-like.liked {
-		color: #f43f5e;
-		background: #fff1f2;
-		border-color: #fecdd3;
-	}
-
-	.cs-stage--dark {
-		background: #0f172a;
-		border-color: #1e293b;
-	}
-	.cs-controls {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-		gap: 14px;
-		padding: 16px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		margin-bottom: 12px;
-	}
-	.cs-control {
-		display: grid;
-		gap: 8px;
-	}
-	.cs-control__label {
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--fg-3);
-	}
-	.cs-control__label strong {
-		color: var(--fg-1);
-		font-weight: 600;
+	h3 {
+		margin: 0 0 1rem;
+		font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif;
 		text-transform: none;
-		letter-spacing: 0;
-		font-family: var(--font-mono);
-		font-size: 12px;
 	}
-	.cs-control input[type='range'] {
-		width: 100%;
+
+	.quarry {
+		padding: 1.5rem;
+		border-radius: 1rem;
+		background: linear-gradient(#26324a, #10151f);
+		color: #f4f1ea;
+		text-align: center;
 	}
-	.cs-buttons {
+	.quarry p {
+		min-height: 3em;
+		margin: 1rem 0 0;
+		font-size: 1.125rem;
+	}
+
+	button {
+		border: 0;
+		background: none;
+		cursor: pointer;
+		touch-action: manipulation; /* So quick taps don't zoom in. */
+	}
+	button:focus-visible {
+		border-radius: 1rem;
+		outline: 3px solid currentColor;
+		outline-offset: 3px;
+	}
+
+	.rock {
+		width: min(16rem, 100%);
+		aspect-ratio: 5 / 4;
+		color: inherit;
+	}
+	/* Ink lines on the night, with a gold crack. */
+	.drawing {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.stone {
+		fill: #2a3348;
+	}
+	.shade {
+		fill: #1b2233;
+	}
+	.crack {
+		stroke: #d9b45b;
+		stroke-width: 1.4;
+	}
+
+	.things {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
+		justify-content: center;
+		gap: 2rem;
 	}
-	.cs-pill {
-		padding: 6px 10px;
-		border: 1px solid var(--border);
-		background: var(--surface-2);
-		color: var(--fg-2);
-		border-radius: var(--r-1);
-		font: 500 12px var(--font-sans);
-		cursor: pointer;
+	.things svg {
+		display: block;
+		width: 5rem;
+		stroke-width: 1.3;
 	}
-	.cs-pill:hover {
-		color: var(--fg-1);
-		border-color: var(--accent);
-	}
-	.cs-pill--active {
-		background: var(--accent);
-		color: var(--accent-on, #fff);
-		border-color: var(--accent);
-	}
-	.cs-swatches {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.cs-swatch {
-		width: 24px;
-		height: 24px;
-		padding: 0;
-		border: 2px solid var(--border);
-		border-radius: 999px;
-		cursor: pointer;
-		transition: transform 120ms ease, box-shadow 120ms ease;
-	}
-	.cs-swatch:hover {
-		transform: scale(1.08);
-	}
-	.cs-swatch--active {
-		border-color: var(--fg-1);
-		box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg-1);
+
+	@media (prefers-reduced-motion: no-preference) {
+		button:active {
+			transform: scale(0.94);
+		}
 	}
 </style>

@@ -1,416 +1,184 @@
+<!--
+  SplitFlap — a station departures board. When the words change, each letter
+  flips round until it reaches the right one.
+
+  The words are ordinary text for screen readers, search engines and copying.
+  The flaps are a picture of them. With less motion, the letters just change.
+
+  No dependencies beyond Svelte 5.
+  Start with <SplitFlap value="PARIS" />, then change the value.
+-->
 <script lang="ts" module>
-	// ============================================================
-	// SplitFlap — pure helpers + types
-	//
-	// Exported via module-script so the test suite can assert
-	// charset selection, traversal direction, stagger maths, and
-	// motion-gate behaviour without rendering a component.
-	// ============================================================
-
-	export type CharsetName = 'digits' | 'alpha' | 'alnum' | 'solari';
-
-	export interface SplitFlapCharset {
-		name: CharsetName;
-		chars: string;
+	export interface SplitFlapProps {
+		/** The words on the board. Letters are shown as capitals. */
+		value: string;
+		/** How long each flip takes, in milliseconds. */
+		flipTime?: number;
 	}
 
-	const CHARSETS: Record<CharsetName, string> = {
-		digits: '0123456789',
-		alpha: ' ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-		alnum: ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-		solari: ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?-+/'
-	};
+	const DIGITS = '0123456789';
+	const LETTERS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?-+/';
+	/** Long trips skip ahead, so the board never falls behind a clock. */
+	const MOST_FLIPS = 12;
 
-	const CHARSET_NAMES = Object.keys(CHARSETS) as CharsetName[];
-
-	/**
-	 * Resolve a charset by name. Falls back to `alnum` on unknown
-	 * input so consumers passing user data never crash.
-	 */
-	export function pickCharset(name: string): SplitFlapCharset {
-		if ((CHARSET_NAMES as string[]).includes(name)) {
-			const n = name as CharsetName;
-			return { name: n, chars: CHARSETS[n] };
-		}
-		return { name: 'alnum', chars: CHARSETS.alnum };
+	/** The letters to flip through on the way from one to another. */
+	export function route(from: string, to: string) {
+		// Clocks and counters go straight from 9 to 0.
+		const reel = DIGITS.includes(from) && DIGITS.includes(to) ? DIGITS : LETTERS;
+		const start = reel.indexOf(from);
+		const end = reel.indexOf(to);
+		if (start === -1 || end === -1) return [to]; // An accent or an emoji takes one flip.
+		// Twice round the reel, so there's always a way forward.
+		const letters = [...(reel + reel).slice(start + 1, end > start ? end + 1 : end + reel.length + 1)];
+		return letters.slice(-MOST_FLIPS);
 	}
 
-	export type FlipDirection = 'forward' | 'shortest';
-
-	/**
-	 * Step one position toward the target index inside a charset.
-	 * `forward` always cycles through the charset in ascending
-	 * order — the classic Solari-board feel where every change
-	 * costs a full traversal. `shortest` picks whichever direction
-	 * is fewer ticks, which feels snappier for clocks/counters.
-	 */
-	export function nextCharIndex(
-		currentIdx: number,
-		targetIdx: number,
-		length: number,
-		direction: FlipDirection = 'forward'
-	): number {
-		if (length <= 0) return 0;
-		const cur = ((currentIdx % length) + length) % length;
-		const tgt = ((targetIdx % length) + length) % length;
-		if (cur === tgt) return cur;
-		if (direction === 'forward') {
-			return (cur + 1) % length;
-		}
-		const forward = (tgt - cur + length) % length;
-		const backward = (cur - tgt + length) % length;
-		if (forward <= backward) {
-			return (cur + 1) % length;
-		}
-		return (cur - 1 + length) % length;
-	}
-
-	/**
-	 * Per-character delay before the first flip kicks off.
-	 * Multiplied by `intensity` so a single prop scales the whole
-	 * cascade (>1 longer wave, <1 punchier wave, never below 0).
-	 */
-	export function frameDelay(index: number, baseStagger: number, intensity = 1): number {
-		const safeIntensity = Math.max(0, intensity);
-		const safeStagger = Math.max(0, baseStagger);
-		return Math.max(0, index * safeStagger * safeIntensity);
-	}
-
-	/**
-	 * Build the ordered sequence of intermediate glyphs a single
-	 * cell will tick through to land on `to`. The final entry is
-	 * always `to`. If either glyph is outside the charset, the
-	 * sequence is `[to]` so callers always make progress.
-	 */
-	export function buildTickSequence(
-		from: string,
-		to: string,
-		charset: string,
-		direction: FlipDirection = 'forward'
-	): string[] {
-		if (from === to) return [];
-		const fromIdx = charset.indexOf(from);
-		const toIdx = charset.indexOf(to);
-		if (fromIdx < 0 || toIdx < 0) return [to];
-		const seq: string[] = [];
-		let cur = fromIdx;
-		const length = charset.length;
-		// Hard cap: at most one full charset traversal so a malformed
-		// direction can never spin a cell forever.
-		for (let guard = 0; guard < length; guard++) {
-			cur = nextCharIndex(cur, toIdx, length, direction);
-			seq.push(charset[cur]);
-			if (cur === toIdx) break;
-		}
-		return seq;
-	}
-
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined') return false;
-		return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+	/** Splits words into letters, keeping each emoji whole. */
+	function split(words: string) {
+		if (!('Segmenter' in Intl)) return Array.from(words); // For older browsers.
+		return Array.from(new Intl.Segmenter().segment(words), (part) => part.segment);
 	}
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 
-	type Props = {
-		value: string;
-		charset?: CharsetName;
-		stagger?: number;
-		flipDuration?: number;
-		intensity?: number;
-		direction?: FlipDirection;
-		size?: 'sm' | 'md' | 'lg';
-		class?: string;
-	};
+	let { value, flipTime = 90 }: SplitFlapProps = $props();
 
-	const {
-		value,
-		charset = 'alnum',
-		stagger = 60,
-		flipDuration = 320,
-		intensity = 1,
-		direction = 'forward',
-		size = 'md',
-		class: extraClass = ''
-	}: Props = $props();
+	const letters = $derived(split(value.toUpperCase()));
 
-	const resolvedCharset = $derived(pickCharset(charset));
-	const upperChars = $derived(value.toUpperCase());
-	const cells = $derived(upperChars.split(''));
-
-	let displayed = $state<string[]>([]);
-	let flipping = $state<boolean[]>([]);
-	let timers: ReturnType<typeof setTimeout>[] = [];
-	let mounted = $state(false);
-	let prefersReduced = $state(false);
-	// Previous char per cell during animation (bottom static + top flap)
-	let prevChar = $state<string[]>([]);
-
-	function clearTimers() {
-		for (const t of timers) clearTimeout(t);
-		timers = [];
-	}
-
-	function scheduleCell(idx: number, from: string, to: string) {
-		if (from === to) return;
-		const reduced = prefersReduced;
-		if (reduced) {
-			displayed[idx] = to;
-			return;
-		}
-		const sequence = buildTickSequence(from, to, resolvedCharset.chars, direction);
-		const startDelay = frameDelay(idx, stagger, intensity);
-
-		sequence.forEach((char, step) => {
-			const prevStepChar = step === 0 ? from : sequence[step - 1];
-			const t = setTimeout(
-				() => {
-					prevChar[idx] = prevStepChar;
-					displayed[idx] = char;
-					flipping[idx] = true;
-					const settle = setTimeout(() => {
-						flipping[idx] = false;
-						prevChar[idx] = '';
-					}, flipDuration);
-					timers.push(settle);
-				},
-				startDelay + step * flipDuration
-			);
-			timers.push(t);
-		});
-	}
-
-	function syncCells(targets: string[]) {
-		const len = targets.length;
-		const prev = untrack(() => displayed);
-		const newDisplayed = new Array<string>(len);
-		const newFlipping = new Array<boolean>(len).fill(false);
-		for (let i = 0; i < len; i++) {
-			newDisplayed[i] = prev[i] ?? resolvedCharset.chars[0];
-		}
-		displayed = newDisplayed;
-		flipping = newFlipping;
-		for (let i = 0; i < len; i++) {
-			scheduleCell(i, newDisplayed[i], targets[i]);
-		}
-	}
-
-	onMount(() => {
-		prefersReduced = isReducedMotion();
-		const mq =
-			typeof window !== 'undefined' && window.matchMedia
-				? window.matchMedia('(prefers-reduced-motion: reduce)')
-				: null;
-		const onChange = (e: MediaQueryListEvent) => {
-			prefersReduced = e.matches;
-		};
-		mq?.addEventListener?.('change', onChange);
-		mounted = true;
-		return () => {
-			clearTimers();
-			mq?.removeEventListener?.('change', onChange);
-		};
-	});
+	/** What each flap shows now, and what it showed before its last flip. */
+	let flaps = $state(untrack(() => letters.map((letter) => ({ now: letter, before: letter }))));
 
 	$effect(() => {
-		if (!mounted) return;
-		clearTimers();
-		syncCells(cells);
+		// Carry on from whatever is showing. Extra flaps start blank.
+		const showing = untrack(() => letters.map((_, i) => flaps[i]?.now ?? ' '));
+		flaps = showing.map((letter) => ({ now: letter, before: letter }));
+
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			flaps = letters.map((letter) => ({ now: letter, before: letter }));
+			return;
+		}
+
+		let waiting = 0;
+		const routes = letters.map((letter, i) => {
+			if (letter === showing[i]) return [];
+			// Each one starts a flip after the last, so the change ripples along.
+			return [...Array(waiting++).fill(showing[i]), ...route(showing[i], letter)];
+		});
+
+		function flip() {
+			routes.forEach((route, i) => {
+				const next = route.shift();
+				if (next !== undefined && next !== flaps[i].now) flaps[i] = { now: next, before: flaps[i].now };
+			});
+			if (routes.every((route) => !route.length)) clearInterval(timer);
+		}
+		const timer = setInterval(flip, flipTime);
+		return () => clearInterval(timer);
 	});
-
-	const allSettled = $derived(flipping.every((f) => !f));
-
-	function isFlipping(idx: number): boolean {
-		return flipping[idx] === true;
-	}
 </script>
 
-<div
-	class="sf-root sf-size-{size} {extraClass}"
-	role="group"
-	aria-live="polite"
-	aria-busy={!allSettled}
-	aria-label={value}
-	data-charset={resolvedCharset.name}
->
-	{#each cells as cellTarget, idx (idx)}
-		{@const char = mounted ? (displayed[idx] ?? cellTarget) : cellTarget}
-		{@const prev = prevChar[idx] || char}
-		<span
-			class="sf-cell"
-			class:sf-flipping={isFlipping(idx)}
-			data-char={char}
-			style:--sf-duration="{flipDuration}ms"
-			aria-hidden="true"
-		>
-			<span class="sf-half sf-bottom">{prev}</span>
-			<span class="sf-half sf-top">{char}</span>
-			<span class="sf-flap sf-flap-bottom">{char}</span>
-			<span class="sf-flap sf-flap-top">{prev}</span>
-			<span class="sf-divider"></span>
-		</span>
+<!-- Half a flap. The letter is drawn whole, and the box shows only its top or bottom. -->
+{#snippet half(letter: string, top: number)}
+	<svg y={top} width="72" height="50" viewBox="0 {top} 72 50">
+		<rect width="72" height="100" rx="8" />
+		{#if top}<rect class="shade" width="72" height="100" rx="8" />{/if}
+		<text x="36" y="77">{letter}</text>
+	</svg>
+{/snippet}
+
+<span class="board" style:--flip-time="{flipTime}ms">
+	<span class="words">{value}</span>
+	{#each flaps as { now, before }, i (i)}
+		<svg class="flap" viewBox="0 0 72 100" aria-hidden="true">
+			{@render half(now, 0)}
+			{@render half(before, 50)}
+			{#if now !== before}
+				<!-- A new letter makes new flaps, which starts the animation again. -->
+				{#key now}
+					<g class="falling">{@render half(before, 0)}</g>
+					<g class="landing">{@render half(now, 50)}</g>
+				{/key}
+			{/if}
+			<path d="M0 50h72" />
+		</svg>
 	{/each}
-</div>
+</span>
 
 <style>
-	.sf-root {
-		--sf-bg: #0f172a;
-		--sf-bg-hi: #1e293b;
-		--sf-fg: #f8fafc;
-		--sf-radius: 0.35rem;
-		--sf-gap: 0.25rem;
-		--sf-cell-w: 0.7em;
-		--sf-cell-h: 1em;
-		--sf-divider: rgba(0, 0, 0, 0.55);
-		display: inline-flex;
-		gap: var(--sf-gap);
-		font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
-			monospace;
-		font-weight: 700;
-		line-height: 1;
-		color: var(--sf-fg);
-		perspective: 800px;
-		user-select: none;
-	}
-
-	.sf-size-sm {
-		font-size: 1.5rem;
-	}
-	.sf-size-md {
-		font-size: 2.25rem;
-	}
-	.sf-size-lg {
-		font-size: 4rem;
-	}
-
-	.sf-cell {
+	.board {
 		position: relative;
-		display: inline-block;
-		width: var(--sf-cell-w);
-		height: var(--sf-cell-h);
-		background: var(--sf-bg);
-		border-radius: var(--sf-radius);
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.06),
-			0 2px 4px rgba(0, 0, 0, 0.35);
-		overflow: hidden;
-		transform-style: preserve-3d;
+		display: inline-flex;
+		gap: 0.06em;
+		max-width: 100%;
+		min-width: 0;
+		vertical-align: middle;
 	}
 
-	.sf-half {
+	/* Each flap follows the size of the text around it, and shrinks if there isn't room. */
+	.flap {
+		flex: 0 1 0.72em;
+		width: 0.72em;
+		min-width: 0;
+		height: auto;
+		aspect-ratio: 72 / 100;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	/* Hidden from sight, but not from screen readers. */
+	.words {
 		position: absolute;
-		left: 0;
-		right: 0;
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		height: calc(50% - 1px);
+		width: 1px;
+		height: 1px;
 		overflow: hidden;
-		pointer-events: none;
-	}
-	.sf-top {
-		top: 0;
-		align-items: flex-start;
-	}
-	.sf-top :global(*),
-	.sf-top {
-		line-height: 1;
-	}
-	.sf-bottom {
-		bottom: 0;
-		align-items: flex-end;
-	}
-	.sf-half {
-		/* shift the glyph so each half shows the matching slice */
-		font-size: 1em;
-	}
-	.sf-top {
-		padding-top: 0.04em;
-	}
-	.sf-bottom {
-		padding-bottom: 0.04em;
-	}
-	.sf-bottom {
-		background: linear-gradient(180deg, var(--sf-bg-hi) 0%, var(--sf-bg) 100%);
-	}
-	.sf-top {
-		background: linear-gradient(180deg, var(--sf-bg) 0%, var(--sf-bg-hi) 100%);
-	}
-	.sf-divider {
-		position: absolute;
-		left: 0;
-		right: 0;
-		top: 50%;
-		height: 2px;
-		transform: translateY(-50%);
-		background: var(--sf-bg);
-		box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-		z-index: 2;
-		pointer-events: none;
+		clip-path: inset(50%);
+		white-space: pre;
 	}
 
-	.sf-flap {
-		position: absolute;
-		left: 0;
-		right: 0;
-		height: calc(50% - 1px);
-		display: flex;
-		justify-content: center;
-		overflow: hidden;
-		backface-visibility: hidden;
-		transform-style: preserve-3d;
-		pointer-events: none;
-		opacity: 0;
-	}
-	.sf-flap-top {
-		top: 0;
-		align-items: flex-start;
-		padding-top: 0.04em;
-		background: linear-gradient(180deg, var(--sf-bg) 0%, var(--sf-bg-hi) 100%);
-		transform-origin: bottom center;
-	}
-	.sf-flap-bottom {
-		bottom: 0;
-		align-items: flex-end;
-		padding-bottom: 0.04em;
-		background: linear-gradient(180deg, var(--sf-bg-hi) 0%, var(--sf-bg) 100%);
-		transform-origin: top center;
-		transform: rotateX(90deg);
+	rect {
+		fill: var(--flap-color, #3a414e);
 	}
 
-	.sf-flipping .sf-flap-top {
-		opacity: 1;
-		animation: sf-flap-down var(--sf-duration, 320ms) ease-in forwards;
-	}
-	.sf-flipping .sf-flap-bottom {
-		opacity: 1;
-		animation: sf-flap-up var(--sf-duration, 320ms) ease-out forwards;
+	/* The lower half catches a little less light. */
+	.shade {
+		fill: #000000;
+		opacity: 0.2;
 	}
 
-	@keyframes sf-flap-down {
-		0% {
-			transform: rotateX(0deg);
-		}
-		100% {
-			transform: rotateX(-90deg);
-		}
+	text {
+		fill: var(--flap-text, #f8fafc);
+		font: 700 76px ui-monospace, Menlo, Consolas, monospace;
+		text-anchor: middle;
 	}
-	@keyframes sf-flap-up {
-		0% {
-			transform: rotateX(90deg);
-		}
-		100% {
-			transform: rotateX(0deg);
+
+	/* The hinge. */
+	path {
+		stroke: #000000;
+		stroke-width: 2;
+	}
+
+	/* The old top half falls, then the new bottom half lands. */
+	.falling,
+	.landing {
+		transform-origin: 0 50px;
+		animation: fall calc(var(--flip-time) / 2) ease-in both;
+	}
+
+	.landing {
+		animation: land calc(var(--flip-time) / 2) calc(var(--flip-time) / 2) ease-out both;
+	}
+
+	@keyframes fall {
+		to {
+			transform: scaleY(0);
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.sf-flipping .sf-flap-top,
-		.sf-flipping .sf-flap-bottom {
-			animation: none;
-			opacity: 0;
+	@keyframes land {
+		from {
+			transform: scaleY(0);
 		}
 	}
 </style>

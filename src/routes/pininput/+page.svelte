@@ -5,27 +5,43 @@
 
 	const shell = catalogShellPropsForSlug('/pininput')!;
 
-	let code4 = $state('');
-	let code6 = $state('');
-	let pin = $state('');
-	let invite = $state('');
+	const secret = '482913';
+	let code = $state('');
+	let wrong = $state('');
+	let open = $state(false);
+	let tries = $state(0);
+	let copied = $state('');
+	let gran: HTMLElement;
 
-	let mfaCode = $state('');
-	let mfaStatus = $state<'idle' | 'verifying' | 'success' | 'error'>('idle');
+	const refusals = ['Nice try.', 'The tin is not impressed.', 'Gran has been told.', 'It’s in the text message. Look up.'];
 
-	async function verifyMfa(value: string) {
-		mfaStatus = 'verifying';
-		await new Promise((resolve) => setTimeout(resolve, 700));
-		mfaStatus = value === '123456' ? 'success' : 'error';
+	function unlock(attempt: string) {
+		open = attempt === secret;
+		wrong = open ? '' : refusals[tries++ % refusals.length];
+	}
+	function shut() {
+		code = wrong = '';
+		open = false;
+		gran.querySelector('input')?.focus(); // This button is about to go, so take the keyboard back to the box.
+	}
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText('482 913');
+			copied = 'Copied. Now paste it below.';
+		} catch {
+			copied = 'Your browser said no. You’ll have to type it.';
+		}
 	}
 
-	function resetMfa() {
-		mfaCode = '';
-		mfaStatus = 'idle';
+	let invite = $state('');
+	let sent = $state('');
+	function send(event: SubmitEvent) {
+		event.preventDefault();
+		sent = `${new FormData(event.currentTarget as HTMLFormElement).get('invite')} is on the list. Bring a mouse.`;
 	}
 
 	const codeExplanation =
-		'Each cell is a real input, so keyboard, paste, and autofill semantics come from the platform. Typing advances focus, Backspace on an empty cell jumps back, and a multi-character paste fans out across the cells in one operation. Setting type="numeric" pairs with inputmode and autocomplete="one-time-code" so iOS and Android offer SMS-delivered codes automatically.';
+		'There’s only one text box, and the squares are drawn behind it. The gaps between its letters are just wide enough to put each one in its own square. So the browser still does the typing, pasting and undoing, and a phone sees an ordinary box that it can fill in from a text message.';
 </script>
 
 <svelte:head>
@@ -33,243 +49,84 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'OTP', 'A11y', 'Mobile', 'Zero deps']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Forms', 'Phones', 'Keyboard', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="pin-demo">
-			<section>
-				<h3>4-digit OTP</h3>
-				<p class="note">
-					The classic SMS one-time-code shape. Type any digits — focus advances automatically.
-				</p>
-				<PinInput bind:value={code4} ariaLabel="4-digit code" />
-				<p class="readout">Value: <code>{code4 || '(empty)'}</code></p>
-			</section>
-
-			<section>
-				<h3>6-digit MFA</h3>
-				<p class="note">Common shape for authenticator apps and longer SMS codes.</p>
-				<PinInput length={6} bind:value={code6} ariaLabel="6-digit code" />
-				<p class="readout">Value: <code>{code6 || '(empty)'}</code></p>
-			</section>
-
-			<section>
-				<h3>Masked PIN</h3>
-				<p class="note">
-					<code>mask</code> renders bullets via <code>type="password"</code>. The internal value is preserved.
-				</p>
-				<PinInput length={4} mask bind:value={pin} ariaLabel="PIN" />
-				<p class="readout">Value: <code>{pin || '(empty)'}</code></p>
-			</section>
-
-			<section>
-				<h3>Alphanumeric invite</h3>
-				<p class="note">Set <code>type="alphanumeric"</code> to accept letters and digits.</p>
-				<PinInput length={6} type="alphanumeric" bind:value={invite} ariaLabel="Invite code" />
-				<p class="readout">Value: <code>{invite || '(empty)'}</code></p>
-			</section>
-
-			<section>
-				<h3>Sizes</h3>
-				<p class="note"><code>sm</code>, <code>md</code> (default), <code>lg</code>.</p>
-				<div class="row"><span class="row-label">sm</span><PinInput length={4} size="sm" /></div>
-				<div class="row"><span class="row-label">md</span><PinInput length={4} size="md" /></div>
-				<div class="row"><span class="row-label">lg</span><PinInput length={4} size="lg" /></div>
-			</section>
-
-			<section class="mfa-card">
-				<h3>Live MFA flow</h3>
-				<p class="note">
-					Wires <code>onComplete</code> to a fake "verify" call. Try <code>123456</code> for success.
-				</p>
-				<PinInput length={6} bind:value={mfaCode} onComplete={verifyMfa} ariaLabel="MFA code" />
-				<div class="mfa-status">
-					{#if mfaStatus === 'idle'}
-						<p class="status status-idle">Enter your 6-digit code</p>
-					{:else if mfaStatus === 'verifying'}
-						<p class="status status-verifying">⏳ Verifying…</p>
-					{:else if mfaStatus === 'success'}
-						<p class="status status-success">✅ Code verified</p>
-						<button class="reset-btn" onclick={resetMfa}>Try another</button>
-					{:else}
-						<p class="status status-error">❌ Invalid code. Try <code>123456</code>.</p>
-						<button class="reset-btn" onclick={resetMfa}>Reset</button>
-					{/if}
+		<div class="demo">
+			<section class="gran" bind:this={gran}>
+				<div class="text-message">
+					<strong>Gran</strong>
+					<p>The code for the biscuit tin is 482 913. Do not tell your brother.</p>
 				</div>
+				<div class="copy">
+					<button onclick={copy}>Copy the code</button>
+					<span role="status">{copied}</span>
+				</div>
+
+				<div class={['tin', { open, no: wrong }]} aria-hidden="true">
+					<div class="lid">Biscuits</div>
+					<!-- A reel of thread, some scissors and a needle. -->
+					<svg class="inside" viewBox="0 0 144 48"><path d="M12 6h26M12 42h26M16 6v36M34 6v36M16 13l18 4M16 20l18 4M16 27l18 4M16 34l18 4M34 38q14 6 20-6M62 6l20 27M88 6L68 33M69 38a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM93 38a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM106 46l20-34q5-4 3 3ZM125 16l2-3M127 14q14 4 6 14t0 16" /></svg>
+					<div class="body">{#if !open}<svg viewBox="0 0 48 48"><path d="M10 21h28v21H10zM16 21v-6a8 8 0 0 1 16 0v6M24 29v6" /></svg>{/if}</div>
+				</div>
+
+				<PinInput bind:value={code} label="Gran’s code" error={wrong} onComplete={unlock} readonly={open} />
+				<p class="verdict" role="status">{open ? 'It’s sewing. It’s always sewing.' : ''}</p>
+				{#if open}<button onclick={shut}>Put the lid back on</button>{/if}
 			</section>
+
+			<form onsubmit={send} onreset={() => (sent = '')}>
+				<PinInput bind:value={invite} label="Your invitation to the cat’s birthday, such as MEOW2DAY" length={8} letters name="invite" required />
+				<div class="copy">
+					<button>I’m coming</button>
+					<button type="reset">Start again</button>
+				</div>
+				<p class="verdict" role="status">{sent}</p>
+			</form>
+
+			<PinInput value="12" length={4} label="Locker four belongs to the goose" disabled />
 		</div>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>value</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Bindable joined value of all cells.</td>
-				</tr>
-				<tr>
-					<td><code>length</code></td>
-					<td><code>number</code></td>
-					<td><code>4</code></td>
-					<td>Number of cells (commonly 4, 6, or 8).</td>
-				</tr>
-				<tr>
-					<td><code>type</code></td>
-					<td><code>'numeric' | 'alphanumeric'</code></td>
-					<td><code>'numeric'</code></td>
-					<td>Allowed character class. Sets <code>inputmode</code> and pattern.</td>
-				</tr>
-				<tr>
-					<td><code>mask</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Render bullets via <code>type="password"</code>.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>'sm' | 'md' | 'lg'</code></td>
-					<td><code>'md'</code></td>
-					<td>Cell size — 32, 44, or 56px wide respectively.</td>
-				</tr>
-				<tr>
-					<td><code>disabled</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Block input and focus at the platform level.</td>
-				</tr>
-				<tr>
-					<td><code>autoFocus</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Focus the first cell on mount.</td>
-				</tr>
-				<tr>
-					<td><code>onComplete</code></td>
-					<td><code>(value) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires once every cell is filled.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>'Verification code'</code></td>
-					<td>Label used by the wrapper for screen readers.</td>
-				</tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td>Required</td><td>What to type. Everybody sees it.</td></tr>
+				<tr><td><code>value</code></td><td><code>string</code></td><td><code>''</code></td><td>The code so far. Use <code>bind:value</code>.</td></tr>
+				<tr><td><code>length</code></td><td><code>number</code></td><td><code>6</code></td><td>How many characters are in the code.</td></tr>
+				<tr><td><code>letters</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Set this for codes with letters in them too.</td></tr>
+				<tr><td><code>error</code></td><td><code>string</code></td><td><code>''</code></td><td>What’s wrong with the code. Screen readers say it as soon as it appears.</td></tr>
+				<tr><td><code>onComplete</code></td><td><code>(code: string) =&gt; void</code></td><td>None</td><td>Runs each time somebody finishes a code.</td></tr>
+				<tr><td>anything else</td><td></td><td></td><td>Goes to the text box, such as <code>name</code>, <code>required</code> or <code>disabled</code>.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.pin-demo {
-		display: grid;
-		gap: 1.75rem;
-	}
+	.demo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; max-width: 26rem; margin-inline: auto; }
+	.text-message { width: fit-content; max-width: 85%; padding: 0.75rem 1rem; border: 1px solid #d8cfbd; border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; background: #fbf7ee; color: #10151f; }
+	.text-message p { margin: 0.25rem 0 0; }
+	.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1rem; }
+	button { min-height: 44px; padding: 0.5rem 1.25rem; border: 1px solid currentColor; border-radius: 99px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+	button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+	.verdict { min-height: 1.5em; margin: 0.75rem 0; font: italic 1.125rem/1.5 Georgia, serif; }
 
-	.pin-demo h3 {
-		font-size: 1rem;
-		margin: 0 0 0.4rem;
-		color: var(--fg-1);
-	}
-
-	.note {
-		color: var(--fg-2);
-		font-size: 0.9rem;
-		margin: 0 0 0.85rem;
-		max-width: 42rem;
-		line-height: 1.55;
-	}
-
-	.note code,
-	.readout code,
-	.status code {
-		background: var(--surface-2, var(--surface));
-		padding: 0.1rem 0.35rem;
-		border-radius: 0.25rem;
-		font-size: 0.875em;
-	}
-
-	.readout {
-		margin-top: 0.6rem;
-		font-size: 0.85rem;
-		color: var(--fg-2);
-	}
-
-	.row {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		margin-bottom: 0.5rem;
-	}
-
-	.row-label {
-		width: 2.5rem;
-		font-size: 0.85rem;
-		color: var(--fg-2);
-		font-weight: 500;
-	}
-
-	.mfa-card {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
-		padding: 1.25rem;
-	}
-
-	.mfa-status {
-		margin-top: 0.85rem;
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.status {
-		margin: 0;
-		font-size: 0.95rem;
-	}
-
-	.status-idle {
-		color: var(--fg-2);
-	}
-
-	.status-verifying {
-		color: #2563eb;
-	}
-
-	.status-success {
-		color: #059669;
-		font-weight: 600;
-	}
-
-	.status-error {
-		color: #dc2626;
-	}
-
-	.reset-btn {
-		padding: 0.4rem 0.85rem;
-		font-size: 0.85rem;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 0.375rem;
-		cursor: pointer;
-		font-weight: 500;
-		color: var(--fg-1);
-	}
-
-	.reset-btn:hover {
-		filter: brightness(0.97);
+	.tin { position: relative; width: 12rem; height: 9rem; margin: 3.5rem auto 2rem; forced-color-adjust: none; }
+	.lid, .body, .inside { position: absolute; inset-inline: 0; display: grid; place-items: center; }
+	.lid { top: 2rem; z-index: 1; height: 2rem; border: 1px solid #a87b2d; border-radius: 0.5rem 0.5rem 0.2rem 0.2rem; background: #10151f; color: #d9b45b; font: italic 1.125rem Georgia, serif; transition: transform 0.6s cubic-bezier(0.3, 1.6, 0.6, 1); }
+	.body { bottom: 0; height: 5.25rem; margin-inline: 0.4rem; border: 1px solid #a87b2d; border-radius: 0 0 0.75rem 0.75rem; background: #10151f; }
+	.tin svg { fill: none; stroke: #d9b45b; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+	.body svg { width: 2.5rem; }
+	.tin .inside { top: 2.25rem; width: 9rem; margin-inline: auto; stroke: #a87b2d; transition: transform 0.6s 0.15s cubic-bezier(0.3, 1.6, 0.6, 1); }
+	.open .lid { transform: translate(1rem, -3.6rem) rotate(14deg); }
+	.open .inside { transform: translateY(-1.25rem); }
+	.no { animation: no 0.4s; }
+	@keyframes no { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+	@media (prefers-reduced-motion: reduce) {
+		.lid, .inside { transition: none; }
+		.no { animation: none; }
 	}
 </style>

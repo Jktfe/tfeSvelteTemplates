@@ -1,6 +1,52 @@
+<!--
+  ============================================================
+  ElectricBorder — Crackling SVG-Filter Border Wrapper
+  ============================================================
+  WHAT — Wraps any content in a glowing border whose outline is distorted
+  by animated SVG turbulence, so it flickers like live electricity.
+
+  WHY — A high-energy highlight for a featured card, a CTA or a "new"
+  pricing tier, without canvas or images.
+
+  FEATURES
+  - Three intensities: mild / crackling / lightning (noise frequency,
+    distortion scale, animation speed, stroke width, glow blur)
+  - Four palettes: gold / electric-blue / plasma-purple / volt-yellow
+  - Configurable corner radius
+  - Unique SVG filter id per instance (assigned on mount) so several
+    borders can share a page
+  - Pure helpers exported: pickIntensity, pickPalette, clamp01,
+    clampPositive, nextFilterId, frequencyValuesString, isReducedMotion
+
+  ACCESSIBILITY
+  - Border SVG is aria-hidden; content stays in the normal tree
+  - prefers-reduced-motion: reduce removes the <animate> element and
+    sets displacement to 0, leaving a calm static glow
+  - Wrapper adds no focusable elements of its own
+
+  DEPENDENCIES — Zero. Pure SVG filters (feTurbulence +
+  feDisplacementMap) and scoped CSS.
+
+  PERFORMANCE — SVG filters repaint every frame while animating; use a
+  handful per page, not dozens. Higher intensities cost more.
+
+  USAGE
+      <ElectricBorder intensity="lightning" palette="gold" radius={16}>
+        <div class="card">Featured plan</div>
+      </ElectricBorder>
+
+  PROPS
+  | Prop      | Type                                                | Default         | Description |
+  |-----------|-----------------------------------------------------|-----------------|-------------|
+  | intensity | 'mild' | 'crackling' | 'lightning'                  | 'crackling'     | Distortion profile |
+  | palette   | 'gold' | 'electric-blue' | 'plasma-purple' | 'volt-yellow'   | 'electric-blue' | Stroke and glow colours |
+  | radius    | number                                              | 12              | Corner radius in pixels |
+  | children  | Snippet                                             | —               | Wrapped content |
+  ============================================================
+-->
 <script lang="ts" module>
 	export type IntensityName = 'mild' | 'crackling' | 'lightning';
-	export type PaletteName = 'electric-blue' | 'plasma-purple' | 'volt-yellow';
+	export type PaletteName = 'gold' | 'electric-blue' | 'plasma-purple' | 'volt-yellow';
 
 	export interface IntensityConfig {
 		frequency: number;
@@ -23,6 +69,7 @@
 	};
 
 	const PALETTES: Record<PaletteName, PaletteConfig> = {
+		gold: { stroke: '#f3dfa2', glow: '#d9b45b', highlight: '#ffffff' },
 		'electric-blue': { stroke: '#00bfff', glow: '#0080ff', highlight: '#ffffff' },
 		'plasma-purple': { stroke: '#c77dff', glow: '#9d00ff', highlight: '#ff00ff' },
 		'volt-yellow': { stroke: '#ffea00', glow: '#ffd60a', highlight: '#ffffff' }
@@ -81,10 +128,12 @@
 		intensity?: IntensityName;
 		palette?: PaletteName;
 		radius?: number;
+		/** Holds the crackle still. */
+		paused?: boolean;
 		children?: Snippet;
 	};
 
-	let { intensity = 'crackling', palette = 'electric-blue', radius = 12, children }: Props =
+	let { intensity = 'crackling', palette = 'electric-blue', radius = 12, paused = false, children }: Props =
 		$props();
 
 	const cfg = $derived(pickIntensity(intensity));
@@ -93,6 +142,13 @@
 
 	let filterId = $state('ec-static');
 	let reduced = $state(false);
+	let border: SVGSVGElement;
+
+	// CSS can't pause an <animate>, but its <svg> can.
+	$effect(() => {
+		if (paused) border.pauseAnimations?.();
+		else border.unpauseAnimations?.();
+	});
 
 	onMount(() => {
 		filterId = nextFilterId('ec');
@@ -101,8 +157,7 @@
 </script>
 
 <div
-	class="electric-wrapper"
-	class:reduced
+	class={['electric-wrapper', { reduced }]}
 	data-intensity={intensity}
 	data-palette={palette}
 	style="--ec-stroke:{colors.stroke};--ec-glow:{colors.glow};--ec-radius:{radius}px;--ec-stroke-width:{cfg.strokeWidth}px;--ec-glow-blur:{cfg.glowBlur}px;"
@@ -111,6 +166,7 @@
 		{@render children?.()}
 	</div>
 	<svg
+		bind:this={border}
 		class="electric-border-svg"
 		aria-hidden="true"
 		viewBox="0 0 100 100"

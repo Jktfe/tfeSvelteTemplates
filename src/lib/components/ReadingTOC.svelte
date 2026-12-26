@@ -1,800 +1,403 @@
 <!--
-  ============================================================
-  ReadingTOC
+  ReadingTOC — a table of contents that builds itself from the headings on your
+  page, and highlights the section you're reading.
 
-  🎯 WHAT IT DOES
-  Auto-tracking table of contents for long-form content.
-  Renders a hierarchical list of headings inside a target
-  container, highlights the heading the user is currently
-  reading, and smooth-scrolls to a section on click.
+  The entries are ordinary links, so the browser does the scrolling, the Back
+  button works, and the keyboard carries on from the section you chose.
 
-  Pairs with ScrollProgressBar — together they form a
-  complete long-form reading toolkit:
-    • ScrollProgressBar = "how much" (passive position)
-    • ReadingTOC        = "where" (active section awareness)
+  Current browsers slide the highlight from link to link, using CSS anchor
+  positioning. Older ones move it straight there.
 
-  Tracking uses IntersectionObserver with a top-band
-  rootMargin so the active item updates as the user scrolls
-  past each heading. When nothing is intersecting (e.g.,
-  scrolled past all visible headings) the most recently
-  passed heading remains active.
-
-  ✨ FEATURES
-  • 3 variants — rail (vertical sidebar), top (horizontal
-    pill row for short docs), drawer (mobile-collapsible
-    floating button + tray)
-  • 3 sizes — sm / md / lg
-  • Auto-extracts h2/h3/h4 from a target selector or accepts
-    pre-supplied `headings` array
-  • Configurable heading levels via `levels` prop
-  • Auto-IDs missing heading IDs (slugifies textContent)
-  • Hierarchical tree from flat heading list
-  • Smooth scroll on click; respects prefers-reduced-motion
-
-  ♿ ACCESSIBILITY
-  • role="navigation" + aria-label on the wrapper
-  • aria-current="location" on the active item
-  • Real <a href="#id"> links — work without JS, support
-    open-in-new-tab, are keyboard reachable by default
-  • Drawer toggle is a real <button> with aria-expanded /
-    aria-controls referencing the panel id
-  • prefers-reduced-motion → instant scrollIntoView, no
-    smooth animation
-
-  📦 DEPENDENCIES
-  Zero external dependencies — pure Svelte 5 + scoped CSS +
-  native IntersectionObserver.
-
-  ⚡ PERFORMANCE
-  • Single IntersectionObserver covers all tracked headings
-  • Ratios cached in a Map and recomputed only on intersect
-  • No scroll listener — observer fires only when a heading
-    crosses a threshold
-  • Tree built once when headings list changes (memoised
-    via $derived)
-
-  🎨 USAGE
-  <ReadingTOC />
-
-  <ReadingTOC
-    target="#article"
-    levels={[2, 3]}
-    variant="rail"
-    position="right"
-  />
-
-  <ReadingTOC
-    headings={[
-      { id: 'intro', text: 'Introduction', level: 2 },
-      { id: 'usage', text: 'Usage', level: 2 }
-    ]}
-    variant="top"
-  />
-
-  📋 PROPS
-  | Prop         | Type                                  | Default              |
-  |--------------|---------------------------------------|----------------------|
-  | target       | string (CSS selector)                 | 'main'               |
-  | headings     | Heading[] (override extraction)       | undefined            |
-  | levels       | number[] (h-tags to track)            | [2, 3, 4]            |
-  | variant      | 'rail' \| 'top' \| 'drawer'           | 'rail'               |
-  | size         | 'sm' \| 'md' \| 'lg'                  | 'md'                 |
-  | position     | 'left' \| 'right' (rail variant)      | 'left'               |
-  | title        | string                                | 'On this page'       |
-  | aria-label   | string                                | 'Table of contents'  |
-  | class        | string                                | ''                   |
-
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with <ReadingTOC target="article" />.
 -->
-
 <script lang="ts" module>
 	export interface Heading {
 		id: string;
 		text: string;
+		/** 2 for an h2, 3 for an h3, and so on. */
 		level: number;
 	}
 
-	export interface HeadingNode extends Heading {
-		children: HeadingNode[];
-	}
-
-	export type ReadingTOCVariant = 'rail' | 'top' | 'drawer';
-	export type ReadingTOCSize = 'sm' | 'md' | 'lg';
-
-	export const VALID_VARIANTS: readonly ReadingTOCVariant[] = ['rail', 'top', 'drawer'];
-	export const VALID_SIZES: readonly ReadingTOCSize[] = ['sm', 'md', 'lg'];
-
-	export function isValidVariant(v: unknown): v is ReadingTOCVariant {
-		return typeof v === 'string' && (VALID_VARIANTS as readonly string[]).includes(v);
-	}
-	export function pickVariant(v: unknown): ReadingTOCVariant {
-		return isValidVariant(v) ? v : 'rail';
-	}
-
-	export function isValidSize(s: unknown): s is ReadingTOCSize {
-		return typeof s === 'string' && (VALID_SIZES as readonly string[]).includes(s);
-	}
-	export function pickSize(s: unknown): ReadingTOCSize {
-		return isValidSize(s) ? s : 'md';
-	}
-
-	/**
-	 * Convert text into a URL-safe slug for use as a heading id.
-	 * Strips diacritics, lowercases, collapses whitespace to '-',
-	 * removes anything that isn't alphanumeric or hyphen.
-	 */
-	export function slugify(text: string): string {
-		if (typeof text !== 'string' || text.length === 0) return '';
-		return text
-			.toLowerCase()
-			.normalize('NFKD')
-			.replace(/[\u0300-\u036f]/g, '')
-			.replace(/[^a-z0-9\s-]/g, '')
-			.trim()
-			.replace(/\s+/g, '-')
-			.replace(/-+/g, '-');
-	}
-
-	/**
-	 * Build a hierarchical tree from a flat list of headings ordered by document position.
-	 * Each heading becomes a child of the most recent heading with a smaller level number.
-	 * Handles non-monotonic level sequences gracefully (e.g., h2 → h4 with no h3).
-	 */
-	export function buildHeadingTree(headings: Heading[]): HeadingNode[] {
-		const root: HeadingNode[] = [];
-		const stack: HeadingNode[] = [];
-
-		for (const h of headings) {
-			const node: HeadingNode = { id: h.id, text: h.text, level: h.level, children: [] };
-
-			while (stack.length > 0 && stack[stack.length - 1].level >= h.level) {
-				stack.pop();
-			}
-
-			if (stack.length === 0) {
-				root.push(node);
-			} else {
-				stack[stack.length - 1].children.push(node);
-			}
-			stack.push(node);
-		}
-
-		return root;
-	}
-
-	/**
-	 * Flatten a hierarchical tree back into a document-ordered list of headings.
-	 * Inverse of buildHeadingTree (children are walked depth-first).
-	 */
-	export function flattenTree(nodes: HeadingNode[]): Heading[] {
-		const out: Heading[] = [];
-		function walk(ns: HeadingNode[]): void {
-			for (const n of ns) {
-				out.push({ id: n.id, text: n.text, level: n.level });
-				walk(n.children);
-			}
-		}
-		walk(nodes);
-		return out;
-	}
-
-	export interface ResolverEntry {
-		id: string;
-		intersectionRatio: number;
-		isIntersecting: boolean;
-		top: number;
-	}
-
-	/**
-	 * Determine which heading should be marked active given current intersection data.
-	 *
-	 * Strategy:
-	 *   1. If any heading is intersecting → pick the one with the highest ratio
-	 *      (tiebreak by document order — smallest top first).
-	 *   2. Else if any heading has scrolled past the top of the viewport
-	 *      (top < 0) → pick the most recently passed (largest top, i.e. closest to 0).
-	 *   3. Else → return the supplied fallback (preserves last known active).
-	 */
-	export function resolveActiveHeading(
-		entries: ResolverEntry[],
-		fallback: string | null = null
-	): string | null {
-		if (!Array.isArray(entries) || entries.length === 0) return fallback;
-
-		const visible = entries.filter((e) => e && e.isIntersecting);
-		if (visible.length > 0) {
-			visible.sort((a, b) => {
-				if (b.intersectionRatio !== a.intersectionRatio) {
-					return b.intersectionRatio - a.intersectionRatio;
-				}
-				return a.top - b.top;
-			});
-			return visible[0].id;
-		}
-
-		const passed = entries.filter((e) => e && e.top < 0);
-		if (passed.length > 0) {
-			passed.sort((a, b) => b.top - a.top);
-			return passed[0].id;
-		}
-
-		return fallback;
-	}
-
-	/**
-	 * Extract headings from a container element, auto-assigning IDs when missing.
-	 * Mutates the DOM (assigns id) on heading elements that lack one — required
-	 * so that <a href="#id"> links can target them.
-	 */
-	export function extractHeadings(
-		container: HTMLElement,
-		levels: number[] = [2, 3, 4]
-	): Heading[] {
-		if (!container || typeof container.querySelectorAll !== 'function') return [];
-		const valid = levels.filter((l) => l >= 1 && l <= 6);
-		if (valid.length === 0) return [];
-		const selector = valid.map((l) => `h${l}`).join(',');
-		const elements = container.querySelectorAll(selector);
-		const headings: Heading[] = [];
-		const seen: Record<string, number> = {};
-
-		elements.forEach((el, i) => {
-			const h = el as HTMLHeadingElement;
-			const level = Number(h.tagName.charAt(1));
-			const text = (h.textContent ?? '').trim();
-			if (!text) return;
-			let id = h.id;
-			if (!id) {
-				const base = slugify(text) || `heading-${i}`;
-				const count = seen[base] ?? 0;
-				id = count === 0 ? base : `${base}-${count}`;
-				seen[base] = count + 1;
-				h.id = id;
-			}
-			headings.push({ id, text, level });
-		});
-
-		return headings;
-	}
-
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-		try {
-			return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		} catch {
-			return false;
-		}
+	export interface ReadingTOCProps {
+		/** CSS selector for the part of the page to read headings from. */
+		target?: string;
+		/** Which headings to list: 2 means h2, 3 means h3. */
+		levels?: number[];
+		/** "rail" is a list beside the page, "top" a row of links, "drawer" a button in the corner. */
+		variant?: 'rail' | 'top' | 'drawer';
+		title?: string;
+		/** Gap to leave above "rail" and "top". Raise it if your page has a fixed header. */
+		offset?: string;
+		/** Give the list yourself, and the links work before JavaScript loads. */
+		headings?: Heading[];
 	}
 </script>
 
 <script lang="ts">
-	import { onMount, onDestroy, tick } from 'svelte';
-
-	interface Props {
-		target?: string;
-		headings?: Heading[];
-		levels?: number[];
-		variant?: ReadingTOCVariant | string;
-		size?: ReadingTOCSize | string;
-		position?: 'left' | 'right';
-		title?: string;
-		'aria-label'?: string;
-		class?: string;
-	}
-
-	// eslint-disable-next-line svelte/no-unused-props -- 'aria-label' false-positive on hyphenated key (destructured to ariaLabel)
 	let {
 		target = 'main',
-		headings: providedHeadings,
 		levels = [2, 3, 4],
 		variant = 'rail',
-		size = 'md',
-		position = 'left',
 		title = 'On this page',
-		'aria-label': ariaLabel = 'Table of contents',
-		class: className = ''
-	}: Props = $props();
+		offset = '1rem',
+		headings
+	}: ReadingTOCProps = $props();
 
-	const resolvedVariant = $derived(pickVariant(variant));
-	const resolvedSize = $derived(pickSize(size));
-
-	let extractedHeadings = $state<Heading[]>([]);
-	const headingsToUse = $derived(providedHeadings ?? extractedHeadings);
-	const tree = $derived(buildHeadingTree(headingsToUse));
-
-	let activeId = $state<string | null>(null);
-	let drawerOpen = $state(false);
-	let reduced = $state(false);
-
-	let observer: IntersectionObserver | null = null;
-	// Plain object — non-reactive lookup keyed by heading id (svelte/prefer-svelte-reactivity)
-	let entryCache: Record<string, ResolverEntry> = {};
 	const uid = $props.id();
-	const panelId = `reading-toc-panel-${uid}`;
+	let nav = $state<HTMLElement>();
+	let found = $state.raw<Heading[]>([]);
+	let current = $state('');
 
-	function handleIntersect(entries: IntersectionObserverEntry[]): void {
-		for (const e of entries) {
-			entryCache[e.target.id] = {
-				id: e.target.id,
-				intersectionRatio: e.intersectionRatio,
-				isIntersecting: e.isIntersecting,
-				top: e.boundingClientRect.top
-			};
-		}
-		activeId = resolveActiveHeading(Object.values(entryCache), activeId);
-	}
+	const list = $derived(headings ?? found);
+	const topLevel = $derived(Math.min(...list.map((heading) => heading.level)));
 
-	async function setupObserver(): Promise<void> {
-		await tick();
-		if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-
-		observer?.disconnect();
-		entryCache = {};
-
-		observer = new IntersectionObserver(handleIntersect, {
-			rootMargin: '0px 0px -60% 0px',
-			threshold: [0, 0.25, 0.5, 0.75, 1]
-		});
-
-		for (const h of headingsToUse) {
-			const el = document.getElementById(h.id);
-			if (el) observer.observe(el);
+	/** The id after the # in the address. */
+	function chosenId() {
+		const id = location.hash.slice(1);
+		try {
+			return decodeURIComponent(id);
+		} catch {
+			return id; // Not every % in an address is a code: "#100%" is fine as it is.
 		}
 	}
 
-	function handleClick(e: MouseEvent | KeyboardEvent, id: string): void {
-		e.preventDefault();
-		const el = typeof document !== 'undefined' ? document.getElementById(id) : null;
-		if (!el) return;
-		el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-		if (resolvedVariant === 'drawer') drawerOpen = false;
-		activeId = id;
-		if (typeof history !== 'undefined' && history.replaceState) {
-			try {
-				history.replaceState(null, '', `#${id}`);
-			} catch {
-				// ignore — some sandboxes throw on replaceState
-			}
+	/** Reads a CSS size such as "80px". Words such as "auto" count as 0. */
+	const pixels = (value: string) => parseFloat(value) || 0;
+
+	/** The space a page leaves for its own fixed header. */
+	const headerSpace = () => pixels(getComputedStyle(document.documentElement).scrollPaddingTop);
+
+	/** Links need an id to point at, so headings without one get one: "Getting started" becomes "getting-started". */
+	function addId(heading: Element) {
+		const words = heading.textContent!.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? ['section'];
+		const name = words.join('-');
+		let id = name;
+		for (let n = 2; document.getElementById(id); n++) id = `${name}-${n}`;
+		heading.id = id;
+
+		// Someone may have followed a link to this section before it had an id.
+		// Go there once the fonts are in, because they can move everything along.
+		if (chosenId() === id) {
+			document.fonts.ready.then(() => heading.scrollIntoView());
 		}
 	}
 
-	function toggleDrawer(): void {
-		drawerOpen = !drawerOpen;
-	}
+	// Read the headings now, and again whenever the page's content changes.
+	$effect(() => {
+		const page = document.querySelector(target);
+		if (headings || !page) return;
+		const selector = levels.map((level) => `h${level}`).join();
 
-	/**
-	 * Move the drawer element to <body> on mount so its position:fixed escapes
-	 * any ancestor containing block (transform, contain:paint, filter, etc.).
-	 * Without this the FAB anchors to the nearest contained ancestor and the
-	 * "floating drawer" stops floating.
-	 */
-	function bodyPortal(node: HTMLElement) {
-		if (typeof document === 'undefined') return;
-		const original = node.parentNode;
-		const placeholder = document.createComment('reading-toc-portal');
-		original?.insertBefore(placeholder, node);
-		document.body.appendChild(node);
-		return {
-			destroy() {
-				if (placeholder.parentNode) {
-					placeholder.parentNode.replaceChild(node, placeholder);
-				} else if (node.parentNode === document.body) {
-					document.body.removeChild(node);
-				}
-			}
-		};
-	}
-
-	function handleDrawerKey(e: KeyboardEvent): void {
-		if (e.key === 'Escape' && drawerOpen) {
-			drawerOpen = false;
-		}
-	}
-
-	onMount(() => {
-		reduced = isReducedMotion();
-
-		if (!providedHeadings && typeof document !== 'undefined') {
-			const containerEl = document.querySelector(target) as HTMLElement | null;
-			if (containerEl) {
-				extractedHeadings = extractHeadings(containerEl, levels);
-			}
+		function read() {
+			const elements = [...page!.querySelectorAll(selector)].filter((el) => el.textContent!.trim());
+			for (const el of elements) if (!el.id) addId(el);
+			found = elements.map((el) => ({ id: el.id, text: el.textContent!.trim(), level: Number(el.tagName[1]) }));
 		}
 
-		void setupObserver();
+		read();
+		const watcher = new MutationObserver(read);
+		watcher.observe(page, { childList: true, subtree: true, characterData: true, attributeFilter: ['id'] });
+		return () => watcher.disconnect();
 	});
+
+	/** The current section is the last one whose heading has reached the top of the window. */
+	function findCurrent() {
+		const page = document.documentElement;
+		const header = headerSpace();
+		const elements = list.map(({ id }) => document.getElementById(id)).filter((el) => el !== null);
+		const reached = elements.filter(
+			(el) => el.getBoundingClientRect().top <= header + pixels(getComputedStyle(el).scrollMarginTop) + 5
+		);
+		let section = reached.at(-1) ?? elements[0];
+
+		// The last few headings can't reach the top, because the page runs out first.
+		// At the very end, pick the one the reader chose, or else the last.
+		const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
+		if (atEnd) {
+			const chosen = elements.find((el) => el.id === chosenId());
+			const onScreen = chosen && chosen.getBoundingClientRect().top >= 0;
+			section = onScreen ? chosen : elements.at(-1)!;
+		}
+		current = section?.id ?? '';
+	}
+
+	$effect(findCurrent);
+
+	// The row covers the top of the page, so make headings stop just below it.
+	$effect(() => {
+		if (variant !== 'top' || !nav) return;
+		const row = nav;
+		const elements = list.map(({ id }) => document.getElementById(id)).filter((el) => el !== null);
+		const before = elements.map((el) => el.style.scrollMarginTop);
+
+		function makeRoom() {
+			const bottom = pixels(getComputedStyle(row).top) + row.offsetHeight + 8;
+			for (const el of elements) el.style.scrollMarginTop = `${Math.max(0, bottom - headerSpace())}px`;
+		}
+
+		makeRoom(); // Straight away, because a shared link may be about to scroll.
+		const watcher = new ResizeObserver(makeRoom);
+		watcher.observe(row);
+		watcher.observe(document.documentElement);
+
+		return () => {
+			watcher.disconnect();
+			elements.forEach((el, i) => (el.style.scrollMarginTop = before[i]));
+		};
+	});
+
+	/** Scrolls a long list so the current link stays in view. */
+	function showCurrent() {
+		const link = nav?.querySelector<HTMLElement>('[aria-current]');
+		if (!nav || !link) return;
+		nav.scrollTo({
+			top: link.offsetTop - (nav.clientHeight - link.offsetHeight) / 2,
+			left: link.offsetLeft - (nav.clientWidth - link.offsetWidth) / 2
+		});
+	}
 
 	$effect(() => {
-		// Re-observe when the headings list changes (e.g., consumer updated `headings`)
-		void headingsToUse;
-		if (typeof window !== 'undefined' && observer) {
-			void setupObserver();
-		}
+		if (current) showCurrent();
 	});
 
-	onDestroy(() => {
-		observer?.disconnect();
-		observer = null;
-		entryCache = {};
-	});
+	function closeDrawer(event: MouseEvent) {
+		if (variant === 'drawer' && (event.target as Element).closest('a')) nav?.hidePopover();
+	}
 </script>
 
-<svelte:window onkeydown={handleDrawerKey} />
+<svelte:window onscroll={findCurrent} onresize={findCurrent} onhashchange={findCurrent} />
 
-{#snippet itemList(nodes: HeadingNode[], depth: number)}
-	<ul class="toc-list" data-depth={depth}>
-		{#each nodes as node (node.id)}
-			<li class="toc-item">
-				<a
-					href="#{node.id}"
-					class="toc-link"
-					class:active={activeId === node.id}
-					aria-current={activeId === node.id ? 'location' : undefined}
-					data-level={node.level}
-					onclick={(e) => handleClick(e, node.id)}
-				>
-					{node.text}
-				</a>
-				{#if node.children.length > 0}
-					{@render itemList(node.children, depth + 1)}
-				{/if}
-			</li>
-		{/each}
-	</ul>
-{/snippet}
-
-{#if resolvedVariant === 'drawer'}
-	<div use:bodyPortal class="reading-toc drawer size-{resolvedSize} {className}" class:reduced>
-		<button
-			type="button"
-			class="drawer-toggle"
-			aria-expanded={drawerOpen}
-			aria-controls={panelId}
-			aria-label={drawerOpen ? 'Close table of contents' : 'Open table of contents'}
-			onclick={toggleDrawer}
-		>
-			<svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
-				<path
-					fill="currentColor"
-					d="M3 5h14v2H3V5zm0 4h14v2H3V9zm0 4h10v2H3v-2zm0 4h14v2H3v-2z"
-				/>
+{#if list.length}
+	{#if variant === 'drawer'}
+		<button class="toc-button" type="button" popovertarget="{uid}-toc">
+			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+				<path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
 			</svg>
-			<span>{title}</span>
+			{title}
 		</button>
-		{#if drawerOpen}
-			<nav id={panelId} class="drawer-panel" aria-label={ariaLabel}>
-				<div class="panel-header">
-					<span class="panel-title">{title}</span>
-					<button
-						type="button"
-						class="panel-close"
-						aria-label="Close table of contents"
-						onclick={toggleDrawer}
-					>
-						<svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16">
-							<path
-								fill="currentColor"
-								d="M6 6l12 12M18 6L6 18"
-								stroke="currentColor"
-								stroke-width="2"
-							/>
-						</svg>
-					</button>
-				</div>
-				{#if tree.length > 0}
-					{@render itemList(tree, 0)}
-				{:else}
-					<p class="empty">No headings found.</p>
-				{/if}
-			</nav>
-		{/if}
-	</div>
-{:else if resolvedVariant === 'top'}
+	{/if}
+
+	<!-- The click handler only closes the drawer. The links work without it. -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 	<nav
-		class="reading-toc top size-{resolvedSize} {className}"
-		class:reduced
-		aria-label={ariaLabel}
+		bind:this={nav}
+		id="{uid}-toc"
+		class={['reading-toc', variant]}
+		style:--offset={offset}
+		aria-label={title}
+		popover={variant === 'drawer' ? 'auto' : undefined}
+		onclick={closeDrawer}
+		ontoggle={showCurrent}
 	>
-		{#if tree.length > 0}
-			<ul class="top-list">
-				{#each tree as node (node.id)}
-					<li>
-						<a
-							href="#{node.id}"
-							class="toc-link"
-							class:active={activeId === node.id}
-							aria-current={activeId === node.id ? 'location' : undefined}
-							onclick={(e) => handleClick(e, node.id)}
-						>
-							{node.text}
-						</a>
-					</li>
-				{/each}
-			</ul>
-		{:else}
-			<span class="empty">No headings found.</span>
-		{/if}
-	</nav>
-{:else}
-	<nav
-		class="reading-toc rail pos-{position} size-{resolvedSize} {className}"
-		class:reduced
-		aria-label={ariaLabel}
-	>
-		<div class="rail-header">{title}</div>
-		{#if tree.length > 0}
-			{@render itemList(tree, 0)}
-		{:else}
-			<p class="empty">No headings found.</p>
-		{/if}
+		{#if variant !== 'top'}<p class="title">{title}</p>{/if}
+		<ol>
+			{#each list as { id, text, level } (id)}
+				<li style:--depth={level - topLevel}>
+					<a href="#{id}" aria-current={id === current ? 'location' : undefined}>{text}</a>
+				</li>
+			{/each}
+		</ol>
 	</nav>
 {/if}
 
 <style>
+	.reading-toc,
+	.toc-button {
+		color-scheme: light dark;
+		--text: light-dark(#4b5563, #b6bdc9);
+		--strong: light-dark(#111827, #f9fafb);
+		--accent: light-dark(#4338ca, #c7d2fe);
+		--highlight: light-dark(#e0e7ff, #3730a3);
+		--surface: light-dark(#ffffff, #1f2937);
+		--line: light-dark(#e5e7eb, #374151);
+		box-sizing: border-box;
+		font-size: 0.875rem;
+	}
+
+	:global([data-theme='light']) :is(.reading-toc, .toc-button) {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) :is(.reading-toc, .toc-button) {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) :is(.reading-toc, .toc-button) {
+		color-scheme: light;
+	}
+
 	.reading-toc {
-		--toc-fg: #1f2937;
-		--toc-fg-muted: #6b7280;
-		--toc-accent: #6366f1;
-		--toc-bg: #ffffff;
-		--toc-border: #e5e7eb;
-		--toc-active-bg: rgba(99, 102, 241, 0.08);
-		font-family: inherit;
-		color: var(--toc-fg);
+		position: relative;
+		padding: 0.75rem;
+		overflow: auto;
+		overscroll-behavior: contain;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		background: var(--surface);
+		color: var(--text);
 	}
 
-	.reading-toc.size-sm {
-		font-size: 0.8125rem;
-	}
-	.reading-toc.size-md {
-		font-size: 0.875rem;
-	}
-	.reading-toc.size-lg {
-		font-size: 1rem;
+	.title {
+		margin: 0 0 0.5rem;
+		padding-inline: 0.625rem;
+		color: var(--strong);
+		font-weight: 600;
 	}
 
-	.toc-list {
-		list-style: none;
+	ol {
+		position: relative;
+		isolation: isolate;
+		margin: 0;
 		padding: 0;
+		list-style: none;
+	}
+
+	li {
 		margin: 0;
+		padding-inline-start: calc(var(--depth) * 0.875rem);
 	}
 
-	.toc-list[data-depth='1'],
-	.toc-list[data-depth='2'],
-	.toc-list[data-depth='3'] {
-		padding-left: 0.875em;
-		border-left: 1px solid var(--toc-border);
-		margin-left: 0.25em;
-	}
-
-	.toc-item {
-		margin: 0;
-	}
-
-	.toc-link {
+	a {
 		display: block;
-		padding: 0.35em 0.5em;
-		border-radius: 4px;
-		color: var(--toc-fg-muted);
-		text-decoration: none;
+		padding: 0.375rem 0.625rem;
+		border-radius: 0.5rem;
+		color: inherit;
 		line-height: 1.35;
-		transition: color 120ms ease, background-color 120ms ease;
+		text-decoration: none;
+		overflow-wrap: anywhere;
 	}
 
-	.toc-link:hover {
-		color: var(--toc-fg);
-		background-color: rgba(0, 0, 0, 0.03);
+	a:hover {
+		color: var(--strong);
+		text-decoration: underline;
 	}
 
-	.toc-link:focus-visible {
-		outline: 2px solid var(--toc-accent);
-		outline-offset: 2px;
+	a:focus-visible,
+	.toc-button:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
-	.toc-link.active {
-		color: var(--toc-accent);
-		background-color: var(--toc-active-bg);
-		font-weight: 500;
+	a[aria-current] {
+		background: var(--highlight);
+		color: var(--accent);
 	}
 
-	.toc-link[data-level='3'] {
-		font-size: 0.95em;
-	}
-	.toc-link[data-level='4'] {
-		font-size: 0.9em;
-		opacity: 0.85;
+	/* One highlight that slides, instead of each link lighting up in turn. */
+	@supports (anchor-scope: all) {
+		ol {
+			anchor-scope: --current;
+		}
+
+		a[aria-current] {
+			anchor-name: --current;
+			background: none;
+		}
+
+		ol::after {
+			content: '';
+			position: absolute;
+			z-index: -1;
+			position-anchor: --current;
+			top: anchor(top);
+			left: anchor(left);
+			width: anchor-size(width);
+			height: anchor-size(height);
+			border-radius: 0.5rem;
+			background: var(--highlight);
+		}
 	}
 
-	.empty {
-		color: var(--toc-fg-muted);
-		font-style: italic;
-		padding: 0.5em;
-		margin: 0;
+	/* On a small screen the rail is a plain list, so it can't cover the page. */
+	@media (min-width: 48rem) {
+		.rail {
+			position: sticky;
+			top: var(--offset);
+			align-self: start; /* In a grid or flex row, leaves it room to stick. */
+			max-height: calc(100dvh - var(--offset) - 1rem);
+		}
 	}
 
-	/* Rail variant */
-	.reading-toc.rail {
+	.top {
 		position: sticky;
-		top: 1.5rem;
-		max-height: calc(100vh - 3rem);
-		overflow-y: auto;
-		padding: 0.75rem 1rem;
-		background: var(--toc-bg);
-		border-radius: 8px;
-		border: 1px solid var(--toc-border);
+		z-index: 1;
+		top: var(--offset);
+		padding: 0.375rem;
+		scrollbar-width: none;
 	}
 
-	.rail-header {
-		font-weight: 600;
-		font-size: 0.75rem;
-		letter-spacing: 0.05em;
-		text-transform: uppercase;
-		color: var(--toc-fg-muted);
-		padding-bottom: 0.5rem;
-		margin-bottom: 0.5rem;
-		border-bottom: 1px solid var(--toc-border);
-	}
-
-	/* Top variant */
-	.reading-toc.top {
+	.top ol {
 		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		background: var(--toc-bg);
-		border: 1px solid var(--toc-border);
-		border-radius: 999px;
-		overflow-x: auto;
-		scrollbar-width: thin;
+		width: max-content;
 	}
 
-	.top-list {
-		display: flex;
-		gap: 0.25rem;
-		list-style: none;
+	.top li {
 		padding: 0;
-		margin: 0;
-		flex-wrap: nowrap;
 	}
 
-	.reading-toc.top .toc-link {
+	.top a {
 		white-space: nowrap;
-		padding: 0.35em 0.85em;
-		border-radius: 999px;
 	}
 
-	.reading-toc.top .toc-link.active {
-		background-color: var(--toc-accent);
-		color: #ffffff;
-	}
-
-	/* Drawer variant */
-	.reading-toc.drawer {
+	.toc-button {
 		position: fixed;
-		bottom: 1rem;
-		right: 1rem;
 		z-index: 50;
-	}
-
-	.drawer-toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.65rem 1rem;
-		background: var(--toc-accent);
-		color: #ffffff;
-		border: none;
-		border-radius: 999px;
-		font-family: inherit;
-		font-size: 0.875rem;
-		font-weight: 500;
-		cursor: pointer;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-		transition: transform 120ms ease, box-shadow 120ms ease;
-	}
-
-	.drawer-toggle:hover {
-		transform: translateY(-1px);
-		box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
-	}
-
-	.drawer-toggle:focus-visible {
-		outline: 2px solid #ffffff;
-		outline-offset: 2px;
-	}
-
-	.drawer-panel {
-		position: absolute;
-		bottom: calc(100% + 0.5rem);
-		right: 0;
-		width: min(20rem, calc(100vw - 2rem));
-		max-height: 60vh;
-		overflow-y: auto;
-		padding: 0.75rem 1rem 1rem;
-		background: var(--toc-bg);
-		border-radius: 12px;
-		border: 1px solid var(--toc-border);
-		box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
-		animation: toc-fade-in 150ms ease;
-	}
-
-	@keyframes toc-fade-in {
-		from {
-			opacity: 0;
-			transform: translateY(4px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
-	}
-
-	.panel-header {
+		right: 1rem;
+		bottom: 1rem;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 		gap: 0.5rem;
-		padding-bottom: 0.5rem;
-		margin-bottom: 0.5rem;
-		border-bottom: 1px solid var(--toc-border);
-	}
-
-	.panel-title {
-		font-weight: 600;
-		font-size: 0.8125rem;
-		letter-spacing: 0.03em;
-		text-transform: uppercase;
-		color: var(--toc-fg-muted);
-	}
-
-	.panel-close {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 28px;
-		height: 28px;
-		padding: 0;
-		background: transparent;
-		border: 1px solid transparent;
-		border-radius: 6px;
-		color: var(--toc-fg-muted);
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--line);
+		border-radius: 99px;
+		background: var(--surface);
+		box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+		color: var(--strong);
+		font: inherit;
+		font-size: 0.875rem;
 		cursor: pointer;
-		transition: background-color 120ms ease, color 120ms ease;
 	}
 
-	.panel-close:hover {
-		background: rgba(0, 0, 0, 0.04);
-		color: var(--toc-fg);
+	.drawer {
+		position: fixed;
+		inset: auto 1rem 4.75rem auto;
+		width: min(20rem, 100vw - 2rem);
+		max-height: min(30rem, 100dvh - 6rem);
+		margin: 0;
+		box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
 	}
 
-	.panel-close:focus-visible {
-		outline: 2px solid var(--toc-accent);
-		outline-offset: 2px;
-	}
+	@media (prefers-reduced-motion: no-preference) {
+		/* Glide only when a link in the list is used, not when the rest of the site scrolls. */
+		:global(html):has(.reading-toc:is(:hover, :focus-within), .toc-button:focus) {
+			scroll-behavior: smooth;
+		}
 
-	/* Reduced motion */
-	.reading-toc.reduced .drawer-panel,
-	.reading-toc.reduced .toc-link {
-		animation: none !important;
-		transition: none !important;
-	}
+		.reading-toc {
+			scroll-behavior: smooth;
+		}
 
-	@media (prefers-reduced-motion: reduce) {
-		.drawer-panel,
-		.toc-link,
-		.drawer-toggle {
-			animation: none;
-			transition: none;
+		ol::after {
+			transition: 0.25s ease-out;
+			transition-property: top, left, width, height;
+		}
+
+		.drawer {
+			transition: 0.2s ease-out;
+			transition-property: opacity, translate;
+		}
+
+		@starting-style {
+			.drawer:popover-open {
+				opacity: 0;
+				translate: 0 0.5rem;
+			}
 		}
 	}
 
-	/* Dark theme support via CSS custom properties */
-	@media (prefers-color-scheme: dark) {
-		.reading-toc {
-			--toc-fg: #e5e7eb;
-			--toc-fg-muted: #9ca3af;
-			--toc-bg: #1f2937;
-			--toc-border: #374151;
-			--toc-active-bg: rgba(99, 102, 241, 0.18);
+	@media print {
+		.reading-toc,
+		.toc-button {
+			display: none;
 		}
 	}
 </style>

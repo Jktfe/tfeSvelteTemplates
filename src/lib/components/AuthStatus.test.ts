@@ -3,61 +3,57 @@
  * AuthStatus Tests
  * ============================================================
  *
- * Covers:
- *   ✓ Renders 'configured' pill when isConfigured=true
- *   ✓ Renders 'demo-mode' pill when isConfigured=false
- *   ✓ Shows the correct label text per mode
- *   ✓ Emits an accessible status live region
- *   ✓ Applies extra `class` to the container
- *
- * Run:
- *   bun run test -- AuthStatus
+ * The pill is purely derived from `isConfigured`, so the tests
+ * pin the two states and their accessibility wiring:
+ *   - configured → "Auth Enabled", lock icon, `configured` class
+ *   - not configured → "Auth Offline", open lock, `demo-mode` class
+ *   - live region + tooltip text explain what to do next
+ *   - icon is hidden from assistive tech
+ *   - class prop is forwarded
  * ============================================================
  */
 
+import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/svelte';
 import AuthStatus from './AuthStatus.svelte';
 
 describe('AuthStatus', () => {
-	it('renders the configured pill when isConfigured=true', () => {
-		const { container } = render(AuthStatus, { isConfigured: true });
-		const pill = container.querySelector('.auth-status') as HTMLElement;
-		expect(pill).toBeTruthy();
-		expect(pill.classList.contains('configured')).toBe(true);
-		expect(pill.classList.contains('demo-mode')).toBe(false);
+	it('shows the enabled state when Better Auth is configured', () => {
+		const { container } = render(AuthStatus, { props: { isConfigured: true } });
+		const pill = screen.getByRole('status');
+		expect(pill).toHaveClass('auth-status', 'configured');
+		expect(pill).toHaveTextContent('Auth Enabled');
+		expect(pill).toHaveAttribute('title', 'Better Auth is configured and active');
+		expect(container.querySelector('.status-icon svg[data-mark="locked"]')).not.toBeNull();
+		expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
 	});
 
-	it('renders the demo-mode pill when isConfigured=false', () => {
-		const { container } = render(AuthStatus, { isConfigured: false });
-		const pill = container.querySelector('.auth-status') as HTMLElement;
-		expect(pill.classList.contains('demo-mode')).toBe(true);
-		expect(pill.classList.contains('configured')).toBe(false);
+	it('shows the offline state with setup guidance when not configured', () => {
+		const { container } = render(AuthStatus, { props: { isConfigured: false } });
+		const pill = screen.getByRole('status');
+		expect(pill).toHaveClass('demo-mode');
+		expect(pill).not.toHaveClass('configured');
+		expect(pill).toHaveTextContent('Auth Offline');
+		expect(pill.getAttribute('title')).toContain('BETTER_AUTH_SECRET');
+		expect(container.querySelector('.status-icon svg[data-mark="open"]')).not.toBeNull();
+		expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
 	});
 
-	it('shows the correct label for configured mode', () => {
-		const { getByText } = render(AuthStatus, { isConfigured: true });
-		expect(getByText('Auth Enabled')).toBeTruthy();
+	it('announces changes politely and hides the decorative icon', () => {
+		const { container } = render(AuthStatus, { props: { isConfigured: true } });
+		expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+		expect(container.querySelector('.status-icon')).toHaveAttribute('aria-hidden', 'true');
 	});
 
-	it('shows the correct label for demo mode', () => {
-		const { getByText } = render(AuthStatus, { isConfigured: false });
-		expect(getByText('Auth Offline')).toBeTruthy();
+	it('updates when isConfigured flips', async () => {
+		const { rerender } = render(AuthStatus, { props: { isConfigured: false } });
+		expect(screen.getByRole('status')).toHaveTextContent('Auth Offline');
+		await rerender({ isConfigured: true });
+		expect(screen.getByRole('status')).toHaveTextContent('Auth Enabled');
 	});
 
-	it('exposes an accessible status region with polite live updates', () => {
-		const { container } = render(AuthStatus, { isConfigured: true });
-		const pill = container.querySelector('.auth-status') as HTMLElement;
-		expect(pill.getAttribute('role')).toBe('status');
-		expect(pill.getAttribute('aria-live')).toBe('polite');
-	});
-
-	it('appends extra class to the container', () => {
-		const { container } = render(AuthStatus, {
-			isConfigured: true,
-			class: 'nav-pill'
-		});
-		const pill = container.querySelector('.auth-status') as HTMLElement;
-		expect(pill.classList.contains('nav-pill')).toBe(true);
+	it('forwards extra classes', () => {
+		render(AuthStatus, { props: { isConfigured: true, class: 'navbar-pill' } });
+		expect(screen.getByRole('status')).toHaveClass('navbar-pill');
 	});
 });

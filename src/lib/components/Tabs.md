@@ -1,157 +1,135 @@
-# Tabs — Technical Logic Explainer
+# Tabs
 
 ## What Does It Do? (Plain English)
 
-A horizontal or vertical tabbed interface for switching between mutually exclusive content panels. Click a tab — or arrow-key to it — and the corresponding panel renders below or beside the tablist. Implements the full WAI-ARIA tablist pattern: `role="tablist"`, `role="tab"`, `role="tabpanel"`, `aria-controls`, `aria-labelledby`, plus roving tabindex so the Tab key visits the active tab as a single stop instead of paging through every option.
+**Tabs are for choosing what to read. SegmentedControl is for giving an answer.** For a list of questions, where people open the one they want, use Accordion.
 
-Think of it like a folder of paper-clipped sections: each tab on the cover sticks out the side, and tapping a tab brings that section to the top. Only one section is visible at a time, and the cover stays the same shape regardless of which one is active.
+It shows a row of names. Press one, and what's below swaps to match. A line slides along to the name you chose.
+
+**Think of it like:** a folder with dividers. All the pages are in there, and you turn to the ones you want.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  tabs[]  = [{ id, label, icon?, disabled? }]
-  active  = bindable id of the active tab (defaults to tabs[0].id)
-  buttons[] = bound DOM refs, one per tab
+draw a row of buttons, one for each tab
+draw every panel, and hide all but the chosen one
 
-events:
-  on tab click(id):
-    if tabs[id].disabled: return
-    active = id
+when somebody presses a name, or an arrow key:
+  choose that tab
+  show its panel, and hide the rest
 
-  on tablist keydown:
-    next  = orientation === 'horizontal' ? 'ArrowRight' : 'ArrowDown'
-    prev  = orientation === 'horizontal' ? 'ArrowLeft'  : 'ArrowUp'
-    if key === next:  focusTab(currentIdx + 1)         // wraps + skips disabled
-    if key === prev:  focusTab(currentIdx - 1)
-    if key === 'Home': focusTab(0)
-    if key === 'End':  focusTab(tabs.length - 1)
-    if key === 'Enter' or ' ':
-      activate the focused tab
+if the browser opens a hidden panel by itself (somebody searched for a word in it):
+  choose its tab too
 
-focusTab(idx):
-  i = idx mod tabs.length (positive)
-  while tabs[i].disabled and tries < length:
-    i = (i + 1) mod length     // walk past disabled
-  buttons[i].focus()
-
-render:
-  <div role="tablist" aria-orientation={orientation} onkeydown={...}>
-    for each tab:
-      <button role="tab"
-              aria-selected={tab.id === active}
-              aria-controls="panel-{id}"
-              tabindex={tab.id === active ? 0 : -1}
-              disabled={tab.disabled}>
-        icon? + label
-      </button>
-  </div>
-  <div role="tabpanel" id="panel-{active}" aria-labelledby="tab-{active}">
-    {@render panel(active)}
-  </div>
+if a form won't send because of a box in a hidden panel:
+  open that tab, and put the cursor in the box
 ```
 
-The tablist + tabpanel are wired with two id pairs: `id="tab-{id}"` on the button is referenced by `aria-labelledby` on the panel, and `id="panel-{id}"` on the panel is referenced by `aria-controls` on the button. Screen readers use these to announce the relationship — "*tab Overview, selected, controls panel Overview content*".
+## Every Panel Stays on the Page
 
-## The Core Concept: Roving Tabindex
+A hidden panel is still there, so a half-written note isn't lost when people look at another tab.
 
-A naïve tablist gives every tab `tabindex="0"`, putting all of them in the document tab order. The user has to Tab through every tab to escape the tablist — a known accessibility footgun.
+It also means they all start at once. If one has a chart or a video in it, wait until it's needed:
 
-The WAI-ARIA pattern is **roving tabindex**: only the *active* tab is `tabindex="0"`; inactive tabs are `tabindex="-1"`. The user's first Tab into the tablist lands on the active tab; the next Tab leaves the tablist entirely. Within the tablist, arrow keys move focus.
+```svelte
+<script lang="ts">
+  import Tabs from '#lib/components/Tabs.svelte';
 
+  const tabs = [
+    { id: 'words', label: 'The words' },
+    { id: 'film', label: 'The film' }
+  ];
+  let active = $state('words');
+</script>
+
+<Tabs {tabs} bind:active label="My holiday">
+  {#snippet panel(id)}
+    {#if id === 'words'}
+      <p>It rained.</p>
+    {:else if active === 'film'}
+      <!-- This only starts when they come and look. -->
+      <video src="/rain.mp4" controls><track kind="captions" /></video>
+    {/if}
+  {/snippet}
+</Tabs>
 ```
-<button role="tab" tabindex={tab.id === active ? 0 : -1}>
-```
 
-Combined with the keyboard handler:
+## Searching the Page
 
-```
-ArrowRight / ArrowDown → focusTab(currentIdx + 1)
-ArrowLeft  / ArrowUp   → focusTab(currentIdx - 1)
-Home                    → focusTab(0)
-End                     → focusTab(tabs.length - 1)
-Enter / Space           → activate focused tab
-```
+Hidden panels use `hidden="until-found"`. When people press Ctrl or ⌘ with F, a newer browser looks inside them as well, opens the one with the word in it, and Tabs chooses its name to match. Links to something inside a hidden panel work in the same way. Older browsers hide the panel and can't search it.
 
-The `focusTab` helper does two clever things: **wrapping** (`((idx % total) + total) % total` handles negative indices for ArrowLeft on the first tab) and **skipping disabled tabs** (a while-loop walks past disabled entries up to `total` times to avoid infinite loops if every tab is disabled).
+## In a Form
 
-Note that arrow keys move *focus*, not *selection*. The user can arrow-key through tabs to read their labels without committing — Enter or Space activates. This matches the WAI-ARIA tabs pattern's "manual activation" mode. (Some tab implementations use "automatic activation" where arrow keys also activate; we chose manual because it's friendlier when tab activation is expensive — fetching the panel's content, for example.)
+You can spread a form over several tabs. If somebody misses out a `required` box on a tab they can't see, that tab opens and the cursor goes to the box. Without this, the browser would refuse to send the form and never say why.
 
-## Two Visual Variants, One Layout
+If your own code calls `checkValidity()` while people are typing, that opens the tab too. Read `form.matches(':valid')` instead.
 
-The component supports two visual styles via the `variant` prop:
+## How the Line Slides
 
-- **`underline`** (default): tabs sit on a thin horizontal border; the active tab gets a 2px coloured under-bar that visually replaces the border at its position.
-- **`pill`**: the tablist sits in a rounded grey tray; the active tab gets a white pill background with a subtle drop-shadow.
+There's only one line, and nothing measures where it should go. The chosen name has `anchor-name: --chosen`, and the line's edges are set to that anchor's edges. When a different name is chosen, the edges change, and an ordinary CSS transition slides it there.
 
-Both work with both orientations (horizontal and vertical). For vertical underline, the under-bar becomes a side-bar on the right (`border-right-color`); for vertical pill, the tray flexes column-wise instead of row-wise.
+`anchor-scope` keeps that inside its own row, so tabs inside tabs each have their own line. Browsers from before 2026 may not know about anchors, and there the line doesn't slide.
 
-The two variants share the same DOM structure — only CSS differs. Switching `variant` at runtime is free, no re-mount.
+## Colours
+
+The names are the colour of the words around them, so they suit light and dark pages without being told. Set `--tabs-colour` on something around it to change the line.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `ariaLabel` | `label` |
+| `orientation="vertical"` | `vertical` |
+| `variant="pill"` | Gone. If it's a question with an answer, use SegmentedControl |
+| A tab's `icon` | Put it in the label |
+| A tab's `disabled` | Leave that tab out. One that nobody can open is a puzzle |
+| `class` | Style something around it instead |
+| Only the chosen panel was on the page | They all are. See above for how to wait |
+| Arrow keys moved, then Enter chose | Arrow keys choose as they move |
 
 ## State Flow Diagram
 
 ```
-            ┌──────────────────────────┐
-            │   active = tabs[0].id    │
-            │   first tab tabindex=0   │
-            │   others tabindex=-1     │
-            └──────────┬───────────────┘
-                       │
-       ┌───────────────┼─────────────────┬─────────────────┐
-       │               │                  │                 │
-   click tab      ArrowRight / Down   Home / End       Enter / Space
-   (mouse / tap)  (focus moves only)   (focus jumps)   (activate focused)
-       │               │                  │                 │
-       │               ▼                  ▼                 │
-       │        focus advances to    focus to first/last    │
-       │        next enabled tab     enabled tab            │
-       │        (no activation)      (no activation)        │
-       │                                                     │
-       ▼                                                     ▼
-            ┌──────────────────────────┐
-            │   active = newId         │
-            │   roving tabindex shifts │
-            │   panel re-renders via   │
-            │   {@render panel(active)}│
-            │   bind:active fires      │
-            └──────────────────────────┘
+ first tab ── press a name, or an arrow key ──► that tab
+     ▲        search for a word in its panel       │
+     │        change active yourself               │
+     └────────────── the tab is taken away ────────┘
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `tabs` | `TabItem[]` | required | Array of tab items: `{ id, label, icon?, disabled? }`. |
-| `active` | `string` | `tabs[0].id` | Active tab id. Bindable via `bind:active`. |
-| `orientation` | `'horizontal' \| 'vertical'` | `'horizontal'` | Layout direction; sets `aria-orientation` and remaps the arrow-key axis. |
-| `variant` | `'underline' \| 'pill'` | `'underline'` | Visual style: under-bar vs pill on a tray. |
-| `ariaLabel` | `string` | `'Tabs'` | Accessible name for the tablist. |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
-| `panel` | `Snippet<[string]>` | — | Snippet that receives the active id and renders the panel. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `tabs` | `Tab[]` | — | Each has an `id` for your code, and a `label` for people to read. |
+| `panel` | `Snippet<[string]>` | — | What goes below. It's given the `id` of the tab it's for. |
+| `active` | `string` | the first tab | The `id` of the one that's showing. Use `bind:active`. |
+| `vertical` | `boolean` | `false` | Puts the names down the side. |
+| `label` | `string` | — | What the tabs are about. Screen readers say this. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| `tabs` is empty | Tablist renders empty; no panel content. `active` defaults to `''` because `tabs[0]?.id` is `undefined`. |
-| `active` doesn't match any tab id | The panel renders with `aria-labelledby="tab-"` and no tab is visually selected. Keyboard handler walks from index `-1`. |
-| All tabs disabled | `focusTab` walks the whole array hitting only disabled tabs, exhausts its `tries` budget, and silently returns. No focus moves. |
-| Disabled tab is the current `active` | The disabled tab still renders as selected; the panel still renders. Arrow keys skip it on subsequent navigation. Avoid setting `active` to a disabled id. |
-| User has `prefers-reduced-motion: reduce` | The colour and background transitions on tabs are removed; the panel swap is instant. |
-| Panel content is heavy (e.g. data fetch) | The `panel` snippet runs on every active change; render-side caching is the consumer's responsibility. Common pattern: render a wrapper component per tab id and let it manage its own load. |
-| Vertical orientation in a constrained-height container | The tablist becomes a vertical flex column, panel shares the row. Set `min-width` on the tablist if labels are long; otherwise it'll squeeze. |
-| Two Tabs on the same page sharing tab ids | DOM uses `id="tab-{id}"` and `id="panel-{id}"` — duplicate ids break aria-labelledby. Use unique ids across the page. |
+| Situation | What happens |
+|---|---|
+| `active` isn't one of the tabs | The first one shows. `active` keeps your word until somebody chooses. |
+| A form has something missing on another tab | That tab opens. If something's missing on this one as well, this one comes first. |
+| There isn't room for them all | They go on to the next line, and the line slides between the rows. |
+| `vertical`, with no room beside the names | The panel goes underneath. |
+| The page reads right to left | The first tab is on the right, and the left arrow goes on to the next. |
+| Alt with an arrow key | Left to the browser, as it means "go back a page". |
+| No JavaScript | Nobody can press a tab, so every panel shows, one after another. |
+| High-contrast mode | The line is a border, so it stays. |
+| Less motion | The line jumps instead of sliding. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$bindable`, `$state`, `$props`, snippets (`panel`). The roving tabindex flips with one ternary on render.
-- Zero external dependencies. Native `<button>`, scoped CSS.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/Tabs.svelte    # implementation
-src/lib/components/Tabs.md        # this file (rendered inside ComponentPageShell)
-src/lib/components/Tabs.test.ts   # vitest unit tests
-src/routes/tabs/+page.svelte      # demo page
+src/lib/components/Tabs.svelte       the component
+src/lib/components/Tabs.md           this guide
+src/lib/components/Tabs.test.ts      quick tests
+src/routes/tabs/+page.svelte         the demo
+tests/tabs.spec.ts                   tests in real browsers
 ```

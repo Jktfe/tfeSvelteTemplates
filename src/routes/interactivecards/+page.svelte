@@ -1,69 +1,57 @@
 <script lang="ts">
-	import InteractiveCards from '$lib/components/InteractiveCards.svelte';
+	import { mirrorTheme } from '$lib/mirrorTheme';
+	import { resolve } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/interactivecards')!;
-
-	const usageSnippet = `<script>
-  import InteractiveCards from '$lib/components/InteractiveCards.svelte';
-</${'script'}>
-
-<!-- The component manages its own sticky-pinned scroll region -->
-<InteractiveCards />`;
-
-	const codeExplanation =
-		'InteractiveCards is a multi-phase scroll-driven gallery: cards rise from below, fan into a parabolic arc, then travel along a curved diagonal conveyor. Click a card for a detail view with size, material and add-to-cart pills. Layout pinning uses native position: sticky inside a tall outer spacer — no GSAP required — and per-frame spring interpolation runs through requestAnimationFrame.';
+	const sandbox = resolve('/interactivecards/sandbox', {});
+	const props = [
+		['projects', 'InteractiveCardsProject[]', 'Required', 'Each picture needs a title. Add an image URL; without one it shows a coloured tile. Artist and accent colour are optional.'],
+		['scrollHeight', 'string', '300vh', 'Height of the scroll track. Use a value taller than the viewport.'],
+		['onSelect', '(project) => void', 'Optional', 'Remember the last picture someone opened.']
+	] as const;
 </script>
 
 <svelte:head>
 	<title>InteractiveCards — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Scroll-driven Svelte 5 paintings portfolio with fan-to-conveyor card animation and detail view."
-	/>
+	<meta name="description" content="Scroll through a fan of pictures and pick one for a closer look." />
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
-	{codeExplanation}
-	tags={['Svelte 5', 'Scroll', 'Sticky pin', 'Spring', 'Reduced-motion']}
+	codeExplanation="Scroll to unfold the fan. Each picture follows the scroll position directly. Pick a picture to open it in a native dialog. With reduced motion the fan stays still."
+	tags={['Svelte 5', 'Scroll', 'Sticky', 'Dialog', 'Reduced-motion']}
 >
 	{#snippet demo()}
 		<p class="ic-note">
-			Scroll the page to step through the three phases: <strong>fan</strong> →
-			<strong>conveyor</strong> → <strong>detail view</strong> (click a card). The component owns its
-			own sticky pin and tall scroll spacer, so let it fill the route below.
+			<strong>Seven pictures. Seven small disasters.</strong> Scroll inside the gallery, pick a picture to discover its title or <a href={sandbox}>open the full-page gallery</a>.
 		</p>
 		<div class="ic-frame">
-			<InteractiveCards scrollHeight="220vh" />
+			<div class="ic-bar" aria-hidden="true">
+				<span class="ic-lights"><i></i><i></i><i></i></span>
+				<code>{sandbox}</code>
+			</div>
+			<iframe
+				src={sandbox}
+				title="InteractiveCards live gallery — scroll through the pictures"
+				loading="lazy"
+				{@attach mirrorTheme}
+			></iframe>
 		</div>
+		<p class="ic-note ic-copy">
+			Copy <code>InteractiveCards.svelte</code> and give it your own pictures. The component is MIT;
+			the photographs here are under the <a href="https://unsplash.com/license">Unsplash licence</a>, so swap them for yours.
+		</p>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
-			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
-			</thead>
+			<thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
 			<tbody>
-				<tr>
-					<td><code>projects</code></td>
-					<td><code>InteractiveProject[]</code></td>
-					<td>fallback constants</td>
-					<td>Paintings to render in the conveyor and detail view.</td>
-				</tr>
-				<tr>
-					<td><code>testimonials</code></td>
-					<td><code>InteractiveTestimonial[]</code></td>
-					<td>fallback constants</td>
-					<td>Testimonials shown in the awards / quotes section.</td>
-				</tr>
+				{#each props as [name, type, fallback, description] (name)}
+					<tr><td><code>{name}</code></td><td><code>{type}</code></td><td>{fallback}</td><td>{description}</td></tr>
+				{/each}
 			</tbody>
 		</table>
 	{/snippet}
@@ -76,19 +64,42 @@
 		font-size: 14px;
 		line-height: 1.6;
 	}
-	.ic-note strong {
-		color: var(--fg-1);
+	.ic-note strong, .ic-note a { color: var(--fg-1); }
+	.ic-note a {
+		text-decoration: underline;
+		text-underline-offset: 0.18em;
 	}
-	/* No overflow:hidden — sticky pinning inside InteractiveCards needs the
-	   page scroll, and clipping the wrapper would either break the sticky
-	   anchor or hide the cards as they fan/travel. The radius gets applied
-	   to the sticky surface instead. */
+	.ic-copy { margin: 12px 0 0; }
 	.ic-frame {
 		border-radius: var(--r-2);
 		border: 1px solid var(--border);
+		overflow: hidden;
 		background: var(--surface);
 	}
-	.ic-frame :global(.interactive-cards) {
-		border-radius: var(--r-2);
+	.ic-bar {
+		min-height: 36px;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding-inline: 12px;
+		border-bottom: 1px solid var(--border);
+		color: var(--fg-2);
+		font-size: 11px;
 	}
+	.ic-lights { display: flex; gap: 5px; }
+	.ic-lights i {
+		inline-size: 7px;
+		block-size: 7px;
+		border-radius: 50%;
+		background: #b65f4a;
+	}
+	.ic-lights i:nth-child(2) { background: #be8d47; }
+	.ic-lights i:nth-child(3) { background: #729277; }
+	iframe {
+		display: block;
+		width: 100%;
+		height: clamp(540px, 72svh, 720px);
+		border: 0;
+	}
+	iframe:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 </style>

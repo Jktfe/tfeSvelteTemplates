@@ -1,185 +1,127 @@
-/**
- * ============================================================
- * CardStack Tests
- * ============================================================
- *
- * These tests verify that CardStack renders and behaves correctly.
- *
- * What we're checking:
- *   - It renders without crashing
- *   - Cards display correctly
- *   - Selection toggling works
- *   - Accessibility attributes are correct
- *   - Navigation hint appears
- *
- * Run these tests:
- *   bun run test                    - Run once
- *   bun run test:watch              - Watch mode
- *   bun run test -- CardStack       - Just this file
- *
- * ============================================================
- */
-
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 import CardStack from './CardStack.svelte';
 
-// Sample cards for testing
-const testCards = [
-	{ image: '/test1.jpg', title: 'Card One', content: 'First card content' },
-	{ image: '/test2.jpg', title: 'Card Two', content: 'Second card content' },
-	{ image: '/test3.jpg', title: 'Card Three', content: 'Third card content' }
+const cards = [
+	{ image: '/one.jpg', title: 'Mountain', content: 'Cold air and clear views.' },
+	{ image: '/two.jpg', title: 'Ocean', content: '<em>Waves at dusk</em>' },
+	{ title: 'Forest', content: 'Sun through the canopy.' }
 ];
 
+const print = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
+
 describe('CardStack', () => {
-	// First things first - does it render at all?
-	it('renders without crashing', () => {
-		const { container } = render(CardStack);
-		expect(container).toBeTruthy();
+	it('renders a labelled group of native buttons', () => {
+		render(CardStack, { cards });
+		expect(screen.getByRole('region', { name: 'Card stack' })).toBeInTheDocument();
+		expect(screen.getAllByRole('button', { name: /^Card / })).toHaveLength(3);
+		expect(print('Mountain')).toHaveAccessibleName('Card 1 of 3: Mountain');
+		expect(print('Mountain')).toHaveAttribute('type', 'button');
 	});
 
-	// Container should have the stack-container class
-	it('has the stack-container class', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const stackContainer = container.querySelector('.stack-container');
-		expect(stackContainer).toBeInTheDocument();
+	it('reveals only the picked caption and displays markup literally', async () => {
+		render(CardStack, { cards });
+		const ocean = print('Ocean');
+		expect(screen.queryByText(cards[1].content)).not.toBeInTheDocument();
+		await fireEvent.click(ocean);
+		expect(ocean).toHaveAttribute('aria-pressed', 'true');
+		expect(ocean).toHaveAccessibleDescription(/<em>Waves at dusk<\/em>/);
+		expect(screen.getByText(cards[1].content).querySelector('em')).toBeNull();
+		await fireEvent.click(ocean);
+		expect(ocean).toHaveAttribute('aria-pressed', 'false');
+		expect(screen.queryByText(cards[1].content)).not.toBeInTheDocument();
 	});
 
-	// Should render the correct number of cards
-	it('renders all cards', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const cards = container.querySelectorAll('.card-hit-area');
-		expect(cards).toHaveLength(3);
+	it('wraps on arrow keys, moving focus with the picked print', async () => {
+		render(CardStack, { cards });
+		print('Mountain').focus();
+		await fireEvent.keyDown(print('Mountain'), { key: 'ArrowLeft' });
+		expect(print('Forest')).toHaveFocus();
+		expect(print('Forest')).toHaveAttribute('aria-pressed', 'true');
+		await fireEvent.keyDown(print('Forest'), { key: 'Escape' });
+		expect(print('Forest')).toHaveAttribute('aria-pressed', 'false');
 	});
 
-	// Each card should have proper ARIA label
-	it('cards have ARIA labels with title and position', () => {
-		render(CardStack, { props: { cards: testCards } });
-		expect(screen.getByLabelText(/Card 1 of 3: Card One/)).toBeInTheDocument();
-		expect(screen.getByLabelText(/Card 2 of 3: Card Two/)).toBeInTheDocument();
-		expect(screen.getByLabelText(/Card 3 of 3: Card Three/)).toBeInTheDocument();
+	it('mirrors the arrow direction in the right-to-left fan', async () => {
+		render(CardStack, { cards, stackDirection: 'rtl' });
+		await fireEvent.keyDown(print('Mountain'), { key: 'ArrowLeft' });
+		expect(print('Ocean')).toHaveFocus();
+		expect(print('Ocean')).toHaveAttribute('aria-pressed', 'true');
 	});
 
-	// Container should have role="region" for accessibility
-	it('container has role="region"', () => {
-		render(CardStack, { props: { cards: testCards } });
-		const region = screen.getByRole('region');
-		expect(region).toBeInTheDocument();
+	it('has visible browse controls and a position readout', async () => {
+		render(CardStack, { cards });
+		expect(screen.getByText('1 of 3')).toBeInTheDocument();
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+		expect(print('Forest')).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText('3 of 3')).toBeInTheDocument();
+		await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+		expect(print('Mountain')).toHaveAttribute('aria-pressed', 'true');
 	});
 
-	// Container should have descriptive ARIA label
-	it('container has descriptive ARIA label', () => {
-		render(CardStack, { props: { cards: testCards } });
-		const region = screen.getByRole('region');
-		expect(region).toHaveAttribute('aria-label');
-		expect(region.getAttribute('aria-label')).toContain('Card stack');
+	it('labels a print without a title as Untitled', () => {
+		render(CardStack, { cards: [{ image: '/one.jpg', content: 'No title here.' }] });
+		expect(screen.getByRole('button', { name: 'Card 1 of 1: Untitled' })).toBeInTheDocument();
+		expect(screen.getByText('Untitled')).toBeInTheDocument();
 	});
 
-	// Cards should be buttons for accessibility
-	it('cards have button role', () => {
-		render(CardStack, { props: { cards: testCards } });
-		const buttons = screen.getAllByRole('button');
-		expect(buttons.length).toBeGreaterThanOrEqual(3);
+	it('lets a single print open and close', async () => {
+		render(CardStack, { cards: cards.slice(0, 1) });
+		const only = print('Mountain');
+		await fireEvent.click(only);
+		expect(only).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText(cards[0].content)).toBeInTheDocument();
+		await fireEvent.click(only);
+		expect(only).toHaveAttribute('aria-pressed', 'false');
 	});
 
-	// Container should be focusable (tabindex="0")
-	it('container is focusable', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const stackContainer = container.querySelector('.stack-container');
-		expect(stackContainer).toHaveAttribute('tabindex', '0');
-	});
-
-	// Cards should have aria-pressed attribute
-	it('cards have aria-pressed attribute', () => {
-		render(CardStack, { props: { cards: testCards } });
-		const button = screen.getByLabelText(/Card 1 of 3: Card One/);
-		expect(button).toHaveAttribute('aria-pressed');
-	});
-
-	// Clicking a card should toggle selection
-	it('clicking a card toggles selection', async () => {
-		render(CardStack, { props: { cards: testCards } });
-		const button = screen.getByLabelText(/Card 1 of 3: Card One/);
-
-		// Initially not pressed
-		expect(button).toHaveAttribute('aria-pressed', 'false');
-
-		// Click to select
-		await fireEvent.click(button);
-		expect(button).toHaveAttribute('aria-pressed', 'true');
-
-		// Click again to deselect
-		await fireEvent.click(button);
-		expect(button).toHaveAttribute('aria-pressed', 'false');
-	});
-
-	// Card images should have alt text
-	it('card images have alt text', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const images = container.querySelectorAll('.card-image');
-		images.forEach((img) => {
-			expect(img).toHaveAttribute('alt');
-		});
-	});
-
-	// Card images should not be draggable (prevents accidental drag on touch)
-	it('card images are not draggable', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const images = container.querySelectorAll('.card-image');
-		images.forEach((img) => {
-			expect(img).toHaveAttribute('draggable', 'false');
-		});
-	});
-
-	// Cards wrapper should exist
-	it('has cards-wrapper container', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
+	it('applies cardWidth and cardHeight to the fan', () => {
+		const { container } = render(CardStack, { cards, cardWidth: 220, cardHeight: 160 });
 		const wrapper = container.querySelector('.cards-wrapper');
-		expect(wrapper).toBeInTheDocument();
+		expect(wrapper).toHaveStyle({ '--width': '220px', '--shape': '220 / 160' });
 	});
 
-	// Swipe hint should exist
-	it('shows swipe hint', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const hint = container.querySelector('.swipe-hint');
-		expect(hint).toBeInTheDocument();
+	it('sets the reading direction of the fan from stackDirection', () => {
+		const { container } = render(CardStack, { cards, stackDirection: 'rtl' });
+		expect(container.querySelector('.cards-wrapper')).toHaveAttribute('dir', 'rtl');
+		const { container: ltr } = render(CardStack, { cards });
+		expect(ltr.querySelector('.cards-wrapper')).toHaveAttribute('dir', 'ltr');
 	});
 
-	// Swipe hint should be hidden from screen readers
-	it('swipe hint is aria-hidden', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const hint = container.querySelector('.swipe-hint');
-		expect(hint).toHaveAttribute('aria-hidden', 'true');
+	it('renders nothing for an empty list', () => {
+		render(CardStack);
+		expect(screen.queryByRole('region')).not.toBeInTheDocument();
 	});
 
-	// Card titles should display
-	it('displays card titles', () => {
-		render(CardStack, { props: { cards: testCards } });
-		expect(screen.getByText('Card One')).toBeInTheDocument();
-		expect(screen.getByText('Card Two')).toBeInTheDocument();
-		expect(screen.getByText('Card Three')).toBeInTheDocument();
+	it('throws the front print when you move on to the next one, even the first time', async () => {
+		render(CardStack, { cards });
+		const next = screen.getByRole('button', { name: 'Next' });
+		await fireEvent.click(next);
+		expect(print('Mountain')).toHaveClass('thrown');
+		await fireEvent.animationEnd(print('Mountain'));
+		expect(print('Mountain')).not.toHaveClass('thrown');
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+		expect(document.querySelector('.thrown')).toBeNull();
 	});
 
-	// Card content should display
-	it('displays card content', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const contentElements = container.querySelectorAll('.card-content');
-		expect(contentElements).toHaveLength(3);
+	it('never throws a print that is staying at the front', async () => {
+		render(CardStack, { cards: cards.slice(0, 1) });
+		await fireEvent.click(print('Mountain'));
+		await fireEvent.keyDown(print('Mountain'), { key: 'ArrowRight' });
+		expect(document.querySelector('.thrown')).toBeNull();
 	});
 
-	// Empty cards array should render without errors
-	it('handles empty cards array gracefully', () => {
-		const { container } = render(CardStack, { props: { cards: [] } });
-		const stackContainer = container.querySelector('.stack-container');
-		expect(stackContainer).toBeInTheDocument();
-		const cards = container.querySelectorAll('.card-hit-area');
-		expect(cards).toHaveLength(0);
-	});
-
-	// Cards should have visual card wrapper
-	it('each card has a card-wrapper for transforms', () => {
-		const { container } = render(CardStack, { props: { cards: testCards } });
-		const wrappers = container.querySelectorAll('.card-wrapper');
-		expect(wrappers).toHaveLength(3);
+	it('lets every print finish its flight, however quickly you press', async () => {
+		render(CardStack, { cards });
+		const next = screen.getByRole('button', { name: 'Next' });
+		for (let i = 0; i < 3; i++) await fireEvent.click(next);
+		expect(print('Ocean')).toHaveClass('thrown');
+		expect(print('Forest')).toHaveClass('thrown');
+		await fireEvent.animationEnd(print('Ocean'));
+		expect(print('Ocean')).not.toHaveClass('thrown');
+		expect(print('Forest')).toHaveClass('thrown');
+		// Going back to a print that is still in the air catches it.
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+		expect(print('Forest')).not.toHaveClass('thrown');
 	});
 });

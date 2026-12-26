@@ -105,15 +105,16 @@ export function pickTilePalette(seed: number): CardwallTilePalette {
 	return { ...palette, label };
 }
 
+// Ink, slate and old gold. Every tile is dark enough for its pale lettering.
 const TILE_PALETTES: Omit<CardwallTilePalette, 'label'>[] = [
-	{ from: '#0f766e', via: '#0ea5e9', to: '#1e293b', accent: '#67e8f9' },
-	{ from: '#7c3aed', via: '#db2777', to: '#1f1147', accent: '#f9a8d4' },
-	{ from: '#f59e0b', via: '#dc2626', to: '#1c1917', accent: '#fbbf24' },
-	{ from: '#10b981', via: '#0891b2', to: '#0f172a', accent: '#a7f3d0' },
-	{ from: '#a855f7', via: '#6366f1', to: '#0c0a1f', accent: '#c4b5fd' },
-	{ from: '#ec4899', via: '#f97316', to: '#1f0a1d', accent: '#fda4af' },
-	{ from: '#14b8a6', via: '#3b82f6', to: '#0a0f1c', accent: '#5eead4' },
-	{ from: '#fbbf24', via: '#f43f5e', to: '#1f1115', accent: '#fde68a' }
+	{ from: '#2a3550', via: '#1b2333', to: '#10151f', accent: '#d9b45b' },
+	{ from: '#8a6a1c', via: '#5c4613', to: '#1a1509', accent: '#f0d48a' },
+	{ from: '#3c4a44', via: '#222c28', to: '#0f1412', accent: '#d9b45b' },
+	{ from: '#5a3a34', via: '#35221f', to: '#150f0e', accent: '#e0b98a' },
+	{ from: '#4a5568', via: '#2a3140', to: '#11141b', accent: '#e9dcbb' },
+	{ from: '#a87b2d', via: '#6d5020', to: '#1c150a', accent: '#f4e3b0' },
+	{ from: '#1f3a4d', via: '#152633', to: '#0b1218', accent: '#c9d6e3' },
+	{ from: '#3d3550', via: '#262135', to: '#100e18', accent: '#d9b45b' }
 ];
 
 const TILE_LABELS = [

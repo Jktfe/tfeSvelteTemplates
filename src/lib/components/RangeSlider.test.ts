@@ -1,94 +1,69 @@
-/**
- * ============================================================
- * RangeSlider Tests
- * ============================================================
- *
- * Verifies the dual-thumb range slider:
- *   - Renders two slider thumbs
- *   - Exposes correct ARIA value attributes per thumb
- *   - Keyboard Arrow keys step a thumb
- *   - Shift+Arrow uses the large step
- *   - Thumbs clamp so they never cross
- *   - Home/End jump to the bounds
- *
- * Run: bun run test -- RangeSlider
- * ============================================================
- */
-
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { expect, it } from 'vitest';
 import RangeSlider from './RangeSlider.svelte';
 
-describe('RangeSlider', () => {
-	it('renders two slider thumbs', () => {
-		render(RangeSlider, { props: { value: { min: 20, max: 80 }, min: 0, max: 100 } });
-		const sliders = screen.getAllByRole('slider');
-		expect(sliders).toHaveLength(2);
-	});
+// Pressing, dragging and pulling the handles apart need a real browser: see tests/range-slider.spec.ts.
 
-	it('sets ARIA value attributes on each thumb', () => {
-		render(RangeSlider, { props: { value: { min: 25, max: 75 }, min: 0, max: 100, label: 'Price' } });
-		const lower = screen.getByRole('slider', { name: 'Price minimum' });
-		const upper = screen.getByRole('slider', { name: 'Price maximum' });
+const handles = () => screen.getAllByRole<HTMLInputElement>('slider');
+const slide = (at: number, value: string) => fireEvent.input(handles()[at], { target: { value } });
 
-		expect(lower).toHaveAttribute('aria-valuenow', '25');
-		// The lower thumb's ceiling is the upper thumb's value (non-crossing).
-		expect(lower).toHaveAttribute('aria-valuemax', '75');
-		expect(upper).toHaveAttribute('aria-valuenow', '75');
-		expect(upper).toHaveAttribute('aria-valuemin', '25');
-	});
+it('gives the group and each handle a name', () => {
+	render(RangeSlider, { label: 'Porridge', lowLabel: 'coolest', highLabel: 'hottest' });
+	expect(screen.getByRole('group', { name: 'Porridge' })).toBeInTheDocument();
+	expect(handles()[0]).toHaveAccessibleName('Porridge, coolest');
+	expect(handles()[1]).toHaveAccessibleName('Porridge, hottest');
+});
 
-	it('steps a thumb up with ArrowRight', async () => {
-		render(RangeSlider, { props: { value: { min: 20, max: 80 }, min: 0, max: 100, step: 5 } });
-		const lower = screen.getByRole('slider', { name: 'Range minimum' });
+it('starts at both ends if you leave the numbers out', () => {
+	render(RangeSlider, { label: 'Porridge', min: 10, max: 90 });
+	expect(handles().map((handle) => handle.value)).toEqual(['10', '90']);
+});
 
-		await fireEvent.keyDown(lower, { key: 'ArrowRight' });
+it('tells a screen reader just what everybody else sees', async () => {
+	render(RangeSlider, { label: 'Porridge', low: 40, high: 60, format: (n) => `${n}°` });
+	await slide(0, '45');
+	expect(screen.getByRole('group')).toHaveTextContent('45° – 60°');
+	expect(handles().map((handle) => handle.getAttribute('aria-valuetext'))).toEqual(['45°', '60°']);
+});
 
-		expect(lower).toHaveAttribute('aria-valuenow', '25');
-	});
+it('never lets the handles cross, however hard you push', async () => {
+	render(RangeSlider, { label: 'Porridge', low: 40, high: 60 });
+	for (const push of ['90', '95']) {
+		await slide(0, push);
+		expect(handles().map((handle) => handle.value)).toEqual(['60', '60']);
+	}
+	await slide(0, '30');
+	await slide(1, '10');
+	expect(handles().map((handle) => handle.value)).toEqual(['30', '30']);
+});
 
-	it('uses the large step with Shift+Arrow', async () => {
-		render(RangeSlider, { props: { value: { min: 20, max: 80 }, min: 0, max: 100, step: 1, largeStep: 10 } });
-		const lower = screen.getByRole('slider', { name: 'Range minimum' });
+it('sends both numbers in a form, and a reset takes both back, even past each other', async () => {
+	const form = document.body.appendChild(document.createElement('form'));
+	render(RangeSlider, { target: form, props: { label: 'Porridge', name: 'heat', low: 60, high: 80 } });
+	await slide(0, '10');
+	await slide(1, '20');
+	expect(new FormData(form).getAll('heat')).toEqual(['10', '20']);
+	form.reset();
+	await waitFor(() => expect(screen.getByRole('group')).toHaveTextContent('60 – 80'));
+	expect(handles().map((handle) => handle.value)).toEqual(['60', '80']);
+	form.remove();
+});
 
-		await fireEvent.keyDown(lower, { key: 'ArrowRight', shiftKey: true });
+it('goes back when a finger was only scrolling the page', async () => {
+	render(RangeSlider, { label: 'Porridge', low: 40, high: 60 });
+	await fireEvent.pointerDown(handles()[1]);
+	await slide(1, '90');
+	await fireEvent.pointerCancel(handles()[1]);
+	expect(handles().map((handle) => handle.value)).toEqual(['40', '60']);
+});
 
-		expect(lower).toHaveAttribute('aria-valuenow', '30');
-	});
+it('colours nothing in when there is only one number to choose', () => {
+	const { container } = render(RangeSlider, { label: 'Porridge', min: 5, max: 5 });
+	const line = container.querySelector<HTMLElement>('.line')!;
+	expect(['--low', '--high', '--middle'].map((name) => line.style.getPropertyValue(name))).toEqual(['0', '0', '0']);
+});
 
-	it('prevents the lower thumb from crossing the upper thumb', async () => {
-		render(RangeSlider, { props: { value: { min: 48, max: 50 }, min: 0, max: 100, step: 5 } });
-		const lower = screen.getByRole('slider', { name: 'Range minimum' });
-
-		// Pushing the lower thumb past the upper should clamp it to the upper.
-		await fireEvent.keyDown(lower, { key: 'ArrowRight' });
-
-		expect(lower).toHaveAttribute('aria-valuenow', '50');
-	});
-
-	it('Home pins the lower thumb to the overall minimum', async () => {
-		render(RangeSlider, { props: { value: { min: 40, max: 80 }, min: 0, max: 100 } });
-		const lower = screen.getByRole('slider', { name: 'Range minimum' });
-
-		await fireEvent.keyDown(lower, { key: 'Home' });
-
-		expect(lower).toHaveAttribute('aria-valuenow', '0');
-	});
-
-	it('End pins the upper thumb to the overall maximum', async () => {
-		render(RangeSlider, { props: { value: { min: 40, max: 80 }, min: 0, max: 100 } });
-		const upper = screen.getByRole('slider', { name: 'Range maximum' });
-
-		await fireEvent.keyDown(upper, { key: 'End' });
-
-		expect(upper).toHaveAttribute('aria-valuenow', '100');
-	});
-
-	it('removes thumbs from the tab order when disabled', () => {
-		render(RangeSlider, { props: { value: { min: 20, max: 80 }, disabled: true } });
-		const sliders = screen.getAllByRole('slider');
-		for (const thumb of sliders) {
-			expect(thumb).toHaveAttribute('tabindex', '-1');
-		}
-	});
+it('sends nothing when it is disabled', () => {
+	render(RangeSlider, { label: 'Porridge', disabled: true });
+	for (const handle of handles()) expect(handle).toBeDisabled();
 });

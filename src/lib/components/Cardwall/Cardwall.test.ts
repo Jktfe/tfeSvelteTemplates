@@ -118,3 +118,15 @@ describe('Cardwall component', () => {
 		expect(hidden.length).toBe(copies.length / 2);
 	});
 });
+
+describe('Cardwall colours', () => {
+	it('are ink and metal, not toy brights', () => {
+		for (let seed = 0; seed < 100; seed++) {
+			const { from, via, to } = pickTilePalette(seed);
+			for (const colour of [from, via, to]) {
+				const parts = colour.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16));
+				expect(Math.max(...parts) - Math.min(...parts), colour).toBeLessThan(130);
+			}
+		}
+	});
+});

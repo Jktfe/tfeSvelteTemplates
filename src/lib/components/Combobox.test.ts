@@ -1,84 +1,61 @@
-/**
- * ============================================================
- * Combobox Tests
- * ============================================================
- *
- * Verifies the typeahead select renders, filters, selects, exposes
- * the right ARIA wiring, and supports multi-select chip removal.
- *
- * Run:
- *   bun run test -- Combobox
- * ============================================================
- */
-
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 import Combobox from './Combobox.svelte';
 
 const options = [
-	{ value: 'gb', label: 'United Kingdom' },
 	{ value: 'fr', label: 'France' },
-	{ value: 'de', label: 'Germany' }
+	{ value: 'de', label: 'Germany' },
+	{ value: 'gb', label: 'United Kingdom' }
 ];
+const box = () => screen.getByLabelText<HTMLInputElement>('Country', { selector: 'input' });
+// This pretend browser thinks the list is hidden, as it doesn't know about popovers. The browser tests check that it shows.
+const rows = () => screen.queryAllByRole('option', { hidden: true }).map((row) => row.textContent!.trim());
 
 describe('Combobox', () => {
-	it('renders an input with role combobox', () => {
-		render(Combobox, { props: { options, label: 'Country' } });
-		const input = screen.getByRole('combobox');
-		expect(input).toBeInTheDocument();
-		expect(input).toHaveAttribute('aria-expanded', 'false');
+	it('shows its label, and the choice', () => {
+		render(Combobox, { label: 'Country', options, value: 'de' });
+		expect(box().value).toBe('Germany');
+		expect(rows()).toEqual([]);
 	});
 
-	it('opens the listbox on focus', async () => {
-		render(Combobox, { props: { options, label: 'Country' } });
-		const input = screen.getByRole('combobox');
-		await fireEvent.focus(input);
-		expect(input).toHaveAttribute('aria-expanded', 'true');
-		expect(screen.getByRole('listbox')).toBeInTheDocument();
+	it('finds the letters anywhere, big or small', async () => {
+		render(Combobox, { label: 'Country', options, emptyMessage: 'Not on this planet' });
+		await fireEvent.input(box(), { target: { value: ' KING ' } });
+		expect(rows()).toEqual(['United Kingdom']);
+		await fireEvent.input(box(), { target: { value: 'zzz' } });
+		expect(rows()).toEqual(['Not on this planet']);
 	});
 
-	it('filters options as the user types', async () => {
-		render(Combobox, { props: { options, label: 'Country' } });
-		const input = screen.getByRole('combobox');
-		await fireEvent.focus(input);
-		await fireEvent.input(input, { target: { value: 'ger' } });
-		const opts = screen.getAllByRole('option');
-		expect(opts).toHaveLength(1);
-		expect(opts[0]).toHaveTextContent('Germany');
+	it('takes several choices, and leaves them out of the list', async () => {
+		render(Combobox, { label: 'Country', options, value: ['fr'], multiple: true });
+		await fireEvent.focus(box());
+		expect(rows()).toEqual(['Germany', 'United Kingdom']);
+		await fireEvent.click(screen.getByRole('option', { name: 'Germany', hidden: true }));
+		expect(rows()).toEqual(['United Kingdom']);
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove France' }));
+		expect(rows()).toEqual(['France', 'United Kingdom']);
 	});
 
-	it('shows the empty message when nothing matches', async () => {
-		render(Combobox, { props: { options, label: 'Country', emptyMessage: 'Nothing here' } });
-		const input = screen.getByRole('combobox');
-		await fireEvent.focus(input);
-		await fireEvent.input(input, { target: { value: 'zzz' } });
-		expect(screen.queryAllByRole('option')).toHaveLength(0);
-		expect(screen.getByText('Nothing here')).toBeInTheDocument();
+	it('shows a choice that isn’t in the list as it is', () => {
+		render(Combobox, { label: 'Country', options, value: 'atlantis' });
+		expect(box().value).toBe('atlantis');
 	});
 
-	it('selects an option on click and marks it aria-selected in multi mode', async () => {
-		render(Combobox, { props: { options, multiple: true, value: [], label: 'Country' } });
-		const input = screen.getByRole('combobox');
-		await fireEvent.focus(input);
-		const france = screen.getByText('France');
-		await fireEvent.pointerDown(france);
-		// A removable chip should now exist for the chosen option.
-		expect(screen.getByLabelText('Remove France')).toBeInTheDocument();
+	it('can be disabled', () => {
+		render(Combobox, { label: 'Country', options, value: ['fr'], multiple: true, disabled: true });
+		expect(box().disabled).toBe(true);
+		expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove France' }).disabled).toBe(true);
 	});
 
-	it('navigates with the arrow keys and selects with Enter', async () => {
-		render(Combobox, { props: { options, label: 'Country' } });
-		const input = screen.getByRole('combobox');
-		await fireEvent.focus(input);
-		await fireEvent.keyDown(input, { key: 'ArrowDown' });
-		await fireEvent.keyDown(input, { key: 'Enter' });
-		// Single mode closes after selection and shows the chosen label.
-		expect(input).toHaveAttribute('aria-expanded', 'false');
-		expect((input as HTMLInputElement).value).toBe('United Kingdom');
-	});
-
-	it('disables the input when disabled', () => {
-		render(Combobox, { props: { options, disabled: true, label: 'Country' } });
-		expect(screen.getByRole('combobox')).toBeDisabled();
+	it('goes back to the choices it started with, even if the page has added to its own list since', async () => {
+		const form = document.body.appendChild(document.createElement('form'));
+		const list = ['fr'];
+		render(Combobox, { target: form, props: { label: 'Country', options, value: list, multiple: true, name: 'country' } });
+		list.push('de');
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove France' }));
+		expect(new FormData(form).getAll('country')).not.toContain('fr');
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(new FormData(form).getAll('country')).toEqual(['fr']);
 	});
 });

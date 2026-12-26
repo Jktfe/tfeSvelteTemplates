@@ -1,215 +1,169 @@
 <!--
-  ============================================================
-  SEGMENTED CONTROL
-  ============================================================
+  SegmentedControl — for giving an answer: a few choices in a row, and you pick one.
+  The highlight slides across to it.
 
-  🎯 WHAT IT DOES
-  A row of mutually-exclusive options visually joined into one
-  control. iOS-style picker for switching between modes (List /
-  Grid / Cards), time ranges (1D / 1W / 1M), or tabs.
+  Underneath, it's a set of radio buttons. So the browser does the arrow keys, forms
+  and screen readers, and it works before any JavaScript arrives.
 
-  ✨ FEATURES
-  • Single-select only (the joined look implies "one of these")
-  • Sliding indicator animates between segments
-  • Equal-width segments by default (toggle off for content-fit)
-  • Two sizes: sm / md
-  • Custom active palette via CSS vars
-  • Optional icons per segment
-  • Honours prefers-reduced-motion (skips the slide)
+  To swap what's below it, use Tabs instead.
 
-  ♿ ACCESSIBILITY
-  • Native <input type="radio"> under the hood — browsers handle
-    arrow-key navigation (← / → / ↑ / ↓) and Home / End for free.
-    No custom ARIA gymnastics needed.
-  • role="radiogroup" on the container with ariaLabel
-  • Each radio is the actual click target (whole segment)
-  • Visible focus ring via :focus-visible
+  To change the colours, set --segmented-colour and --segmented-ink.
 
-  📦 DEPENDENCIES
-  Zero external dependencies — pure CSS + native radios.
-
-  ⚡ PERFORMANCE
-  Suitable for 2-6 segments. Beyond that, switch to Tabs or a
-  dropdown — segments get cramped and the joined affordance
-  stops reading as "pick one".
+  No dependencies beyond Svelte 5.
+  Start with <SegmentedControl label="View" options={[{ value: 'list', label: 'List' }, { value: 'grid', label: 'Grid' }]} bind:value />.
 -->
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
 
-<script lang="ts">
-
-	type Option = {
+	export interface SegmentedOption {
+		/** What you get in value, and what a form sends. */
 		value: string;
+		/** What people read. */
 		label: string;
-		icon?: string;
-	};
-
-	interface Props {
-		options: Option[];
-		value: string;
-		size?: 'sm' | 'md';
-		equalWidth?: boolean;
-		activeBg?: string;
-		activeText?: string;
-		ariaLabel?: string;
-		name?: string;
-		onChange?: (value: string) => void;
-		class?: string;
+		/** Still shown, but can't be picked. For something that's sold out, say. */
+		disabled?: boolean;
 	}
 
-	let {
-		options,
-		value = $bindable(''),
-		size = 'md',
-		equalWidth = true,
-		activeBg = '#ffffff',
-		activeText = '#1f2937',
-		ariaLabel = 'Segmented control',
-		name = '',
-		onChange,
-		class: className = ''
-	}: Props = $props();
-
-	// The active index drives the sliding indicator's transform.
-	// findIndex returns -1 when value isn't in options yet — clamp to 0
-	// so the indicator doesn't fly off-screen during initial render.
-	let activeIndex = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
-
-	// SSR↔hydration-stable group name (Svelte 5.20+ $props.id) so radio-group
-	// wiring doesn't mismatch between server and client.
-	const uid = $props.id();
-	const resolvedName = $derived(name || `segmented-${uid}`);
-
-	function handleChange(newValue: string) {
-		value = newValue;
-		onChange?.(newValue);
+	export interface SegmentedControlProps {
+		/** What they're choosing. Screen readers say this. */
+		label: string;
+		options: SegmentedOption[];
+		/** The one that's picked. Use bind:value. */
+		value?: string;
+		/** What to call the answer in a form. */
+		name?: string;
+		/** Draws each choice your own way, such as a picture. Screen readers still say its label. */
+		choice?: Snippet<[SegmentedOption]>;
 	}
 </script>
 
-<div
-	class="segmented segmented-{size} {equalWidth ? 'segmented-equal' : 'segmented-fit'} {className}"
-	role="radiogroup"
-	aria-label={ariaLabel}
-	style="--active-bg: {activeBg}; --active-text: {activeText}; --active-index: {activeIndex}; --option-count: {options.length};"
->
+<script lang="ts">
+	let { label, options, value = $bindable(''), name, choice }: SegmentedControlProps = $props();
+
+	const id = $props.id();
+	const start = value;
+
+	const group = {
+		get picked() { return value; },
+		// Svelte sends null when a reset button is pressed, so go back to the start.
+		set picked(next: string | null) { value = next ?? start; }
+	};
+</script>
+
+<div class="segmented" role="radiogroup" aria-label={label}>
 	{#each options as option (option.value)}
-		<label class="segment" class:active={value === option.value}>
+		<label>
 			<input
 				type="radio"
-				name={resolvedName}
+				name={name ?? id}
 				value={option.value}
-				checked={value === option.value}
-				onchange={() => handleChange(option.value)}
+				defaultChecked={option.value === start}
+				bind:group={group.picked}
+				disabled={option.disabled}
+				aria-label={choice ? option.label : undefined}
 			/>
-			{#if option.icon}
-				<span class="icon" aria-hidden="true">{option.icon}</span>
-			{/if}
-			<span class="label">{option.label}</span>
+			<span class="face">
+				{#if choice}{@render choice(option)}{:else}{option.label}{/if}
+			</span>
 		</label>
 	{/each}
 </div>
 
 <style>
+	/* It follows the page's theme, or the computer's if the page hasn't got one. */
+	.segmented { color-scheme: light dark; }
+	:global([data-theme='light']) .segmented { color-scheme: light; }
+	:global([data-theme='dark']) .segmented { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .segmented { color-scheme: light; }
+
 	.segmented {
+		--colour: var(--segmented-colour, light-dark(#fff, #5b6476));
+		--ink: var(--segmented-ink, light-dark(#14181f, #fff));
 		position: relative;
+		isolation: isolate; /* So the highlight can go behind the words, but not behind the page. */
 		display: inline-flex;
-		background: #f3f4f6;
-		border-radius: 0.5rem;
-		padding: 0.25rem;
-		isolation: isolate;
+		flex-wrap: wrap; /* On a phone, more choices go on the next line. */
+		box-sizing: border-box;
 		max-width: 100%;
+		padding: 0.25rem;
+		border-radius: 0.75rem;
+		background: light-dark(#e6e8ec, #30343d);
+		color: light-dark(#474e5a, #ccd1d9);
+		vertical-align: middle;
 	}
 
-	/*
-	 * The sliding indicator is a single ::before element that
-	 * translates between segments. Cheaper than animating per-segment
-	 * background changes, and gives that satisfying continuous slide.
-	 */
-	.segmented::before {
-		content: '';
+	label {
+		position: relative;
+		flex: 1 1 auto;
+		display: flex;
+		min-width: 0;
+		cursor: pointer;
+	}
+
+	/* Still there for the keyboard and screen readers, and as big as the whole choice. */
+	input {
 		position: absolute;
-		top: 0.25rem;
-		bottom: 0.25rem;
-		left: 0.25rem;
-		width: calc((100% - 0.5rem) / var(--option-count));
-		background: var(--active-bg);
-		border-radius: 0.375rem;
-		box-shadow:
-			0 1px 2px rgba(0, 0, 0, 0.06),
-			0 1px 3px rgba(0, 0, 0, 0.05);
-		transform: translateX(calc(var(--active-index) * 100%));
-		transition: transform 0.18s ease;
-		z-index: 0;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		cursor: inherit;
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.segmented::before {
-			transition: none;
+	.face {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4em;
+		box-sizing: border-box;
+		min-width: 0;
+		min-height: 2.25rem;
+		padding: 0.3em 0.9em;
+		border-radius: 0.55rem;
+		font-size: 0.9em;
+		font-weight: 500;
+		line-height: 1.3;
+		text-align: center;
+		overflow-wrap: anywhere;
+		transition: color 0.2s;
+	}
+	@media (pointer: coarse) {
+		.face { min-height: 2.75rem; } /* Room for a thumb. */
+	}
+
+	input:checked + .face { background: var(--colour); color: var(--ink); }
+	input:focus-visible + .face { outline: 2px solid currentColor; outline-offset: -3px; }
+	input:disabled + .face { opacity: 0.55; text-decoration: line-through; }
+	label:has(:disabled) { cursor: not-allowed; }
+
+	/* In newer browsers, one highlight sits wherever the picked choice is, so it can slide.
+	   Older ones keep the plain background above. */
+	@supports (anchor-scope: --picked) {
+		.segmented { anchor-scope: --picked; } /* Two on a page don't share a highlight. */
+		input:checked + .face { anchor-name: --picked; background: none; }
+
+		.segmented:has(:checked)::before {
+			content: '';
+			position: absolute;
+			position-anchor: --picked;
+			inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+			z-index: -1;
+			border-radius: 0.55rem;
+			background: var(--colour);
+			box-shadow: 0 1px 3px #0003;
+			transition: inset 0.25s ease-out;
 		}
 	}
 
-	.segmented-equal .segment {
-		flex: 1 1 0;
+	@media (prefers-reduced-motion: reduce) {
+		.face, .segmented:has(:checked)::before { transition: none; }
 	}
 
-	.segmented-fit::before {
-		display: none;
-	}
-
-	.segmented-fit .segment.active {
-		background: var(--active-bg);
-		box-shadow:
-			0 1px 2px rgba(0, 0, 0, 0.06),
-			0 1px 3px rgba(0, 0, 0, 0.05);
-	}
-
-	.segment {
-		position: relative;
-		z-index: 1;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.375rem;
-		padding: 0 0.875rem;
-		height: 2rem;
-		cursor: pointer;
-		color: #4b5563;
-		font-size: 0.875rem;
-		font-weight: 500;
-		border-radius: 0.375rem;
-		user-select: none;
-		transition: color 0.18s ease;
-		white-space: nowrap;
-	}
-
-	.segmented-sm .segment {
-		height: 1.75rem;
-		padding: 0 0.625rem;
-		font-size: 0.8125rem;
-	}
-
-	.segment.active {
-		color: var(--active-text);
-	}
-
-	/*
-	 * The native radio is hidden visually (still focusable) and
-	 * stretched to cover the whole segment so the entire label
-	 * is the click target.
-	 */
-	.segment input {
-		position: absolute;
-		inset: 0;
-		opacity: 0;
-		margin: 0;
-		cursor: pointer;
-	}
-
-	.segment:has(input:focus-visible) {
-		outline: 2px solid #3b82f6;
-		outline-offset: 2px;
-	}
-
-	.icon {
-		font-size: 1em;
-		line-height: 1;
+	/* High contrast takes away our colours, so use the computer's own. */
+	@media (forced-colors: active) {
+		.segmented { border: 1px solid; }
+		input:checked + .face { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 	}
 </style>

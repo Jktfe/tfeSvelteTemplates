@@ -1,51 +1,33 @@
-<!--
-	===========================================================
-	GANTT
-	===========================================================
-	WHAT
-	A native SVG Gantt chart for scheduling work — task bars on a date axis with
-	progress overlays, milestones, dependency arrows, today marker, and weekend
-	shading. No charting library; pure Svelte 5 + scoped CSS.
-
-	WHY
-	Project status, sprint planning, content calendars, build schedules. The
-	common need is "show me dated work and what blocks what" without bringing
-	in a heavy timeline library.
-
-	FEATURES
-	- Task bars sized by duration, with progress overlay (0–100%)
-	- Diamond milestones (zero-duration tasks)
-	- Finish→start dependency arrows with arrowheads
-	- Vertical today marker
-	- Weekend shading (Saturday/Sunday strips)
-	- Month + day axis headers
-	- Optional grouping with row colour bands
-	- Click handler with full task payload
-	- Mobile: timeline horizontally scrolls; left labels column stays visible
-
-	ACCESSIBILITY
-	- Tasks render as buttons when onTaskClick is supplied (Tab + Enter/Space)
-	- Each task bar has an aria-label combining name + dates + progress
-	- Chart wrapper carries role="group" with an aria-label summarising the schedule
-	  (group, not img — the chart contains keyboard-interactive task descendants)
-	- Honours prefers-reduced-motion (no transitions in that mode)
-
-	DEPENDENCIES
-	Zero external. Pure Svelte 5 runes, scoped CSS, inline SVG.
-
-	PERFORMANCE
-	One pass to compute layout; SVG is the only rendering surface. Comfortably
-	handles a few hundred tasks; for very large schedules consider chunking.
-
-	USAGE
-	<Gantt tasks={tasks} showDependencies showProgress />
-
-	PROPS
-	See `GanttProps` in `$lib/types`.
-	===========================================================
--->
+<!-- Gantt shows a task list or timeline. Start with <Gantt {tasks} />. Only Svelte 5 is needed. -->
 <script lang="ts">
-	import type { GanttProps, GanttTask } from '$lib/types';
+	export interface GanttProps {
+		tasks: GanttTask[];
+		startDate?: string | Date;
+		endDate?: string | Date;
+		dayWidth?: number;
+		rowHeight?: number;
+		labelWidth?: number;
+		showWeekends?: boolean;
+		showToday?: boolean;
+		showDependencies?: boolean;
+		showProgress?: boolean;
+		dateFormat?: 'short' | 'long' | ((date: Date) => string);
+		onTaskClick?: (task: GanttTask) => void;
+		ariaLabel?: string;
+		class?: string;
+	}
+	export interface GanttTask {
+		id: string;
+		name: string;
+		start: string | Date;
+		end: string | Date;
+		progress?: number;
+		dependencies?: string[];
+		isMilestone?: boolean;
+		color?: string;
+		group?: string;
+		assignee?: string;
+	}
 
 	let {
 		tasks,
@@ -68,6 +50,8 @@
 	const HEADER_HEIGHT = 56;
 
 	function toDate(value: string | number | Date): Date {
+		// A bare ISO day parses as UTC. Read it at local midnight instead.
+		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) value += 'T00:00:00';
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- pure helper, no reactive state stored
 		const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
 		date.setHours(0, 0, 0, 0);
@@ -94,569 +78,236 @@
 		});
 	}
 
-	const chartStart = $derived.by(() => {
-		if (startDate) return toDate(startDate);
-		const min = tasks.reduce<Date | null>((acc, t) => {
-			const d = toDate(t.start);
-			return !acc || d < acc ? d : acc;
-		}, null);
-		return min ?? toDate(Date.now());
-	});
+	let available = $state(0);
+	let choice = $state<'list' | 'timeline'>();
+	const list = $derived(choice ? choice === 'list' : available < 600);
+	const marker = $props.id();
 
-	const chartEnd = $derived.by(() => {
-		if (endDate) return toDate(endDate);
-		const max = tasks.reduce<Date | null>((acc, t) => {
-			const d = toDate(t.end);
-			return !acc || d > acc ? d : acc;
-		}, null);
-		return max ?? addDays(chartStart, 14);
-	});
+	// Keep the original task for callbacks. Parse each end of its date range once.
+	const dates = $derived(tasks.map(task => ({ task, start: toDate(task.start), end: toDate(task.end) })));
+	const first = $derived(startDate ? toDate(startDate) :
+		dates.reduce((min, d) => d.start < min ? d.start : min, dates[0]?.start ?? toDate(Date.now())));
+	const last = $derived(endDate ? toDate(endDate) :
+		dates.reduce((max, d) => d.end > max ? d.end : max, dates[0]?.end ?? first));
+	const summary = $derived(tasks.length
+		? `${tasks.length} task${tasks.length === 1 ? '' : 's'} from ${formatDate(first)} to ${formatDate(last)}`
+		: 'Empty Gantt chart');
 
-	// Inclusive day count: a task that runs from Mon to Mon spans 8 days visually.
-	const totalDays = $derived(Math.max(1, daysBetween(chartStart, chartEnd) + 1));
-	const chartWidth = $derived(totalDays * dayWidth);
-	const chartHeight = $derived(tasks.length * rowHeight);
-	const todayOffset = $derived(daysBetween(chartStart, toDate(Date.now())));
-	const todayInRange = $derived(todayOffset >= 0 && todayOffset < totalDays);
-
-	type Layout = {
-		task: GanttTask;
-		row: number;
-		x: number;
-		y: number;
-		width: number;
-		progressWidth: number;
-		isMilestone: boolean;
-		startDate: Date;
-		endDate: Date;
-	};
-
-	const layouts = $derived.by<Layout[]>(() =>
-		tasks.map((task, index) => {
-			const taskStart = toDate(task.start);
-			const taskEnd = toDate(task.end);
-			const startOffset = daysBetween(chartStart, taskStart);
-			const span = Math.max(1, daysBetween(taskStart, taskEnd) + 1);
-			const x = startOffset * dayWidth;
-			const y = index * rowHeight + 6;
-			const width = span * dayWidth - 4;
-			const progress = Math.min(100, Math.max(0, task.progress ?? 0));
-			return {
-				task,
-				row: index,
-				x,
-				y,
-				width: Math.max(8, width),
-				progressWidth: ((progress / 100) * Math.max(8, width)),
-				isMilestone: task.isMilestone === true,
-				startDate: taskStart,
-				endDate: taskEnd
-			};
-		})
-	);
-
-	const layoutById = $derived(new Map(layouts.map((l) => [l.task.id, l])));
-
-	type Weekend = { x: number; width: number };
-	const weekendBands = $derived.by<Weekend[]>(() => {
-		if (!showWeekends) return [];
-		const bands: Weekend[] = [];
-		for (let i = 0; i < totalDays; i += 1) {
-			const day = addDays(chartStart, i).getDay();
-			if (day === 0 || day === 6) {
-				bands.push({ x: i * dayWidth, width: dayWidth });
+	// One calendar supplies the month headings, day numbers and weekend shading.
+	const calendar = $derived.by(() => {
+		const count = Math.max(1, daysBetween(first, last) + 1);
+		const days = [];
+		const months: { x: number; label: string; width: number }[] = [];
+		for (let i = 0; i < count; i++) {
+			const date = addDays(first, i);
+			const x = i * dayWidth;
+			if (!i || date.getDate() === 1) {
+				const label = date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+				months.push({ x, label, width: 0 });
 			}
+			months[months.length - 1].width += dayWidth;
+			days.push({ x, day: date.getDate(), weekend: [0, 6].includes(date.getDay()) });
 		}
-		return bands;
+		return { days, months, width: count * dayWidth };
 	});
+	const today = $derived(daysBetween(first, toDate(Date.now())));
+	const height = $derived(HEADER_HEIGHT + tasks.length * rowHeight);
 
-	type MonthLabel = { x: number; width: number; label: string };
-	const monthLabels = $derived.by<MonthLabel[]>(() => {
-		const out: MonthLabel[] = [];
-		let cursor = chartStart;
-		while (cursor <= chartEnd) {
-			const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-			const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
-			const visibleStart = cursor < monthStart ? monthStart : cursor;
-			const visibleEnd = monthEnd > chartEnd ? chartEnd : monthEnd;
-			const x = daysBetween(chartStart, visibleStart) * dayWidth;
-			const span = daysBetween(visibleStart, visibleEnd) + 1;
-			out.push({
-				x,
-				width: span * dayWidth,
-				label: visibleStart.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
-			});
-			cursor = addDays(monthEnd, 1);
-		}
-		return out;
-	});
+	const names = $derived(new Map(tasks.map(t => [t.id, t.name])));
+	const rows = $derived(dates.map(({ task, start, end }, i) => {
+		// Count both endpoints. A one-day job still fills a whole day less the gap.
+		const x = daysBetween(first, start) * dayWidth;
+		const width = Math.max(8, (daysBetween(start, end) + 1) * dayWidth - 4);
+		const y = HEADER_HEIGHT + (i + 0.5) * rowHeight;
+		const progress = Math.min(100, Math.max(0, task.progress ?? 0));
+		const waits = task.dependencies?.map(id => names.get(id) ?? id).join(', ');
+		const detail = [
+			task.isMilestone ? 'Milestone on ' + formatDate(start) :
+				formatDate(start) + (end > start ? ' to ' + formatDate(end) : ''),
+			task.progress != null && showProgress ? Math.round(progress) + '% complete' : '',
+			waits ? 'Waits for ' + waits : ''
+		].filter(Boolean).join(' · ');
+		return { task, x, width, y, progress, detail,
+			label: [task.name, task.assignee, detail].filter(Boolean).join(', ') };
+	}));
 
-	type DayTick = { x: number; label: string; isWeekend: boolean };
-	const dayTicks = $derived.by<DayTick[]>(() => {
-		const ticks: DayTick[] = [];
-		for (let i = 0; i < totalDays; i += 1) {
-			const date = addDays(chartStart, i);
-			const day = date.getDay();
-			ticks.push({
-				x: i * dayWidth,
-				label: String(date.getDate()),
-				isWeekend: day === 0 || day === 6
-			});
-		}
-		return ticks;
-	});
-
-	type Arrow = { d: string; key: string };
-	const dependencyArrows = $derived.by<Arrow[]>(() => {
-		if (!showDependencies) return [];
-		const arrows: Arrow[] = [];
-		for (const layout of layouts) {
-			for (const depId of layout.task.dependencies ?? []) {
-				const from = layoutById.get(depId);
+	// Connect each predecessor's finish to this task's start, turning between rows.
+	const arrows = $derived.by(() => {
+		const byId = new Map(rows.map(row => [row.task.id, row]));
+		const paths: string[] = [];
+		const turn = Math.max(8, dayWidth / 4);
+		for (const { task, x, y } of rows) {
+			for (const id of task.dependencies ?? []) {
+				const from = byId.get(id);
 				if (!from) continue;
-				const startX = from.x + from.width;
-				const startY = from.y + (rowHeight - 12) / 2;
-				const endX = layout.x;
-				const endY = layout.y + (rowHeight - 12) / 2;
-				const turn = Math.max(8, dayWidth / 2);
-				const verticalMid = (startY + endY) / 2;
-				const d = `M ${startX} ${startY} L ${startX + turn} ${startY} L ${startX + turn} ${verticalMid} L ${endX - turn} ${verticalMid} L ${endX - turn} ${endY} L ${endX} ${endY}`;
-				arrows.push({ d, key: `${depId}->${layout.task.id}` });
+				const right = from.x + (from.task.isMilestone ? dayWidth / 2 + 9 : from.width);
+				const left = task.isMilestone ? x + dayWidth / 2 - 9 : x;
+				// Turn in the gap above or below the target, never through its neighbour.
+				const mid = y - Math.sign(y - from.y) * rowHeight / 2;
+				const bend = Math.abs(y - from.y) > rowHeight ? right + 2 : right + turn;
+				paths.push(
+					`M${right} ${from.y} L${bend} ${from.y} L${bend} ${mid} ` +
+					`L${left - turn} ${mid} L${left - turn} ${y} L${left} ${y}`
+				);
 			}
 		}
-		return arrows;
+		return paths;
 	});
-
-	const summary = $derived.by(() => {
-		if (tasks.length === 0) return 'Empty Gantt chart';
-		return `${tasks.length} task${tasks.length === 1 ? '' : 's'} from ${formatDate(chartStart)} to ${formatDate(chartEnd)}`;
-	});
-
-	function ariaLabelForTask(layout: Layout): string {
-		const parts = [layout.task.name];
-		if (layout.isMilestone) {
-			parts.push(`milestone on ${formatDate(layout.startDate)}`);
-		} else {
-			parts.push(`${formatDate(layout.startDate)} to ${formatDate(layout.endDate)}`);
-		}
-		if (typeof layout.task.progress === 'number') {
-			parts.push(`${Math.round(layout.task.progress)}% complete`);
-		}
-		if (layout.task.assignee) parts.push(`assigned to ${layout.task.assignee}`);
-		return parts.join(', ');
-	}
-
-	function handleClick(task: GanttTask) {
-		onTaskClick?.(task);
-	}
-
-	function handleKey(event: KeyboardEvent, task: GanttTask) {
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			handleClick(task);
-		}
-	}
-
-	// Per-instance marker id so multiple Gantts on one page don't share an
-	// SVG <marker> definition (which would otherwise fail with duplicate ids
-	// and let arrowheads collide across instances).
-	const uid = $props.id();
-	const arrowheadId = `gantt-arrowhead-${uid}`;
 </script>
 
-<div
-	class="gantt {className}"
-	role="group"
-	aria-label="{ariaLabel} — {summary}"
-	style="--gantt-row-height: {rowHeight}px; --gantt-label-width: {labelWidth}px; --gantt-header-height: {HEADER_HEIGHT}px;"
->
-	<div class="gantt-labels" aria-hidden="false">
-		<div class="gantt-labels-header">Task</div>
-		<ul class="gantt-labels-list" role="list">
-			{#each tasks as task (task.id)}
-				<li class="gantt-label-row" style="height: {rowHeight}px;">
-					<span class="gantt-label-name">{task.name}</span>
-					{#if task.assignee}
-						<span class="gantt-label-assignee">{task.assignee}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	</div>
-
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<!-- The chart can overflow horizontally; tabindex="0" lets keyboard users
-	     focus the scroller and pan it with arrow keys. role="region" labels it. -->
-	<div
-		class="gantt-scroll"
-		role="region"
-		aria-label="{ariaLabel} timeline"
-		tabindex="0"
-	>
-		<svg
-			class="gantt-svg"
-			width={chartWidth}
-			height={HEADER_HEIGHT + chartHeight}
-			viewBox={`0 0 ${chartWidth} ${HEADER_HEIGHT + chartHeight}`}
-			role="presentation"
-		>
-			<!-- Weekend bands -->
-			{#each weekendBands as band, i (i)}
-				<rect
-					class="gantt-weekend"
-					x={band.x}
-					y={HEADER_HEIGHT}
-					width={band.width}
-					height={chartHeight}
-				/>
-			{/each}
-
-			<!-- Row guidelines -->
-			{#each tasks as task, index (task.id)}
-				<line
-					class="gantt-row-line"
-					x1="0"
-					y1={HEADER_HEIGHT + (index + 1) * rowHeight}
-					x2={chartWidth}
-					y2={HEADER_HEIGHT + (index + 1) * rowHeight}
-				/>
-			{/each}
-
-			<!-- Day ticks -->
-			{#each dayTicks as tick, i (i)}
-				<line
-					class="gantt-day-tick"
-					class:gantt-day-tick--weekend={tick.isWeekend}
-					x1={tick.x}
-					y1={HEADER_HEIGHT - 12}
-					x2={tick.x}
-					y2={HEADER_HEIGHT + chartHeight}
-				/>
-				<text
-					class="gantt-day-label"
-					x={tick.x + dayWidth / 2}
-					y={HEADER_HEIGHT - 4}
-					text-anchor="middle"
-				>
-					{tick.label}
-				</text>
-			{/each}
-
-			<!-- Month labels -->
-			{#each monthLabels as month, i (i)}
-				<text class="gantt-month-label" x={month.x + 6} y="18">{month.label}</text>
-				<line class="gantt-month-divider" x1={month.x} y1="0" x2={month.x} y2={HEADER_HEIGHT + chartHeight} />
-			{/each}
-
-			<!-- Today marker -->
-			{#if showToday && todayInRange}
-				<g class="gantt-today">
-					<line
-						x1={todayOffset * dayWidth + dayWidth / 2}
-						y1={HEADER_HEIGHT - 12}
-						x2={todayOffset * dayWidth + dayWidth / 2}
-						y2={HEADER_HEIGHT + chartHeight}
-					/>
-					<text
-						class="gantt-today-label"
-						x={todayOffset * dayWidth + dayWidth / 2}
-						y={HEADER_HEIGHT - 16}
-						text-anchor="middle"
-					>
-						TODAY
-					</text>
-				</g>
-			{/if}
-
-			<!-- Dependency arrows -->
-			{#each dependencyArrows as arrow (arrow.key)}
-				<path class="gantt-dependency" d={arrow.d} marker-end="url(#{arrowheadId})" />
-			{/each}
-			<defs>
-				<marker
-					id={arrowheadId}
-					viewBox="0 0 10 10"
-					refX="9"
-					refY="5"
-					markerWidth="7"
-					markerHeight="7"
-					orient="auto-start-reverse"
-				>
-					<path class="gantt-arrowhead-path" d="M 0 0 L 10 5 L 0 10 z" />
-				</marker>
-			</defs>
-
-			<!-- Task bars / milestones -->
-			{#each layouts as layout (layout.task.id)}
-				<g class="gantt-task" transform={`translate(0 ${HEADER_HEIGHT})`}>
-					{#if layout.isMilestone}
-						{@const cx = layout.x + dayWidth / 2}
-						{@const cy = layout.y + (rowHeight - 12) / 2}
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<g
-							class="gantt-milestone"
-							class:gantt-milestone--clickable={!!onTaskClick}
-							role={onTaskClick ? 'button' : undefined}
-							tabindex={onTaskClick ? 0 : undefined}
-							aria-label={onTaskClick ? ariaLabelForTask(layout) : undefined}
-							onclick={() => onTaskClick && handleClick(layout.task)}
-							onkeydown={(event) => onTaskClick && handleKey(event, layout.task)}
-						>
-							<polygon
-								points={`${cx},${cy - 9} ${cx + 9},${cy} ${cx},${cy + 9} ${cx - 9},${cy}`}
-								style={layout.task.color ? `fill: ${layout.task.color};` : ''}
-							/>
+<div class={['gantt', className]} bind:clientWidth={available} role="group" aria-label={ariaLabel + ' — ' + summary}
+	style={`--row:${rowHeight}px; --labels:${labelWidth}px; --head:${HEADER_HEIGHT}px`}>
+	{#if !rows.length}
+		<p>No tasks yet.</p>
+	{:else}
+		<div class="tools">
+			<span>{summary}</span>
+			<button disabled={!available} onclick={() => choice = list ? 'timeline' : 'list'} type="button">
+				{list ? 'Show timeline' : 'Show task list'}
+			</button>
+		</div>
+		<div class={available ? (list ? 'plan' : 'chart') : 'pending'}>
+			<div class="names">
+				<div class="heading">Task</div>
+				<ul role="list">
+					{#each rows as row (row.task.id)}
+						<li class="gantt-label-row">
+							{#snippet description()}
+								<strong>{row.task.name}</strong>
+								{#if row.task.assignee}<span>{row.task.assignee}</span>{/if}
+								<span class="details">{row.detail}</span>
+							{/snippet}
+							{#if available && list && onTaskClick}
+								<button type="button" onclick={() => onTaskClick?.(row.task)}>{@render description()}</button>
+							{:else}
+								{@render description()}
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</div>
+			<!-- Arrow keys pan long timelines. -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="gantt-scroll" tabindex="0" role="region" aria-label={ariaLabel + ' timeline'}>
+				<svg width={calendar.width} {height} role="presentation">
+					{#each calendar.days as day (day.x)}
+						{#if day.weekend && showWeekends}
+							<rect class="gantt-weekend" x={day.x} y="28" width={dayWidth} height={height - 28} />
+						{/if}
+						<text x={day.x + dayWidth / 2} y="47">{day.day}</text>
+					{/each}
+					{#each calendar.months as month (month.x)}
+						<text x={month.x + month.width / 2} y="20">{month.width >= 70 ? month.label : month.label.slice(0, 3)}</text>
+					{/each}
+					{#if showToday && today >= 0 && today < calendar.days.length}
+						<g class="gantt-today" transform={`translate(${(today + 0.5) * dayWidth},0)`}>
+							<title>Today</title>
+							<circle cy="30" r="3" /><path d={`M0 54 V${height}`} />
 						</g>
-					{:else}
+					{/if}
+					{#if showDependencies}
+						<defs>
+							<marker id={marker} markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
+								<path d="M0 0 L6 3 L0 6Z" fill="currentColor" />
+							</marker>
+						</defs>
+						{#each arrows as d, i (i)}
+							<path class="gantt-dependency" {d} marker-end={`url(#${marker})`} />
+						{/each}
+					{/if}
+					{#each rows as row (row.task.id)}
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<g
-							class="gantt-bar-group"
-							class:gantt-bar-group--clickable={!!onTaskClick}
-							role={onTaskClick ? 'button' : undefined}
-							tabindex={onTaskClick ? 0 : undefined}
-							aria-label={onTaskClick ? ariaLabelForTask(layout) : undefined}
-							onclick={() => onTaskClick && handleClick(layout.task)}
-							onkeydown={(event) => onTaskClick && handleKey(event, layout.task)}
-						>
-							<rect
-								class="gantt-bar"
-								x={layout.x}
-								y={layout.y}
-								width={layout.width}
-								height={rowHeight - 12}
-								rx="4"
-								style={layout.task.color ? `fill: ${layout.task.color};` : ''}
-							/>
-							{#if showProgress && layout.progressWidth > 0}
-								<rect
-									class="gantt-bar-progress"
-									x={layout.x}
-									y={layout.y}
-									width={layout.progressWidth}
-									height={rowHeight - 12}
-									rx="4"
-								/>
+						<g class={row.task.isMilestone ? 'gantt-milestone' : 'gantt-bar-group'}
+							style:fill={row.task.color} role={onTaskClick ? 'button' : undefined}
+							tabindex={onTaskClick ? 0 : undefined} aria-label={onTaskClick ? row.label : undefined}
+							onclick={() => onTaskClick?.(row.task)}
+							onkeydown={event => {
+								if (onTaskClick && ['Enter', ' '].includes(event.key)) {
+									event.preventDefault();
+									onTaskClick(row.task);
+								}
+							}}>
+							<title>{row.label}</title>
+							{#if row.task.isMilestone}
+								<polygon transform={`translate(${row.x + dayWidth / 2},${row.y})`} points="0,-9 9,0 0,9 -9,0" />
+							{:else}
+								<rect class="gantt-bar" x={row.x} y={row.y - rowHeight / 2 + 6} width={row.width} height={rowHeight - 12} rx="4" />
+								{#if showProgress && row.progress}
+									<rect class="gantt-bar-progress" x={row.x} y={row.y - rowHeight / 2 + 6} width={row.width * row.progress / 100} height={rowHeight - 12} rx="4" />
+								{/if}
 							{/if}
 						</g>
-					{/if}
-				</g>
-			{/each}
-		</svg>
-	</div>
+					{/each}
+				</svg>
+			</div>
+		</div>
+	{/if}
 </div>
 
 <style>
 	.gantt {
-		display: grid;
-		grid-template-columns: var(--gantt-label-width, 220px) 1fr;
-		border: 1px solid var(--gantt-border, color-mix(in srgb, currentColor 12%, transparent));
+		container-type: inline-size;
+		color-scheme: light dark;
+		--rule: var(--gantt-border, light-dark(#dbe2e4, #39455a));
+		--paper: var(--gantt-labels-bg, light-dark(#f4f7f6, #182438));
+		--accent: var(--gantt-accent, light-dark(#146858, #70dcc4));
+		background: var(--gantt-bg, light-dark(#fff, #0f172a));
+		color: var(--gantt-fg, light-dark(#142d2a, #f1f5f9));
+		border: 1px solid var(--rule);
 		border-radius: 12px;
 		overflow: hidden;
-		background: var(--gantt-bg, #ffffff);
-		color: var(--gantt-fg, #0f172a);
-		font-family: inherit;
+		font: 0.875rem/1.35 system-ui, sans-serif;
 	}
-
-	.gantt-labels {
-		display: flex;
-		flex-direction: column;
-		border-right: 1px solid var(--gantt-border, rgba(15, 23, 42, 0.08));
-		background: var(--gantt-labels-bg, #f8fafc);
+	:global([data-theme='light']) .gantt { color-scheme: light; }
+	:global([data-theme='dark']) .gantt { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .gantt { color-scheme: light; }
+	.tools, p { padding: 0.75rem; margin: 0; }
+	.tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; background: var(--paper); }
+	button { cursor: pointer; background: transparent; color: inherit; font: inherit; text-align: left; border: 0; }
+	.tools button { border: 1px solid; color: var(--accent); font-weight: 600; padding: 0.55rem 0.8rem; border-radius: 2rem; }
+	button:hover { text-decoration: underline; }
+	:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+	ul { list-style: none; padding: 0; margin: 0; }
+	li, .heading { box-sizing: border-box; border-top: 1px solid var(--rule); }
+	li span, strong { display: block; }
+	li span { color: var(--gantt-muted, light-dark(#405956, #c7d1dd)); font-size: 0.8125rem; }
+	.tools button:disabled { visibility: hidden; }
+	.plan li, .pending li, li button { padding: 0.8rem; overflow-wrap: anywhere; }
+	.plan li:has(button) { padding: 0; }
+	li button { width: 100%; }
+	.details { margin-top: 0.3rem; }
+	.plan .heading, .plan .gantt-scroll, .pending .heading, .pending .gantt-scroll { display: none; }
+	.chart, .pending { grid-template-columns: min(var(--labels), 42%) minmax(0, 1fr); }
+	.chart { display: grid; }
+	/* Match the timeline before scripts measure the width. Without scripting keep the list. */
+	@media (scripting: enabled) {
+		@container (min-width: 600px) {
+			.pending { display: grid; }
+			.pending .heading, .pending .gantt-scroll { display: block; }
+			.pending li { height: var(--row); padding: 0 0.6rem; align-content: center; overflow: hidden; line-height: 1.15; white-space: nowrap; }
+			.pending .details { display: none; }
+		}
 	}
-
-	.gantt-labels-header {
-		height: var(--gantt-header-height, 56px);
-		display: flex;
-		align-items: end;
-		padding: 0 1rem 0.75rem;
-		font-size: 0.75rem;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: var(--gantt-muted, #64748b);
-		border-bottom: 1px solid var(--gantt-border, rgba(15, 23, 42, 0.08));
-	}
-
-	.gantt-labels-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-
-	.gantt-label-row {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		padding: 0 1rem;
-		border-bottom: 1px solid var(--gantt-row-line, rgba(15, 23, 42, 0.04));
-		min-width: 0;
-	}
-
-	.gantt-label-name {
-		font-size: 0.875rem;
-		font-weight: 600;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.gantt-label-assignee {
-		font-size: 0.6875rem;
-		color: var(--gantt-muted, #64748b);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
+	.names { min-width: 0; }
+	.chart .names { border-right: 1px solid var(--rule); min-width: 0; background: var(--paper); }
+	.heading { height: var(--head); padding: 1rem 0.6rem; font-weight: bold; }
+	.chart li { position: relative; height: var(--row); display: flex; flex-direction: column; justify-content: center; padding-inline: 0.6rem; line-height: 1.15; }
+	.chart strong, .chart span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.chart .details { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 	.gantt-scroll {
 		overflow-x: auto;
-		overflow-y: hidden;
+		background: repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--rule) calc(var(--row) - 1px) var(--row))
+			0 var(--head) / 100% calc(100% - var(--head)) no-repeat;
 	}
-
-	.gantt-scroll:focus-visible {
-		outline: 2px solid var(--gantt-accent, #146ef5);
-		outline-offset: -2px;
-	}
-
-	.gantt-svg {
-		display: block;
-	}
-
-	.gantt-weekend {
-		fill: var(--gantt-weekend, rgba(15, 23, 42, 0.05));
-	}
-
-	.gantt-row-line,
-	.gantt-day-tick {
-		stroke: var(--gantt-row-line, rgba(15, 23, 42, 0.06));
-		stroke-width: 1;
-	}
-
-	.gantt-day-tick--weekend {
-		stroke: var(--gantt-row-line-strong, rgba(15, 23, 42, 0.12));
-	}
-
-	.gantt-day-label {
-		fill: var(--gantt-muted, #64748b);
-		font-size: 10px;
-		font-weight: 500;
-	}
-
-	.gantt-month-label {
-		fill: var(--gantt-fg, #0f172a);
-		font-size: 11px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
-
-	.gantt-month-divider {
-		stroke: var(--gantt-row-line-strong, rgba(15, 23, 42, 0.1));
-		stroke-width: 1;
-	}
-
-	.gantt-today line {
-		stroke: var(--gantt-today, #ef4444);
-		stroke-width: 1.5;
-		stroke-dasharray: 4 3;
-	}
-
-	.gantt-today-label {
-		fill: var(--gantt-today, #ef4444);
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.08em;
-	}
-
-	.gantt-dependency {
-		fill: none;
-		stroke: var(--gantt-dependency, color-mix(in srgb, currentColor 35%, transparent));
-		stroke-width: 1.5;
-	}
-
-	.gantt-arrowhead-path {
-		fill: var(--gantt-dependency, color-mix(in srgb, currentColor 45%, transparent));
-	}
-
-	.gantt-bar {
-		fill: var(--gantt-bar, #146ef5);
-		transition: filter 0.15s ease;
-	}
-
-	.gantt-bar-progress {
-		fill: var(--gantt-bar-progress, color-mix(in srgb, currentColor 22%, transparent));
-		pointer-events: none;
-	}
-
-	.gantt-milestone polygon {
-		fill: var(--gantt-bar, #f59e0b);
-		stroke: var(--gantt-bg, #ffffff);
-		stroke-width: 2;
-		transition: filter 0.15s ease;
-	}
-
-	.gantt-bar-group--clickable,
-	.gantt-milestone--clickable {
-		cursor: pointer;
-	}
-
-	.gantt-bar-group--clickable:hover .gantt-bar,
-	.gantt-bar-group--clickable:focus-visible .gantt-bar,
-	.gantt-milestone--clickable:hover polygon,
-	.gantt-milestone--clickable:focus-visible polygon {
-		filter: brightness(1.08);
-	}
-
-	.gantt-bar-group--clickable:focus-visible,
-	.gantt-milestone--clickable:focus-visible {
-		outline: 2px solid var(--gantt-accent, #146ef5);
-		outline-offset: 2px;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.gantt {
-			--gantt-bg: #0f172a;
-			--gantt-fg: #e2e8f0;
-			--gantt-muted: #94a3b8;
-			--gantt-border: rgba(148, 163, 184, 0.18);
-			--gantt-labels-bg: #111c33;
-			--gantt-row-line: rgba(148, 163, 184, 0.1);
-			--gantt-row-line-strong: rgba(148, 163, 184, 0.22);
-			--gantt-weekend: rgba(148, 163, 184, 0.08);
-			--gantt-bar: #60a5fa;
-			--gantt-bar-progress: rgba(15, 23, 42, 0.45);
-			--gantt-today: #fca5a5;
-			--gantt-dependency: rgba(148, 163, 184, 0.55);
-			--gantt-accent: #60a5fa;
-		}
-	}
-
-	:global(.dark) .gantt {
-		--gantt-bg: #0f172a;
-		--gantt-fg: #e2e8f0;
-		--gantt-muted: #94a3b8;
-		--gantt-border: rgba(148, 163, 184, 0.18);
-		--gantt-labels-bg: #111c33;
-		--gantt-row-line: rgba(148, 163, 184, 0.1);
-		--gantt-row-line-strong: rgba(148, 163, 184, 0.22);
-		--gantt-weekend: rgba(148, 163, 184, 0.08);
-		--gantt-bar: #60a5fa;
-		--gantt-bar-progress: rgba(15, 23, 42, 0.45);
-		--gantt-today: #fca5a5;
-		--gantt-dependency: rgba(148, 163, 184, 0.55);
-		--gantt-accent: #60a5fa;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.gantt-bar,
-		.gantt-milestone polygon {
-			transition: none;
-		}
-	}
-
-	@media (max-width: 640px) {
-		.gantt {
-			grid-template-columns: 140px 1fr;
-		}
-	}
+	svg { display: block; max-width: none; }
+	text { fill: currentColor; font-size: 12px; text-anchor: middle; }
+	.gantt-weekend { fill: var(--gantt-weekend, light-dark(#eff3f2, #243349)); }
+	.gantt-today { fill: var(--gantt-today, light-dark(#b02d30, #ffac95)); }
+	.gantt-today path { stroke: var(--gantt-today, light-dark(#b02d30, #ffac95)); stroke-dasharray: 4 3; }
+	.gantt-dependency { fill: none; stroke: var(--gantt-dependency, currentColor); stroke-width: 1.4; }
+	.gantt-bar-group { fill: var(--gantt-bar, var(--accent)); }
+	.gantt-bar-progress { fill: var(--gantt-bar-progress, #00182066); }
+	.gantt-milestone { fill: var(--gantt-milestone, light-dark(#b34027, #ff9570)); }
+	g[role='button'] { cursor: pointer; }
+	g[role='button']:is(:hover, :focus-visible) { stroke: currentColor; stroke-width: 2; }
 </style>

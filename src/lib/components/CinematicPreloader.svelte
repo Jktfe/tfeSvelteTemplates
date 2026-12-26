@@ -1,157 +1,163 @@
 <!--
-  ============================================================
-  CinematicPreloader - Gold-Standard Curtain Reveal
-  ============================================================
+  CinematicPreloader — an old film countdown, 3, 2, 1, and then the curtain
+  lifts on your page. A click or any key skips it.
 
-  🎯 WHAT IT DOES
-  A premium loading screen that counts to 100%, then executes a 
-  perfectly eased "curtain" reveal of the main content. Designed 
-  to be the definitive, copy-paste solution for Awwwards-style 
-  site entries.
+  It's an opening, not a loading bar: your page is there underneath from the start.
+  CSS runs the whole thing, so the curtain always lifts, even if JavaScript fails.
 
-  ✨ FEATURES
-  • Svelte-driven counter (0-100) with configurable duration
-  • Staggered exit animations (counter fades, then curtain rises)
-  • Dynamic custom cubic-bezier easing for the curtain
-  • Accessibly manages focus and screen reader visibility
+  Screen readers go straight to your page. So do people who prefer less motion.
 
-  📦 DEPENDENCIES
-  None. Svelte 5 + CSS.
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with <CinematicPreloader>your page</CinematicPreloader>.
 -->
-
-<script lang="ts">
-	import { onMount } from 'svelte';
+<script lang="ts" module>
 	import type { Snippet } from 'svelte';
 
-	interface Props {
-		duration?: number; // How long the counter takes (ms)
-		color?: string; // Curtain color
-		class?: string;
+	export interface CinematicPreloaderProps {
+		/** Your page. */
 		children: Snippet;
+		/** How long the countdown lasts, in milliseconds. */
+		duration?: number;
+		/** Colour of the curtain. The numbers are white, so pick a dark one. */
+		color?: string;
 	}
-
-	let {
-		duration = 2000,
-		color = '#0f172a', // Default dark slate
-		class: className = '',
-		children
-	}: Props = $props();
-
-	let progress = $state(0);
-	let phase = $state<'counting' | 'fading' | 'revealing' | 'done'>('counting');
-	let reduceMotion = false;
-
-	onMount(() => {
-		reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		
-		if (reduceMotion) {
-			phase = 'done';
-			return;
-		}
-
-		let startTime: number | null = null;
-		let animationFrame: number;
-
-		const animateCount = (timestamp: number) => {
-			if (!startTime) startTime = timestamp;
-			const elapsed = timestamp - startTime;
-			const t = Math.min(elapsed / duration, 1);
-			
-			// Ease out quad for the counter (starts fast, slows down at 99%)
-			const easeOut = t * (2 - t);
-			progress = Math.floor(easeOut * 100);
-
-			if (t < 1) {
-				animationFrame = requestAnimationFrame(animateCount);
-			} else {
-				// Step 1: Fade out the counter text
-				phase = 'fading';
-				setTimeout(() => {
-					// Step 2: Lift the curtain
-					phase = 'revealing';
-					setTimeout(() => {
-						// Step 3: Remove from DOM
-						phase = 'done';
-					}, 1000); // Wait for curtain transition
-				}, 400); // Wait for text fade
-			}
-		};
-
-		animationFrame = requestAnimationFrame(animateCount);
-		return () => cancelAnimationFrame(animationFrame);
-	});
 </script>
 
-<!-- Render the main content behind the curtain -->
-<div class="preloader-content-wrapper" aria-hidden={phase !== 'done'}>
-	{@render children()}
-</div>
+<script lang="ts">
+	import { fly } from 'svelte/transition';
 
-<!-- The Curtain -->
-{#if phase !== 'done'}
-	<div 
-		class="cinematic-curtain {className} phase-{phase}" 
-		style:--curtain-bg={color}
-		role="alert"
-		aria-busy="true"
-		aria-live="assertive"
+	let { children, duration = 2400, color = '#18181b' }: CinematicPreloaderProps = $props();
+
+	let curtain = $state<HTMLElement>();
+	let skipped = $state(false);
+	let lifted = $state(false);
+
+	/** Any key skips the countdown. Enter and Space mustn't also press a button you can't see. */
+	function onkey(event: KeyboardEvent) {
+		// No animation means no curtain in the way, as for people who prefer less motion.
+		if (!curtain?.getAnimations().length) return;
+		if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+		if (event.type === 'keydown' && !event.repeat) skipped = true;
+	}
+</script>
+
+<svelte:window onkeydown={onkey} onkeyup={onkey} />
+
+{@render children()}
+
+{#if !skipped && !lifted}
+	<div
+		bind:this={curtain}
+		class="curtain"
+		aria-hidden="true"
+		role="presentation"
+		style:--color={color}
+		style:--duration="{duration}ms"
+		onclick={() => (skipped = true)}
+		onanimationend={(event) => event.target === event.currentTarget && (lifted = true)}
+		out:fly={{ y: '-100%', opacity: 1, duration: lifted ? 0 : 500 }}
 	>
-		<div class="counter-text">
-			<span class="sr-only">Loading... </span>
-			{progress}%
+		<div class="film">
+			<span>3</span>
+			<span>2</span>
+			<span>1</span>
 		</div>
 	</div>
 {/if}
 
 <style>
-	.preloader-content-wrapper {
-		/* Content sits normally, aria-hidden handles SRs while loading */
-		width: 100%;
-		height: 100%;
+	/* Tells the browser that --sweep is an angle, so it can animate it. */
+	@property --sweep {
+		syntax: '<angle>';
+		inherits: false;
+		initial-value: 0deg;
 	}
 
-	.cinematic-curtain {
+	.curtain {
 		position: fixed;
 		inset: 0;
 		z-index: 9999;
-		background-color: var(--curtain-bg);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		transform-origin: top;
-		/* The classic Expo/Cubic reveal easing */
-		transition: transform 1s cubic-bezier(0.76, 0, 0.24, 1);
-		will-change: transform;
-	}
-
-	.counter-text {
-		color: #f8fafc;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: clamp(3rem, 8vw, 8rem);
-		font-weight: 300;
-		letter-spacing: -0.05em;
-		transition: opacity 0.4s ease, transform 0.4s ease;
-		will-change: opacity, transform;
-	}
-
-	/* Fading Phase: Hide the text before the curtain moves */
-	.cinematic-curtain.phase-fading .counter-text,
-	.cinematic-curtain.phase-revealing .counter-text {
-		opacity: 0;
-		transform: translateY(-20px);
-	}
-
-	/* Revealing Phase: Slide the curtain UP and OUT */
-	.cinematic-curtain.phase-revealing {
-		transform: translateY(-100%);
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px; height: 1px;
-		padding: 0; margin: -1px;
+		container-type: size; /* So the ring and numbers can be sized to fit the curtain. */
 		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
+		background: var(--color);
+		color: white;
+		cursor: pointer;
+
+		/* Its normal place is off the top of the screen. Only the animation holds it down,
+		   so if animations are switched off, your page isn't covered. */
+		translate: 0 -100%;
+		animation: lift 0.9s var(--duration) cubic-bezier(0.76, 0, 0.24, 1) both;
+	}
+
+	@keyframes lift {
+		from {
+			translate: 0;
+		}
+	}
+
+	/* The cross-hairs, and a hand that sweeps round once for each number. */
+	.film {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		background:
+			linear-gradient(rgb(255 255 255 / 0.25) 0 0) center / 100% 2px no-repeat,
+			linear-gradient(rgb(255 255 255 / 0.25) 0 0) center / 2px 100% no-repeat,
+			conic-gradient(rgb(255 255 255 / 0.14) var(--sweep), transparent 0);
+		animation: sweep calc(var(--duration) / 3) linear 3;
+	}
+
+	@keyframes sweep {
+		to {
+			--sweep: 360deg;
+		}
+	}
+
+	/* Two rings around the number. */
+	.film::before {
+		content: '';
+		grid-area: 1 / 1;
+		width: 80cqmin;
+		aspect-ratio: 1;
+		border: 3px double rgb(255 255 255 / 0.6);
+		border-radius: 50%;
+		outline: 3px solid rgb(255 255 255 / 0.6);
+		outline-offset: -5cqmin;
+	}
+
+	span {
+		grid-area: 1 / 1;
+		font: 700 45cqmin / 1 Georgia, serif;
+		opacity: 0;
+		animation: show calc(var(--duration) / 3) step-end;
+	}
+
+	span:nth-of-type(2) {
+		animation-delay: calc(var(--duration) / 3);
+	}
+
+	span:nth-of-type(3) {
+		animation-delay: calc(var(--duration) / 3 * 2);
+		animation-fill-mode: forwards; /* The 1 stays up as the curtain lifts. */
+	}
+
+	@keyframes show {
+		from,
+		to {
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.curtain {
+			display: none;
+		}
+	}
+
+	@media print {
+		.curtain {
+			display: none;
+		}
 	}
 </style>

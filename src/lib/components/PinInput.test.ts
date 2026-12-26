@@ -1,155 +1,104 @@
-/**
- * ============================================================
- * PinInput Tests
- * ============================================================
- *
- * Verifies the segmented OTP input renders the right number of
- * cells, auto-advances on typing, jumps back on Backspace, and
- * distributes pastes across all cells. Mask + numeric filter
- * tested at the value/DOM level.
- *
- * Run: bun run test src/lib/components/PinInput.test.ts
- * ============================================================
- */
-
-import { render, screen } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/svelte';
 import PinInput from './PinInput.svelte';
 
-function getCells(container: HTMLElement): HTMLInputElement[] {
-	return Array.from(container.querySelectorAll('input.pin-cell')) as HTMLInputElement[];
-}
+const setup = (props = {}) => {
+	const { container, rerender } = render(PinInput, { label: 'Code', ...props });
+	return { container, rerender, box: container.querySelector('input')! };
+};
 
 describe('PinInput', () => {
-	it('renders default 4 cells', () => {
-		const { container } = render(PinInput);
-		expect(getCells(container).length).toBe(4);
+	it('draws a square for each character, and joins the label to the box', () => {
+		const { container, box } = setup({ length: 4, id: 'mine' });
+		expect(container.querySelectorAll('.squares span')).toHaveLength(4);
+		expect(box.id).toBe('mine');
+		expect(container.querySelector('label')!.htmlFor).toBe('mine');
 	});
 
-	it('renders custom length (6 cells)', () => {
-		const { container } = render(PinInput, { props: { length: 6 } });
-		expect(getCells(container).length).toBe(6);
-	});
-
-	it('typing a digit auto-advances focus to the next cell', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4 } });
-		const cells = getCells(container);
-		cells[0].focus();
-		await user.keyboard('1');
-		expect(cells[1]).toHaveFocus();
-		expect(cells[0].value).toBe('1');
-	});
-
-	it('Backspace on an empty cell jumps to and clears the previous cell', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4, value: '12' } });
-		const cells = getCells(container);
-		// Cell index 2 is empty after value='12'
-		cells[2].focus();
-		await user.keyboard('{Backspace}');
-		expect(cells[1]).toHaveFocus();
-		expect(cells[1].value).toBe('');
-	});
-
-	it('paste distributes characters across cells', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 6 } });
-		const cells = getCells(container);
-		cells[0].focus();
-		await user.paste('123456');
-		expect(cells[0].value).toBe('1');
-		expect(cells[1].value).toBe('2');
-		expect(cells[2].value).toBe('3');
-		expect(cells[3].value).toBe('4');
-		expect(cells[4].value).toBe('5');
-		expect(cells[5].value).toBe('6');
-	});
-
-	it('numeric mode rejects non-digit characters', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4, type: 'numeric' } });
-		const cells = getCells(container);
-		cells[0].focus();
-		await user.keyboard('a');
-		expect(cells[0].value).toBe('');
-		// Focus should NOT have advanced because the character was rejected
-		expect(cells[0]).toHaveFocus();
-	});
-
-	it('alphanumeric mode accepts letters and digits', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4, type: 'alphanumeric' } });
-		const cells = getCells(container);
-		cells[0].focus();
-		await user.keyboard('A');
-		expect(cells[0].value).toBe('A');
-		expect(cells[1]).toHaveFocus();
-	});
-
-	it('mask renders cells as password inputs (browser draws bullets)', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4, mask: true } });
-		const cells = getCells(container);
-		// All cells should be type="password" so the browser masks the glyph
-		for (const cell of cells) {
-			expect(cell.type).toBe('password');
-		}
-		// Underlying value is preserved (so the consumer can verify the code)
-		cells[0].focus();
-		await user.keyboard('5');
-		expect(cells[0].value).toBe('5');
-	});
-
-	it('onComplete fires once when all cells are filled', async () => {
-		const user = userEvent.setup();
+	it('runs onComplete once for each finished code', async () => {
 		const onComplete = vi.fn();
-		const { container } = render(PinInput, {
-			props: { length: 4, onComplete }
-		});
-		const cells = getCells(container);
-		cells[0].focus();
-		await user.keyboard('1234');
-		expect(onComplete).toHaveBeenCalledTimes(1);
-		expect(onComplete).toHaveBeenCalledWith('1234');
+		const { box } = setup({ length: 3, onComplete });
+		for (const text of ['4', '48', '482', '48', '483']) await fireEvent.input(box, { target: { value: text } });
+		expect(onComplete.mock.calls).toEqual([['482'], ['483']]);
 	});
 
-	it('disabled prevents input changes', async () => {
-		const user = userEvent.setup();
-		const { container } = render(PinInput, { props: { length: 4, disabled: true } });
-		const cells = getCells(container);
-		expect(cells[0].disabled).toBe(true);
-		await user.click(cells[0]);
-		await user.keyboard('5');
-		expect(cells[0].value).toBe('');
+	it('waits for a Japanese keyboard to finish', async () => {
+		const { box } = setup();
+		await fireEvent.input(box, { target: { value: '４' }, isComposing: true });
+		expect(box.value).toBe('４');
+		await fireEvent.compositionEnd(box);
+		expect(box.value).toBe('4');
 	});
 
-	it('applies size class on the wrapper', () => {
-		const { container } = render(PinInput, { props: { size: 'lg' } });
-		const wrapper = container.querySelector('.pin-input');
-		expect(wrapper?.className).toContain('pin-input-lg');
+	it('takes letters only when asked', async () => {
+		const digits = setup().box;
+		await fireEvent.input(digits, { target: { value: 'a1' } });
+		expect(digits.value).toBe('');
+		const both = setup({ letters: true }).box;
+		await fireEvent.input(both, { target: { value: 'a1' } });
+		expect(both.value).toBe('a1');
+		expect(both.inputMode).toBe('text');
 	});
 
-	it('initial value prop populates the cells', () => {
-		const { container } = render(PinInput, { props: { length: 4, value: '42' } });
-		const cells = getCells(container);
-		expect(cells[0].value).toBe('4');
-		expect(cells[1].value).toBe('2');
-		expect(cells[2].value).toBe('');
-		expect(cells[3].value).toBe('');
+	it('shows a code set from outside, without running onComplete', async () => {
+		const onComplete = vi.fn();
+		const { box, rerender } = setup({ onComplete });
+		await rerender({ value: '123456' });
+		expect(box.value).toBe('123456');
+		expect(onComplete).not.toHaveBeenCalled();
 	});
 
-	it('exposes group role with aria-label for screen readers', () => {
-		render(PinInput, { props: { ariaLabel: 'Two-factor code' } });
-		const group = screen.getByRole('group', { name: 'Two-factor code' });
-		expect(group).toBeInTheDocument();
-	});
+	const change = (box: HTMLInputElement, value: string, inputType: string) => fireEvent.input(box, { target: { value }, inputType });
 
-	it('numeric mode sets inputmode=numeric on each cell', () => {
-		const { container } = render(PinInput, { props: { length: 4, type: 'numeric' } });
-		for (const cell of getCells(container)) {
-			expect(cell.getAttribute('inputmode')).toBe('numeric');
+	it('lets people rub out a code that was too long to begin with', async () => {
+		const { box } = setup({ length: 4, value: '12345678' });
+		for (const text of ['1234567', '123456', '12345']) {
+			await change(box, text, 'deleteContentBackward');
+			expect(box.value).toBe(text);
 		}
+		await change(box, '123456', 'insertText');
+		expect(box.value).toBe('12345');
+	});
+
+	it('keeps a letter out, even when it is typed over some digits', async () => {
+		const { box } = setup({ value: '4829' });
+		await change(box, '4x9', 'insertText');
+		expect(box.value).toBe('4829');
+		await change(box, 'x', 'insertText');
+		expect(box.value).toBe('4829');
+	});
+
+	it('goes back to the start in a form, even if it was added after the page loaded', async () => {
+		const form = document.body.appendChild(document.createElement('form'));
+		render(PinInput, { target: form, props: { label: 'Code', value: '12' } });
+		const box = form.querySelector('input')!;
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(box.value).toBe('12');
+		await change(box, '123', 'insertText');
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(box.value).toBe('12');
+		form.remove();
+	});
+
+	it('is empty when a database sends null', async () => {
+		const { box } = setup({ value: null });
+		expect(box.value).toBe('');
+		await change(box, 'x', 'insertText');
+		expect(box.value).toBe('');
+		await change(box, '4', 'insertText');
+		expect(box.value).toBe('4');
+	});
+
+	it('goes back to the code it started with when a form is reset', async () => {
+		const form = document.body.appendChild(document.createElement('form'));
+		const { container } = render(PinInput, { target: form, props: { label: 'Code', value: '12' } });
+		const box = container.querySelector('input') ?? form.querySelector('input')!;
+		await fireEvent.input(box, { target: { value: '1234' } });
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(box.value).toBe('12');
+		form.remove();
 	});
 });

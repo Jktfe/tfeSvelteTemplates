@@ -1,412 +1,174 @@
-/**
- * ============================================================
- * ExpandableSankey Tests
- * ============================================================
- *
- * These tests verify that ExpandableSankey renders and behaves correctly.
- *
- * What we're checking:
- *   - It renders without crashing
- *   - Container structure is correct
- *   - Props are applied correctly (height, class)
- *   - Unovis components are mounted
- *   - Accessibility attributes are present
- *
- * Note: ExpandableSankey uses Unovis which handles complex SVG rendering
- * internally. We focus on container structure and prop application.
- * Full interaction testing (click to expand) is best done manually
- * due to Unovis's internal event handling.
- *
- * Run these tests:
- *   bun run test                           - Run once
- *   bun run test:watch                     - Watch mode
- *   bun run test -- ExpandableSankey       - Just this file
- *
- * ============================================================
- */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ExpandableSankey, { type SankeyLink, type SankeyNode } from './ExpandableSankey.svelte';
 
-import { render } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
-import ExpandableSankey from './ExpandableSankey.svelte';
-
-// Sample data for testing - minimal hierarchical structure
-const sampleNodes = [
-	{ id: 'source', label: 'Source', color: '#6366f1' },
-	{ id: 'category-a', label: 'Category A', color: '#8B4513', expandable: true },
-	{ id: 'category-b', label: 'Category B', color: '#FFD700' },
-	{ id: 'child-a1', label: 'Child A1', color: '#8B4513', parent: 'category-a' },
-	{ id: 'destination', label: 'Destination', color: '#32CD32' }
+const nodes: SankeyNode[] = [
+	{ id: 'day', label: 'Day' },
+	{ id: 'phone', label: 'Phone' },
+	{ id: 'dogs', label: 'Dogs', parent: 'phone' },
+	{ id: 'calls', label: 'Calls', parent: 'phone' },
+	{ id: 'mum', label: 'Mum', parent: 'calls' },
+	{ id: 'bank', label: 'Bank', parent: 'calls' },
+	{ id: 'good', label: 'Good' },
+	{ id: 'bad', label: 'Bad' }
+];
+const links: SankeyLink[] = [
+	{ source: 'day', target: 'dogs', value: 30 },
+	{ source: 'dogs', target: 'good', value: 30 },
+	{ source: 'day', target: 'mum', value: 20 },
+	{ source: 'mum', target: 'good', value: 20 },
+	{ source: 'day', target: 'bank', value: 10 },
+	{ source: 'bank', target: 'bad', value: 10 }
 ];
 
-const sampleLinks = [
-	{ source: 'source', target: 'category-a', value: 30 },
-	{ source: 'source', target: 'category-b', value: 20 },
-	{ source: 'category-a', target: 'child-a1', value: 30 },
-	{ source: 'category-a', target: 'destination', value: 30 },
-	{ source: 'child-a1', target: 'destination', value: 30 },
-	{ source: 'category-b', target: 'destination', value: 20 }
-];
+const show = (props: Partial<{ nodes: SankeyNode[]; links: SankeyLink[]; format: (value: number) => string }> = {}) =>
+	render(ExpandableSankey, { nodes, links, label: 'My day', ...props });
+/** Every box people can see, with its total, such as "Phone 60". */
+const boxes = () => [...document.querySelectorAll('.words')].map((el) => el.textContent!.trim());
+/** Every band, in words. */
+const bands = () => [...document.querySelectorAll('title')].map((el) => el.textContent);
+const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-// Minimal data for edge case testing
-const minimalNodes = [
-	{ id: 'a', label: 'Node A', color: '#ff0000' },
-	{ id: 'b', label: 'Node B', color: '#00ff00' }
-];
-
-const minimalLinks = [{ source: 'a', target: 'b', value: 100 }];
+afterEach(() => vi.restoreAllMocks());
 
 describe('ExpandableSankey', () => {
-	// =========================================================================
-	// Basic Rendering Tests
-	// =========================================================================
+	it('adds up what’s inside a closed box', () => {
+		show();
+		expect(boxes()).toEqual(['Day 60', 'Phone 60', 'Good 50', 'Bad 10']);
+		expect(bands()).toEqual(['Day to Phone: 60', 'Phone to Good: 50', 'Phone to Bad: 10']);
+	});
 
-	it('renders without crashing', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
+	it('opens and closes, one box inside another, and the totals always agree', async () => {
+		show();
+		await press(/^Phone/);
+		expect(boxes()).toEqual(['Day 60', 'Phone 60', 'Dogs 30', 'Calls 30', 'Good 50', 'Bad 10']);
+		expect(bands()).toContain('Phone to Calls: 30');
+		expect(bands()).toContain('Calls to Bad: 10');
+		await press(/^Calls/);
+		expect(boxes()).toEqual(['Day 60', 'Phone 60', 'Dogs 30', 'Calls 30', 'Mum 20', 'Bank 10', 'Good 50', 'Bad 10']);
+		expect(screen.getByRole('button', { name: /^Calls/ })).toHaveAttribute('aria-expanded', 'true');
+		await press(/^Phone/);
+		expect(boxes()).toEqual(['Day 60', 'Phone 60', 'Good 50', 'Bad 10']);
+	});
+
+	it('starts open if you say so', () => {
+		show({ nodes: nodes.map((node) => (node.id === 'phone' ? { ...node, expanded: true } : node)) });
+		expect(boxes()).toContain('Dogs 30');
+		expect(screen.getByRole('button', { name: /^Phone/ })).toHaveAttribute('aria-expanded', 'true');
+	});
+
+	it('only makes a button of a box with something inside it', () => {
+		show();
+		expect(screen.getAllByRole('button')).toHaveLength(1);
+	});
+
+	it('says where each box went, for people who can’t see the bands', () => {
+		show();
+		const lists = screen.getAllByRole('list', { name: 'Where it went' });
+		expect(lists.map((list) => list.textContent!.trim())).toEqual(['Phone 60', 'Good 50Bad 10']);
+	});
+
+	it('writes numbers your way', () => {
+		show({ format: (value) => `£${value}` });
+		expect(boxes()[0]).toBe('Day £60');
+		expect(bands()[0]).toBe('Day to Phone: £60');
+	});
+
+	it('takes amounts for a box and for what’s inside it, as long as they lead on from each other', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		show({
+			nodes: [{ id: 'coal', label: 'Coal' }, { id: 'a', label: 'A', parent: 'coal' }, { id: 'in', label: 'In' }, { id: 'out', label: 'Out' }],
+			links: [
+				{ source: 'in', target: 'coal', value: 8 },
+				{ source: 'coal', target: 'a', value: 8 },
+				{ source: 'a', target: 'out', value: 8 }
+			]
 		});
-		expect(container).toBeTruthy();
+		expect(boxes()).toEqual(['Coal 8', 'In 8', 'Out 8']);
+		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it('renders with minimal data', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: minimalNodes, links: minimalLinks }
+	it('warns you about an old total that would be counted twice', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		show({ links: [...links, { source: 'phone', target: 'good', value: 50 }] });
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('"phone" to "good" may be counted twice'));
+	});
+
+	it('warns you when the two are inside different boxes at both ends', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const inner = [...nodes, { id: 'laughs', label: 'Laughs', parent: 'good' }];
+		show({ nodes: inner, links: [{ source: 'phone', target: 'good', value: 5 }, { source: 'dogs', target: 'laughs', value: 5 }] });
+		expect(warn).toHaveBeenCalledOnce();
+	});
+
+	it('copes with circles, missing boxes, noughts and nothing at all', () => {
+		show({ links: [...links, { source: 'good', target: 'day', value: 5 }, { source: 'day', target: 'nowhere', value: 5 }, { source: 'day', target: 'bad', value: 0 }] });
+		expect(document.body.innerHTML).not.toContain('NaN');
+		show({ nodes: [], links: [] });
+		show({ links: [] });
+		expect(document.body.innerHTML).not.toMatch(/NaN|Infinity/);
+	});
+
+	it('keeps the total of a group that nothing leads to', async () => {
+		show({
+			nodes: [{ id: 'coal', label: 'Coal' }, { id: 'a', label: 'Plant A', parent: 'coal' }, { id: 'b', label: 'Plant B', parent: 'coal' }, { id: 'homes', label: 'Homes' }],
+			links: [{ source: 'a', target: 'homes', value: 6 }, { source: 'b', target: 'homes', value: 6 }]
 		});
-		expect(container).toBeTruthy();
+		expect(boxes()).toEqual(['Coal 12', 'Homes 12']);
+		await press(/^Coal/);
+		expect(boxes()).toEqual(['Coal 12', 'Plant A 6', 'Plant B 6', 'Homes 12']);
+		expect(bands()).toEqual(['Coal to Plant A: 6', 'Plant A to Homes: 6', 'Coal to Plant B: 6', 'Plant B to Homes: 6']);
 	});
 
-	// =========================================================================
-	// Container Structure Tests
-	// =========================================================================
-
-	it('has outer container div', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
+	it('leaves out a link that goes back, says so, and leaves the rest where it was', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		show({
+			nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id.toUpperCase() })),
+			links: [
+				{ source: 'a', target: 'b', value: 5 },
+				{ source: 'b', target: 'c', value: 5 },
+				{ source: 'c', target: 'a', value: 5 },
+				{ source: 'c', target: 'd', value: 5 }
+			]
 		});
-		const wrapper = container.querySelector('div');
-		expect(wrapper).toBeInTheDocument();
+		expect(bands()).toEqual(['A to B: 5', 'B to C: 5', 'C to D: 5']);
+		expect([...document.querySelectorAll<HTMLElement>('.box')].map((box) => parseFloat(box.style.getPropertyValue('--x')).toFixed())).toEqual(['0', '33', '67', '100']);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('"c" to "a" goes back'));
 	});
 
-	it('container has sankey-container class', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
+	it('gives every box the same total open or closed, with groups at the start, in the middle and at the end', async () => {
+		const group = (id: string) => [{ id, label: id.toUpperCase() }, { id: `${id}1`, label: `${id.toUpperCase()}1`, parent: id }, { id: `${id}2`, label: `${id.toUpperCase()}2`, parent: id }];
+		show({
+			nodes: [...group('s'), ...group('m'), ...group('e')],
+			links: [
+				{ source: 's1', target: 'm1', value: 4 },
+				{ source: 's2', target: 'm2', value: 3 },
+				{ source: 'm1', target: 'e1', value: 4 },
+				{ source: 'm2', target: 'e2', value: 2 }, // One goes missing on the way.
+				{ source: 's1', target: 'e2', value: 5 }
+			]
 		});
-		const wrapper = container.querySelector('.sankey-container');
-		expect(wrapper).toBeInTheDocument();
+		const totals = { S: 12, M: 7, E: 11, S1: 9, S2: 3, M1: 4, M2: 3, E1: 4, E2: 7 };
+		// Every mixture of open and closed: each step opens or closes one.
+		for (const name of ['S', 'M', 'E', 'S', 'M', 'S', 'E']) {
+			await press(new RegExp(`^${name} `));
+			for (const box of boxes()) {
+				const [label, total] = box.split(' ');
+				expect(box).toBe(`${label} ${totals[label as keyof typeof totals]}`);
+				expect(total).not.toBe('0');
+			}
+		}
+		expect(boxes()).toHaveLength(5);
 	});
 
-	it('container class enables horizontal scroll for mobile', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
+	it('copes with boxes that are each inside the other, and one that’s inside itself', async () => {
+		show({
+			nodes: [{ id: 'c', label: 'C', parent: 'a' }, { id: 'a', label: 'A', parent: 'b' }, { id: 'b', label: 'B', parent: 'a' }, { id: 'me', label: 'Me', parent: 'me' }],
+			links: [{ source: 'c', target: 'me', value: 5 }]
 		});
-		// Verify the class is applied (CSS provides overflow-x: auto)
-		const wrapper = container.querySelector('.sankey-container');
-		expect(wrapper).toBeInTheDocument();
-		expect(wrapper).toHaveClass('sankey-container');
-	});
-
-	// =========================================================================
-	// Props Tests
-	// =========================================================================
-
-	it('applies default height of 600px', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
-		});
-		const wrapper = container.querySelector('div');
-		expect(wrapper).toHaveStyle('height: 600px');
-	});
-
-	it('applies custom height', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks, height: 400 }
-		});
-		const wrapper = container.querySelector('div');
-		expect(wrapper).toHaveStyle('height: 400px');
-	});
-
-	it('applies large custom height', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks, height: 800 }
-		});
-		const wrapper = container.querySelector('div');
-		expect(wrapper).toHaveStyle('height: 800px');
-	});
-
-	// =========================================================================
-	// Unovis Integration Tests
-	// =========================================================================
-
-	it('mounts Unovis container component', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
-		});
-		// VisSingleContainer creates a div with class 'unovis-single-container'
-		// or we can check for any nested structure from Unovis
-		const innerDiv = container.querySelector('div div');
-		expect(innerDiv).toBeInTheDocument();
-	});
-
-	// =========================================================================
-	// Data Handling Tests
-	// =========================================================================
-
-	it('handles empty nodes array gracefully', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: [], links: [] }
-		});
-		expect(container).toBeTruthy();
-	});
-
-	it('handles nodes without expandable property', () => {
-		const simpleNodes = [
-			{ id: 'a', label: 'A', color: '#ff0000' },
-			{ id: 'b', label: 'B', color: '#00ff00' }
-		];
-		const simpleLinks = [{ source: 'a', target: 'b', value: 50 }];
-
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: simpleNodes, links: simpleLinks }
-		});
-		expect(container).toBeTruthy();
-	});
-
-	it('handles nodes without color property', () => {
-		const noColorNodes = [
-			{ id: 'a', label: 'A' },
-			{ id: 'b', label: 'B' }
-		];
-		const simpleLinks = [{ source: 'a', target: 'b', value: 50 }];
-
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: noColorNodes, links: simpleLinks }
-		});
-		expect(container).toBeTruthy();
-	});
-
-	// =========================================================================
-	// CSS Class Tests
-	// =========================================================================
-
-	it('applies sankey-container class for styling', () => {
-		const { container } = render(ExpandableSankey, {
-			props: { nodes: sampleNodes, links: sampleLinks }
-		});
-		// CSS class provides: background, border, overflow-x styling
-		const wrapper = container.querySelector('div.sankey-container');
-		expect(wrapper).toBeInTheDocument();
-	});
-});
-
-// =========================================================================
-// sankeyData Factory Tests
-// =========================================================================
-
-import { createSankeyData } from './sankeyData';
-
-describe('createSankeyData', () => {
-	// Sample hierarchical data for testing the data manager
-	const testNodes = [
-		{ id: 'source', label: 'Source', color: '#000' },
-		{ id: 'parent', label: 'Parent', color: '#111', expandable: true },
-		{ id: 'child1', label: 'Child 1', color: '#222', parent: 'parent' },
-		{ id: 'child2', label: 'Child 2', color: '#333', parent: 'parent' },
-		{ id: 'dest', label: 'Destination', color: '#444' }
-	];
-
-	const testLinks = [
-		{ source: 'source', target: 'parent', value: 100 },
-		{ source: 'parent', target: 'child1', value: 60 },
-		{ source: 'parent', target: 'child2', value: 40 },
-		{ source: 'parent', target: 'dest', value: 100 }, // Aggregate link
-		{ source: 'child1', target: 'dest', value: 60 },
-		{ source: 'child2', target: 'dest', value: 40 }
-	];
-
-	it('creates data manager object', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		expect(manager).toBeTruthy();
-		expect(manager.nodes).toBeDefined();
-		expect(manager.links).toBeDefined();
-		expect(manager.expand).toBeDefined();
-		expect(manager.collapse).toBeDefined();
-	});
-
-	it('initially shows only top-level nodes', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const visibleIds = manager.nodes.map((n) => n.id);
-
-		// Top-level nodes should be visible
-		expect(visibleIds).toContain('source');
-		expect(visibleIds).toContain('parent');
-		expect(visibleIds).toContain('dest');
-
-		// Child nodes should NOT be visible initially
-		expect(visibleIds).not.toContain('child1');
-		expect(visibleIds).not.toContain('child2');
-	});
-
-	it('all nodes start with expanded=false', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		manager.nodes.forEach((node) => {
-			expect(node.expanded).toBe(false);
-		});
-	});
-
-	it('expand() shows child nodes', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		// Expand the parent
-		manager.expand(parentNode!);
-
-		const visibleIds = manager.nodes.map((n) => n.id);
-
-		// Now children should be visible
-		expect(visibleIds).toContain('child1');
-		expect(visibleIds).toContain('child2');
-	});
-
-	it('expand() sets expanded=true on the node', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		manager.expand(parentNode!);
-
-		// The parent node in the updated nodes array should be expanded
-		const updatedParent = manager.nodes.find((n) => n.id === 'parent');
-		expect(updatedParent?.expanded).toBe(true);
-	});
-
-	it('collapse() hides child nodes', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		// Expand then collapse
-		manager.expand(parentNode!);
-		manager.collapse(parentNode!);
-
-		const visibleIds = manager.nodes.map((n) => n.id);
-
-		// Children should be hidden again
-		expect(visibleIds).not.toContain('child1');
-		expect(visibleIds).not.toContain('child2');
-	});
-
-	it('collapse() sets expanded=false on the node', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		manager.expand(parentNode!);
-		manager.collapse(parentNode!);
-
-		const updatedParent = manager.nodes.find((n) => n.id === 'parent');
-		expect(updatedParent?.expanded).toBe(false);
-	});
-
-	it('expand() on non-expandable node does nothing', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const sourceNode = manager.nodes.find((n) => n.id === 'source');
-		const initialNodeCount = manager.nodes.length;
-
-		manager.expand(sourceNode!);
-
-		// No change should occur
-		expect(manager.nodes.length).toBe(initialNodeCount);
-	});
-
-	it('shows aggregate links when collapsed', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-
-		// Should show the aggregate link (parent → dest)
-		const aggregateLink = manager.links.find(
-			(l) => l.source === 'parent' && l.target === 'dest'
-		);
-		expect(aggregateLink).toBeDefined();
-	});
-
-	it('hides aggregate links when expanded', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		manager.expand(parentNode!);
-
-		// Aggregate link should be hidden
-		const aggregateLink = manager.links.find(
-			(l) => l.source === 'parent' && l.target === 'dest'
-		);
-		expect(aggregateLink).toBeUndefined();
-	});
-
-	it('shows child links when expanded', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		manager.expand(parentNode!);
-
-		// Child links should be visible
-		const child1Link = manager.links.find(
-			(l) => l.source === 'child1' && l.target === 'dest'
-		);
-		const child2Link = manager.links.find(
-			(l) => l.source === 'child2' && l.target === 'dest'
-		);
-		expect(child1Link).toBeDefined();
-		expect(child2Link).toBeDefined();
-	});
-
-	it('hides child links when collapsed', () => {
-		const manager = createSankeyData(testNodes, testLinks);
-		const parentNode = manager.nodes.find((n) => n.id === 'parent');
-
-		manager.expand(parentNode!);
-		manager.collapse(parentNode!);
-
-		// Child links should be hidden again
-		const child1Link = manager.links.find(
-			(l) => l.source === 'child1' && l.target === 'dest'
-		);
-		expect(child1Link).toBeUndefined();
-	});
-
-	// =========================================================================
-	// Recursive Collapse Tests
-	// =========================================================================
-
-	it('collapse() recursively collapses descendants', () => {
-		// Create nested hierarchy: grandparent → parent → child
-		const nestedNodes = [
-			{ id: 'gp', label: 'Grandparent', color: '#000', expandable: true },
-			{ id: 'p', label: 'Parent', color: '#111', expandable: true, parent: 'gp' },
-			{ id: 'c', label: 'Child', color: '#222', parent: 'p' },
-			{ id: 'dest', label: 'Dest', color: '#333' }
-		];
-		const nestedLinks = [
-			{ source: 'gp', target: 'p', value: 100 },
-			{ source: 'p', target: 'c', value: 100 },
-			{ source: 'c', target: 'dest', value: 100 }
-		];
-
-		const manager = createSankeyData(nestedNodes, nestedLinks);
-
-		// Expand grandparent, then parent
-		const gpNode = manager.nodes.find((n) => n.id === 'gp');
-		manager.expand(gpNode!);
-
-		const pNode = manager.nodes.find((n) => n.id === 'p');
-		manager.expand(pNode!);
-
-		// Now collapse grandparent - should also collapse parent
-		manager.collapse(gpNode!);
-
-		// Re-expand grandparent
-		manager.expand(gpNode!);
-
-		// Parent should NOT be expanded (it was recursively collapsed)
-		const updatedP = manager.nodes.find((n) => n.id === 'p');
-		expect(updatedP?.expanded).toBe(false);
-
-		// Child should not be visible (parent is collapsed)
-		const visibleIds = manager.nodes.map((n) => n.id);
-		expect(visibleIds).not.toContain('c');
+		expect(boxes().join()).toContain('Me 5');
+		for (const button of screen.getAllByRole('button')) await fireEvent.click(button);
+		expect(boxes().join()).toContain('Me 5');
 	});
 });

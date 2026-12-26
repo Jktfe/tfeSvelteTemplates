@@ -104,10 +104,10 @@ The whole library is built around the rule that demos must work without external
 - `event.locals.user` stays `null`. `requireAuth` will still redirect to `/auth/sign-in`, where the form replaces itself with an "Auth offline" panel listing the missing env vars.
 - `AuthStatus.svelte` (the badge component this file lives next to) reads the same flag and renders one of two states:
 
-  | State | Icon | Label | Background |
+  | State | Mark | Label | Edge |
   |---|---|---|---|
-  | Configured | 🔐 | "Auth Enabled" | `#f0fdf4` (light green) |
-  | Offline | 🔓 | "Auth Offline" | `#f3f4f6` (grey) |
+  | Configured | shut padlock | "Auth Enabled" | green |
+  | Offline | open padlock | "Auth Offline" | grey |
 
 Visitors of an unconfigured deployment see every public component demo and a clear, actionable explanation of how to switch auth on.
 
@@ -174,6 +174,7 @@ These pages are routes, not reusable components, so they don't take Svelte props
 |---|---|---|---|
 | `data` (from `+page.server.ts`) | `isConfigured` | `boolean` | Result of `isBetterAuthConfigured()` |
 | `data` | `authUser` | `AuthUser \| null` | Current Better Auth user, normalised |
+| `data` | `isSignUpOpen` | `boolean` | True only when `ALLOW_SIGN_UP=true`. New accounts are off by default, on the page and on the server |
 | `data` | `demoCredentials` | `{ email, password } \| null` | Set when `PUBLIC_DEMO_AUTH=true` |
 
 **`/auth/sign-in/[...rest]` and `/auth/sign-up/[...rest]`**
@@ -183,6 +184,7 @@ These pages are routes, not reusable components, so they don't take Svelte props
 | URL search param | `redirect_url` | `string` | Path to send the user to after success (default `/dashboard`) |
 | `data` | `isConfigured` | `boolean` | Drives the "Auth offline" fallback panel |
 | `data` | `redirectUrl` | `string` | Server-resolved redirect target |
+| `data` | `isSignUpOpen` | `boolean` | Hides the sign-up links and form unless `ALLOW_SIGN_UP=true` |
 | `data` | `demoCredentials` | `{ email, password } \| null` | Powers the "Try demo" shortcut |
 
 **`/dashboard` and `/profile` (inside `(protected)`)**

@@ -11,7 +11,7 @@ Think of it as putting a steel frame around your content and running 50,000 V th
 ```
 state:
   intensity = 'mild' | 'crackling' | 'lightning'
-  palette   = 'electric-blue' | 'plasma-purple' | 'volt-yellow'
+  palette   = 'gold' | 'electric-blue' | 'plasma-purple' | 'volt-yellow'
   radius    = 12 (px, wrapper border-radius)
   filterId  = 'ec-static'    // SSR placeholder
   reduced   = false
@@ -193,8 +193,9 @@ Reduced motion is honoured three ways:
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `intensity` | `'mild' \| 'crackling' \| 'lightning'` | `'crackling'` | Tunes turbulence frequency, displacement scale, animation speed, stroke width, and glow blur. Unknown names fall back to `crackling`. |
-| `palette` | `'electric-blue' \| 'plasma-purple' \| 'volt-yellow'` | `'electric-blue'` | Stroke and glow colours. Unknown names fall back to `electric-blue`. |
+| `palette` | `'gold' \| 'electric-blue' \| 'plasma-purple' \| 'volt-yellow'` | `'electric-blue'` | Stroke and glow colours. Unknown names fall back to `electric-blue`. |
 | `radius` | `number` | `12` | Wrapper `border-radius` in pixels. The SVG rect itself uses a constant `rx=3` in viewBox units; this prop only affects the wrapper's outline. |
+| `paused` | `boolean` | `false` | Holds the crackle still. |
 | `children` | `Snippet` | optional | Content to wrap. Stays in the DOM and a11y tree. |
 
 The intensity preset table:

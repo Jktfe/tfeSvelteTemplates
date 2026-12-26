@@ -45,7 +45,7 @@
     <article class="terminal">…</article>
   </NoiseField>
 
-  <NoiseField intensity="fine" mode="chroma" animated={false}>
+  <NoiseField intensity="fine" mode="chroma" paused>
     <div class="card">…</div>
   </NoiseField>
 
@@ -54,7 +54,7 @@
   |-----------|---------------------------------------|------------|
   | intensity | 'fine' \| 'medium' \| 'coarse'        | 'medium'   |
   | mode      | 'mono' \| 'chroma' \| 'retro'         | 'mono'     |
-  | animated  | boolean                               | true       |
+  | paused    | boolean                               | false      |
   | opacity   | number  (clamped 0–1)                 | 0.4        |
   | class     | string                                | ''         |
   | children  | Snippet                               | (required) |
@@ -120,7 +120,8 @@
 	interface Props {
 		intensity?: NoiseFieldIntensity;
 		mode?: NoiseFieldMode;
-		animated?: boolean;
+		/** Holds the grain still. */
+		paused?: boolean;
 		opacity?: number;
 		class?: string;
 		children?: Snippet;
@@ -129,7 +130,7 @@
 	let {
 		intensity = 'medium',
 		mode = 'mono',
-		animated = true,
+		paused = false,
 		opacity = 0.4,
 		class: className = '',
 		children
@@ -146,7 +147,6 @@
 	const intensityConfig = $derived(pickIntensity(intensity));
 	const safeMode = $derived(pickMode(mode));
 	const safeOpacity = $derived(clamp01(opacity));
-	const isAnimated = $derived(animated && !reducedMotion);
 </script>
 
 <div class="noisefield-wrapper {className}" data-noisefield-mode={safeMode}>
@@ -155,9 +155,7 @@
 	{/if}
 
 	<div
-		class="noisefield-overlay"
-		class:animated={isAnimated}
-		class:retro={safeMode === 'retro'}
+		class={['noisefield-overlay', { animated: !reducedMotion, paused, retro: safeMode === 'retro' }]}
 		style:opacity={safeOpacity}
 		aria-hidden="true"
 	>
@@ -194,7 +192,15 @@
 <style>
 	.noisefield-wrapper {
 		position: relative;
-		display: block;
+		/* A one-row grid keeps children full width and stands them in the
+		   middle of the stage when the stage is taller than they are. */
+		display: grid;
+		align-content: center;
+		width: 100%;
+		/* A stage often has only a min-height, which leaves height: 100%
+		   unresolved; taking the parent's min-height keeps the grain over the
+		   whole stage without fixing a size of our own. */
+		min-height: inherit;
 		isolation: isolate;
 	}
 
@@ -223,6 +229,10 @@
 
 	.noisefield-overlay.animated svg {
 		animation: noisefield-shimmer 2.4s steps(8) infinite;
+	}
+
+	.noisefield-overlay.paused svg {
+		animation-play-state: paused;
 	}
 
 	.noisefield-overlay.retro::after {

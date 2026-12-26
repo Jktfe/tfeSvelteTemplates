@@ -1,122 +1,93 @@
-/**
- * ============================================================
- * Kanban Tests
- * ============================================================
- *
- * Verifies the board renders, keyboard pick-up/move/drop works,
- * WIP limits block cross-column drops, and ARIA wiring is present.
- *
- * Run: bun run test -- Kanban
- * ============================================================
- */
-
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet, type Snippet } from 'svelte';
+import { expect, it, vi } from 'vitest';
+import Harness from './KanbanTestHarness.test.svelte';
 import Kanban, { type KanbanColumn } from './Kanban.svelte';
 
-interface Task {
-	id: string;
-	title: string;
-}
+// Focus, gliding, scrolling and dragging need a real browser: see tests/kanban.spec.ts.
 
-// A minimal card snippet — renders the card's title text. Cast to the two-arg
-// card snippet shape the component expects (item + owning column).
-const cardSnippet = createRawSnippet((item: () => Task) => ({
-	render: () => `<span>${item().title}</span>`
-})) as unknown as Snippet<[{ id: string }, KanbanColumn<{ id: string }>]>;
+type Task = { id: string; title: string };
+const card = createRawSnippet((item: () => Task) => ({ render: () => `<b>${item().title}</b>` })) as unknown as Snippet<
+	[{ id: string }, KanbanColumn<{ id: string }>]
+>;
 
-function makeColumns() {
-	return [
-		{
-			id: 'todo',
-			title: 'To Do',
-			cards: [
-				{ id: 'a', title: 'Alpha' },
-				{ id: 'b', title: 'Beta' }
-			]
-		},
-		{ id: 'doing', title: 'In Progress', cards: [{ id: 'c', title: 'Gamma' }] },
-		{ id: 'done', title: 'Done', cards: [] as Task[], wipLimit: 1 }
+Element.prototype.scrollIntoView ??= () => {};
+Element.prototype.getAnimations ??= () => [];
+Element.prototype.animate ??= () => ({}) as Animation;
+
+function setUp(limit?: number) {
+	const columns = [
+		{ id: 'burn', title: 'To burn', cards: [{ id: 'toast', title: 'Toast' }, { id: 'logs', title: 'Logs' }] },
+		{ id: 'burnt', title: 'Burnt', limit, cards: [{ id: 'roof', title: 'Roof' }] }
 	];
+	const onChange = vi.fn();
+	render(Kanban, { columns, card, onChange });
+	const item = (title: string) => within(screen.getByText(title).closest('li')!);
+	const ids = () => (onChange.mock.lastCall![0] as KanbanColumn<Task>[]).map((column) => column.cards.map((one) => one.id).join(' '));
+	return { columns, onChange, item, ids };
 }
 
-describe('Kanban', () => {
-	it('renders without crashing', () => {
-		const { container } = render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		expect(container).toBeTruthy();
-	});
+it('names the board and its columns, and lists the cards in each', () => {
+	setUp();
+	expect(screen.getByRole('group', { name: 'Board' })).toBeInTheDocument();
+	const column = within(screen.getByRole('region', { name: /To burn/ }));
+	expect(column.getAllByRole('listitem')).toHaveLength(2);
+});
 
-	it('renders all columns as labelled regions', () => {
-		render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		expect(screen.getByRole('region', { name: 'To Do' })).toBeInTheDocument();
-		expect(screen.getByRole('region', { name: 'In Progress' })).toBeInTheDocument();
-		expect(screen.getByRole('region', { name: 'Done' })).toBeInTheDocument();
-	});
+it('moves a card down, tells you once, and leaves your own list alone', async () => {
+	const { columns, onChange, item, ids } = setUp();
+	await fireEvent.click(item('Toast').getByText('Down'));
+	expect(onChange).toHaveBeenCalledTimes(1);
+	expect(ids()).toEqual(['logs toast', 'roof']);
+	expect(columns[0].cards[0].id).toBe('toast');
+	expect(screen.getByRole('status')).toHaveTextContent('To burn, 2 of 2');
+});
 
-	it('renders cards via the snippet', () => {
-		render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		expect(screen.getByText('Alpha')).toBeInTheDocument();
-		expect(screen.getByText('Gamma')).toBeInTheDocument();
-	});
+it('moves a card to another column', async () => {
+	const { item, ids } = setUp();
+	await fireEvent.click(item('Logs').getByText('Burnt'));
+	expect(ids()).toEqual(['toast', 'roof logs']);
+});
 
-	it('marks each card as draggable and focusable', () => {
-		render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		const cards = screen.getAllByRole('button');
-		expect(cards[0]).toHaveAttribute('draggable', 'true');
-		expect(cards[0]).toHaveAttribute('aria-grabbed', 'false');
-		expect(cards[0]).toHaveAttribute('tabindex', '0');
-	});
+it('stays put at the top, the bottom and the edges', async () => {
+	const { onChange, item } = setUp();
+	await fireEvent.click(item('Toast').getByText('Up'));
+	await fireEvent.click(item('Logs').getByText('Down'));
+	await fireEvent.keyDown(item('Toast').getByText('Move'), { key: 'ArrowLeft' });
+	expect(onChange).not.toHaveBeenCalled();
+});
 
-	it('picks a card up on Space, setting aria-grabbed', async () => {
-		render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		const first = screen.getAllByRole('button')[0];
-		await fireEvent.keyDown(first, { key: ' ' });
-		expect(first).toHaveAttribute('aria-grabbed', 'true');
-	});
+it('lets onChange throw the card away, and keeps the keyboard on the board', async () => {
+	render(Harness);
+	const toast = within(screen.getByText('toast').closest('li')!);
+	await fireEvent.click(toast.getByText('Bin'));
+	expect(screen.queryByText('toast')).toBeNull();
+	await waitFor(() => expect(screen.getByRole('group', { name: 'Board' })).toHaveFocus());
+});
 
-	it('moves a card across columns with arrows + Space and fires onChange', async () => {
-		const onChange = vi.fn();
-		const columns = makeColumns();
-		render(Kanban, { props: { columns, card: cardSnippet, onChange } });
-		const alpha = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+it('lets onChange add a card', async () => {
+	render(Harness);
+	const toast = within(screen.getByText('toast').closest('li')!);
+	await fireEvent.click(toast.getByText('Done'));
+	expect(screen.getByText('cake')).toBeInTheDocument();
+	await waitFor(() => expect(document.activeElement).toHaveTextContent('Move'));
+});
 
-		await fireEvent.keyDown(alpha, { key: ' ' }); // pick up
-		await fireEvent.keyDown(alpha, { key: 'ArrowRight' }); // hop to In Progress
-		await fireEvent.keyDown(alpha, { key: ' ' }); // drop
+it('leaves Alt, Ctrl and Cmd with an arrow to the browser', async () => {
+	const { onChange, item } = setUp();
+	for (const held of ['altKey', 'ctrlKey', 'metaKey']) {
+		const wentThrough = await fireEvent.keyDown(item('Toast').getByText('Move'), { key: 'ArrowRight', [held]: true });
+		expect(wentThrough).toBe(true);
+	}
+	expect(onChange).not.toHaveBeenCalled();
+});
 
-		expect(onChange).toHaveBeenCalled();
-		const next = onChange.mock.lastCall?.[0];
-		expect(next[0].cards.map((c: Task) => c.id)).not.toContain('a');
-		expect(next[1].cards.map((c: Task) => c.id)).toContain('a');
-	});
-
-	it('refuses a cross-column move into a full WIP column', async () => {
-		const onChange = vi.fn();
-		// "Done" has wipLimit 1 and is pre-filled so it is at capacity.
-		const columns = [
-			{ id: 'todo', title: 'To Do', cards: [{ id: 'a', title: 'Alpha' }] },
-			{ id: 'done', title: 'Done', cards: [{ id: 'z', title: 'Zeta' }], wipLimit: 1 }
-		];
-		render(Kanban, { props: { columns, card: cardSnippet, onChange } });
-		const alpha = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
-
-		await fireEvent.keyDown(alpha, { key: ' ' });
-		await fireEvent.keyDown(alpha, { key: 'ArrowRight' }); // try to enter full Done
-		await fireEvent.keyDown(alpha, { key: ' ' }); // attempt drop — should be refused
-
-		const moved = onChange.mock.calls.some((call) =>
-			call[0][1].cards.some((c: Task) => c.id === 'a')
-		);
-		expect(moved).toBe(false);
-	});
-
-	it('cancels a keyboard lift on Escape', async () => {
-		render(Kanban, { props: { columns: makeColumns(), card: cardSnippet } });
-		const first = screen.getAllByRole('button')[0];
-		await fireEvent.keyDown(first, { key: ' ' });
-		expect(first).toHaveAttribute('aria-grabbed', 'true');
-		await fireEvent.keyDown(first, { key: 'Escape' });
-		expect(first).toHaveAttribute('aria-grabbed', 'false');
-	});
+it('keeps cards out of a full column, but lets them leave it', async () => {
+	const { onChange, item, ids } = setUp(1);
+	await fireEvent.click(item('Toast').getByText('Burnt (full)'));
+	await fireEvent.keyDown(item('Toast').getByText('Move'), { key: 'ArrowRight' });
+	expect(onChange).not.toHaveBeenCalled();
+	expect(screen.getByRole('status')).toHaveTextContent('Burnt is full');
+	await fireEvent.click(item('Roof').getByText('To burn'));
+	expect(ids()).toEqual(['roof toast logs', '']);
 });

@@ -1,8 +1,8 @@
 /**
  * Shared markdown → sanitised HTML rendering.
  *
- * Used by ExplainerCanvas (tooltips, card bodies) and by ComponentPageShell
- * (sibling .md docs surfaced as the "Logic explainer" section).
+ * Turns each component's sibling .md guide into the "Logic explainer" section
+ * of its page.
  *
  * Pipeline: marked (GFM) → highlight.js (code blocks) → sanitize-html (XSS).
  *
@@ -14,12 +14,45 @@
  * version we target.
  */
 
-import { marked, type Renderer, type Tokens } from 'marked';
-import hljs from 'highlight.js';
+import { marked, Renderer, type Tokens } from 'marked';
+// Core build + only the grammars our docs actually fence.
+// The full `highlight.js` entry registers ~190 languages (~400KB minified);
+// this subset is a small fraction of that. If a new fence language appears,
+// register it here — unknown languages fall back to auto-detection across
+// the registered set, so nothing breaks, it just highlights less precisely.
+import hljs from 'highlight.js/lib/core';
+import bash from 'highlight.js/lib/languages/bash';
+import css from 'highlight.js/lib/languages/css';
+import javascript from 'highlight.js/lib/languages/javascript';
+import json from 'highlight.js/lib/languages/json';
+import plaintext from 'highlight.js/lib/languages/plaintext';
+import sql from 'highlight.js/lib/languages/sql';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xml from 'highlight.js/lib/languages/xml';
 import sanitizeHtml from 'sanitize-html';
-import { escapeHtml } from '$lib/htmlUtils';
+import { escapeHtml } from '../components/htmlUtils';
+import { RAW_TEXT_TAGS } from '../components/sanitise';
+
+hljs.registerLanguage('bash', bash);
+hljs.registerLanguage('css', css);
+hljs.registerLanguage('javascript', javascript);
+hljs.registerLanguage('json', json);
+hljs.registerLanguage('plaintext', plaintext);
+hljs.registerLanguage('sql', sql);
+hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('xml', xml);
+// highlight.js has no Svelte grammar. Its xml (HTML) grammar already hands
+// `<script>` and `<style>` bodies to javascript/css, which covers a Svelte
+// file well enough for docs. Registering the alias also stops ```svelte
+// fences from falling through to (slower, less accurate) auto-detection.
+hljs.registerAliases(['svelte'], { languageName: 'xml' });
 
 const renderer: Partial<Renderer> = {
+	// Scroll the surrounding box so the table keeps its native layout and accessibility roles.
+	table(this: Renderer, token: Tokens.Table): string {
+		const table = Renderer.prototype.table.call(this, token);
+		return `<div class="docs-table-scroll">${table}</div>`;
+	},
 	code({ text, lang }: Tokens.Code): string {
 		let highlighted: string;
 		if (lang && hljs.getLanguage(lang)) {
@@ -47,9 +80,10 @@ marked.use({
 });
 
 // sanitize-html allow-list — same surface as the previous DOMPurify config.
-// Tags + attrs cover GFM markdown output, code-block highlighting, and
-// the `data-definition` hook used by ExplainerCanvas tooltip triggers.
+// Tags + attrs cover GFM markdown output and code-block highlighting.
 const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
+	// Raw-text elements are removed together with their contents (see sanitise.ts).
+	nonTextTags: [...RAW_TEXT_TAGS],
 	allowedTags: [
 		'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
 		'p', 'br', 'hr',
@@ -62,7 +96,7 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
 		'sup', 'sub', 'mark', 'abbr', 'kbd'
 	],
 	allowedAttributes: {
-		'*': ['class', 'id', 'data-definition', 'title'],
+		'*': ['class', 'id', 'title'],
 		a: ['href', 'target', 'rel'],
 		img: ['src', 'alt', 'width', 'height'],
 		td: ['colspan', 'rowspan', 'align'],
@@ -122,45 +156,3 @@ export function renderMarkdown(markdown: string, options?: RenderMarkdownOptions
  * Re-export so callers don't have to reach into htmlUtils directly.
  */
 export { escapeHtml };
-
-/**
- * Process HTML to wrap defined terms in tooltip-trigger spans.
- *
- * Used by ExplainerCanvas card bodies. Term matching uses a word-boundary regex
- * that avoids matching inside HTML tags or within longer words.
- */
-export function addTooltipTriggers(
-	html: string,
-	tooltips: Array<{ term: string; definition: string }>
-): string {
-	if (!tooltips || tooltips.length === 0) return html;
-
-	let processedHtml = html;
-	for (const tooltip of tooltips) {
-		const escapedTerm = tooltip.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		const regex = new RegExp(`(?<![<\\w])${escapedTerm}(?![\\w>])`, 'gi');
-		const dataDefinition = escapeHtml(tooltip.definition);
-		processedHtml = processedHtml.replace(
-			regex,
-			`<span class="ec-tooltip-trigger" data-definition="${dataDefinition}">$&</span>`
-		);
-	}
-	return processedHtml;
-}
-
-/**
- * Strip markdown to plain text (for search indexing).
- */
-export function markdownToPlainText(markdown: string): string {
-	if (!markdown) return '';
-	const html = marked.parse(markdown) as string;
-	const text = html.replace(/<[^>]*>/g, ' ');
-	const decoded = text
-		.replace(/&amp;/g, '&')
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/&nbsp;/g, ' ');
-	return decoded.replace(/\s+/g, ' ').trim();
-}

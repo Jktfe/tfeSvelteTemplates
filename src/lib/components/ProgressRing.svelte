@@ -95,8 +95,7 @@
 </script>
 
 <div
-	class="progress-ring {extraClass}"
-	class:progress-indeterminate={indeterminate}
+	class={['progress-ring', extraClass, { 'progress-indeterminate': indeterminate }]}
 	style:width="{size}px"
 	style:height="{size}px"
 	role="progressbar"
@@ -169,7 +168,7 @@
 		font-size: 0.85rem;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
-		color: #0f172a;
+		color: inherit;
 		pointer-events: none;
 	}
 

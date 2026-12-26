@@ -2,198 +2,79 @@
 
 ## What Does It Do? (Plain English)
 
-A right-click / long-press menu primitive. Wrap any trigger content in `<ContextMenu>` and right-click on it shows a custom menu at the click position — the native browser menu is suppressed. Items are passed in declaratively as a prop array, including dividers and danger-styled destructive choices. Pointer and keyboard parity from line one: Shift+F10 and the dedicated ContextMenu key open the menu without a mouse, arrow keys navigate (skipping dividers and disabled items), Enter activates, Escape closes.
-
-Think of it as the "dropdown that follows the cursor" — file-tree row actions, image overlays, table-row context menus. Where a button's dropdown is anchored to the button, this menu is anchored to the click point.
+ContextMenu puts actions beside a file, row or other object. Right-click to open at the pointer; tap the trigger to open beside it. Keyboard users can also use Enter, Space, Shift+F10 or the dedicated ContextMenu key. Items can have shortcut hints, separators, disabled states and danger styling.
 
 ## How It Works (Pseudo-Code)
 
-```
-state:
-  open         = boolean
-  position     = { x, y } in viewport coords
-  activeIndex  = currently-highlighted item (skips dividers/disabled)
-  reduced      = prefers-reduced-motion check (set onMount)
-  triggerEl    = ref to the wrapped content
-  menuEl       = ref to the menu (only when open)
+```text
+activate:
+  put a tiny CSS anchor at the pointer or the invoker’s lower edge
+  set open; after Svelte applies it, show the automatic popover if supported
+  focus the first enabled item, or the menu if every item is disabled
 
-events:
-  on contextmenu (right-click) on trigger:
-    preventDefault                       // suppress native menu
-    openAt(event.clientX, event.clientY)
+move:
+  arrows wrap; Home and End jump; skip separators and disabled items
+  Enter and Space use the focused button’s standard activation
 
-  on keydown on trigger (Shift+F10 or ContextMenu key):
-    rect = triggerEl.getBoundingClientRect()
-    openAt(rect.left, rect.bottom)
-
-  openAt(x, y):
-    if disabled or no items: return
-    position = { x, y }
-    open = true
-    activeIndex = nextEnabledIndex(items, -1, +1)   // first enabled
-    tick():
-      rect = menuEl.getBoundingClientRect()
-      position = clampToViewport(x, y, rect.width, rect.height, viewW, viewH)
-      itemEls[activeIndex].focus()
-
-  on menu keydown:
-    ArrowDown: activeIndex = nextEnabledIndex(..., +1); focus
-    ArrowUp:   activeIndex = nextEnabledIndex(..., -1); focus
-    Home:      activeIndex = nextEnabledIndex(items, -1, +1)
-    End:       activeIndex = nextEnabledIndex(items, length, -1)
-    Enter / Space: selectIndex(activeIndex)
-    Escape / Tab: close
-
-  selectIndex(i):
-    if items[i] is divider or disabled: return
-    fire onSelect(items[i].id)
-    close()
-
-  on window mousedown (svelte:window):
-    if open and target outside menu and outside trigger: close()
-
-close():
-  open = false
-  triggerEl?.focus()                     // return focus to trigger
+close:
+  the browser dismisses the popover on Escape or an outside click
+  Svelte syncs aria-expanded, preserving focus on any outside control
+  selection restores focus before invoking the callback; Tab continues from the trigger
 ```
 
-The menu is fixed-positioned, mounted only when `open`. Closed state has zero menu DOM cost beyond the trigger wrapper.
+## Positioning and Browser Fallbacks
 
-## The Core Concept: Viewport Clamping
+| Browser features | What opens |
+| --- | --- |
+| Popover and CSS anchors | A top-layer menu at the pointer or beside the keyboard trigger. CSS tries the other side of each axis and uses a bottom tray if no anchored placement fits. |
+| Popover only | An actionable tray at the bottom of the viewport. It still escapes clipped ancestors and light-dismisses. |
+| Neither | An inline menu below the trigger. It takes up space instead of relying on fixed positioning inside potentially clipped ancestors. A small listener handles Escape and outside pointer presses. |
 
-A right-click near the bottom-right corner of the screen would naïvely render the menu off the visible area. The fix is `clampToViewport` — a pure function that flips the menu when it would overflow:
+The pointer or keyboard trigger positions a tiny, instance-specific anchor. CSS positions the menu beside that point without measuring the menu or walking its ancestors. Both popover modes constrain width and height; a long list scrolls inside the menu.
 
-```
-clampToViewport(x, y, menuW, menuH, viewportW, viewportH, padding=8):
-  if x + menuW + padding > viewportW: x = max(padding, x - menuW)   // flip left
-  if y + menuH + padding > viewportH: y = max(padding, y - menuH)   // flip up
-  if x < padding: x = padding                                        // clamp left
-  if y < padding: y = padding                                        // clamp top
-  return { x, y }
-```
+## Moving From the Old Version
 
-So a click at `(viewportW - 50, viewportH - 50)` doesn't open a menu that runs off the corner. It opens a menu whose *bottom-right* corner is at the click point — the menu grows up-and-left from the click. This is the macOS Finder behaviour and matches user expectation.
-
-The 8 px padding ensures the menu never sits flush against the viewport edge — small comfort margin for users who move the cursor immediately after clicking.
-
-The function is exported from the module script for unit testing — you can call `clampToViewport(990, 700, 200, 300, 1024, 768)` directly in vitest without rendering anything.
-
-## Pointer + Keyboard Parity
-
-A common shortcut is to make the menu pointer-driven and bolt keyboard support on later. This component does the opposite: keyboard support is built in from the start, exported as a pure helper:
-
-```
-nextEnabledIndex(items, current, direction):
-  for step in 1..items.length:
-    i = (current + direction * step) wrapped into [0, length)
-    if items[i] is interactive and not disabled: return i
-  return -1
-```
-
-ArrowDown calls `nextEnabledIndex(items, activeIndex, +1)`. ArrowUp passes `-1`. Home is "find first enabled from -1 going forward". End is "find last enabled from `length` going backward". Wrapping is built in — ArrowDown on the last enabled item lands on the first.
-
-Disabled items and dividers are both skipped: the type guard `isInteractiveItem` strips dividers, and the `!item.disabled` check strips disabled items. So a menu of `[Edit, divider, Copy, Delete (disabled), divider, Quit]` cycles `Edit → Copy → Quit → Edit`.
-
-## Suppression of the Native Menu
-
-The trigger wrapper has `oncontextmenu={handleContextMenu}`, which calls `event.preventDefault()` before opening the custom menu. Without this, both menus would open simultaneously — the OS menu and ours, stacked. The `preventDefault` happens unconditionally (even if the trigger is `disabled`, in which case we then bail without opening anything) because letting the native menu show on a disabled trigger is more disruptive than suppressing it.
+The existing `items`, `onSelect`, `ariaLabel`, `disabled`, `class` and `children` props still work, including right-click and Shift+F10. Tap is now an additional way to open the menu; an ordinary mouse click is left alone, and normal activation of a nested link or control stays with that control. The documented implementation helpers `clampToViewport` and `isReducedMotion` were removed; CSS now handles both jobs. `normalizeItems` was removed: pass typed items with a unique ID for every action. `isInteractiveItem` and `nextEnabledIndex` remain available.
 
 ## State Flow Diagram
 
-```
-              ┌──────────────────────────────┐
-              │   CLOSED                      │
-              │   open=false, no menu in DOM  │
-              └──────────┬────────────────────┘
-                         │
-            ┌────────────┼─────────────┬─────────────┐
-            │            │              │             │
-       right-click   Shift+F10 /    keyboard:    parent passes
-       on trigger   ContextMenu     focus on     items but never
-                    key on trigger  trigger      clicks (n/a)
-            │            │              │
-            ▼            ▼              ▼
-              ┌──────────────────────────────┐
-              │   OPENING                     │
-              │   position = click coords     │
-              │   open = true                 │
-              │   activeIndex = first enabled │
-              │   tick → measure → clamp →    │
-              │     focus active item         │
-              └──────────┬────────────────────┘
-                         │
-                         ▼
-              ┌──────────────────────────────┐
-              │   OPEN                        │
-              │   ArrowKeys cycle activeIndex │
-              │   (skip dividers/disabled)    │
-              │   Enter/Space activates       │
-              └──────────┬────────────────────┘
-                         │
-        ┌────────────────┼─────────────────┐
-        │                │                  │
-    Enter / Space    Escape / Tab       click outside
-    on enabled item                    (svelte:window)
-        │                │                  │
-        ▼                ▼                  ▼
-   onSelect(id)         close → triggerEl.focus()
-        │
-        ▼
-   close() → triggerEl.focus()
-                         │
-                         ▼
-                    back to CLOSED
+```text
+closed → activation → open → focus first enabled item (or menu)
+                          ├→ arrows/Home/End → another enabled item
+                          ├→ selection → restore focus → callback
+                          ├→ Tab/Shift+Tab → close → continue tabbing
+                          └→ Escape/outside click → close → sync ARIA
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `items` | `ContextMenuItem[]` | required | Menu items. Each is either `{ type: 'divider' }` or `{ id, label, shortcut?, disabled?, danger? }`. Validated via `normalizeItems`; invalid entries dropped. |
-| `onSelect` | `(id: string) => void` | no-op | Fires on item click / Enter / Space with the selected item's `id`. |
-| `ariaLabel` | `string` | `'Context menu'` | Used as the menu's `aria-label`. |
-| `disabled` | `boolean` | `false` | Trigger ignores `contextmenu` and keyboard activators. |
-| `class` | `string` | `''` | Extra classes on the trigger wrapper. |
-| `children` | `Snippet` | default text | Trigger content rendered inside the wrapper. |
-
-### Item shape
-
-```typescript
-type ContextMenuItem =
-  | { type: 'divider' }
-  | {
-      id: string;       // unique stable identifier passed to onSelect
-      label: string;    // visible label
-      shortcut?: string; // optional right-aligned hint, e.g. '⌘C'
-      disabled?: boolean; // greyed out, skipped by keyboard nav, no click effect
-      danger?: boolean;  // styled in red for destructive actions
-    };
-```
+| --- | --- | --- | --- |
+| `items` | `ContextMenuItem[]` | Required | `{ type: 'divider' }` or `{ id, label, shortcut?, disabled?, danger? }`. |
+| `onSelect` | `(id: string) => void` | — | Receives the selected item ID. |
+| `ariaLabel` | `string` | `'Context menu'` | Accessible menu name. |
+| `disabled` | `boolean` | `false` | Stops the custom menu opening. |
+| `class` | `string` | — | Extra trigger classes. |
+| `children` | `Snippet` | Default prompt | Target content. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| Right-click near the bottom-right corner | `clampToViewport` flips the menu so its bottom-right corner is at the click point. Menu grows up-and-left. |
-| Right-click in the very corner with menu larger than viewport | Both axes clamp to padding (8 px from each edge). The menu may overlap the click point in extreme cases. |
-| `items` contains an entry with no `id` or no `label` | `normalizeItems` drops it silently. Invalid items never reach the render. |
-| Two items with the same `id` | First wins; second is dropped by `normalizeItems`. |
-| All items disabled | Menu opens; `nextEnabledIndex` returns `-1`; no item gets focus. Keyboard nav is a no-op. Escape closes. |
-| User has `prefers-reduced-motion: reduce` | The 120 ms scale-up open animation is replaced with instant render. The contract — open, navigate, select, close — is preserved. |
-| User clicks inside the menu but on the gap between items | No item handler fires; `svelte:window` mousedown sees the click is *inside* `menuEl` and doesn't close. |
-| User Shift-Tabs back to the trigger while menu is open | Tab handler closes the menu; focus returns to trigger. Shift+Tab moves to the previous focusable element. |
-| Menu opens, parent re-renders `items` to a different array | `safeItems = $derived(normalizeItems(items))` re-runs; the menu's contents update. `activeIndex` may now point at a different item — no crash, but the highlight may visibly jump. |
+- An empty or disabled menu leaves the native context menu alone.
+- Supply typed entries and give every action a unique ID.
+- One press does one thing. If someone holds Enter or Space a moment too long, the menu opens once, or chooses once.
+- Inside a Drawer or another dialog, Escape shuts only the menu. WebKit, which Safari is built on, would shut both, even with a plain popover in a plain `<dialog>`, so we close the menu ourselves.
+- If every item is disabled, the menu itself receives focus so Escape and Tab still work.
+- Shortcut text is a visual hint, not an installed keyboard binding.
+- Reduced motion removes the entrance animation, not the interaction.
+- Both the system colour preference and a page’s explicit light or dark theme are respected.
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$derived`, `$props`, `onMount`, `tick`, snippets, `svelte:window`. The pure helpers (`normalizeItems`, `clampToViewport`, `nextEnabledIndex`, `isInteractiveItem`, `isReducedMotion`) are exported from the module script for testing without a DOM.
-- Zero external dependencies. Native event handling, scoped CSS, no animation library.
+Svelte 5 only. The Popover API and CSS anchor positioning are progressive enhancements; there is no polyfill.
 
 ## File Structure
 
-```
-src/lib/components/ContextMenu.svelte    # implementation
-src/lib/components/ContextMenu.md        # this file (rendered inside ComponentPageShell)
-src/lib/components/ContextMenu.test.ts   # vitest unit tests (uses exported helpers)
-src/routes/contextmenu/+page.svelte      # demo page
-```
+- `ContextMenu.svelte` — portable component, types and styles.
+- `ContextMenu.test.ts` — helpers, render contract and fallback behaviour.
+- `src/routes/contextmenu/+page.svelte` — classic and clipped demonstrations.
+- `tests/contextmenu.spec.ts` — browser coverage for focus, dismissal and both fallbacks.

@@ -51,14 +51,14 @@ For each character in the name, sum its char code; take the result modulo the pa
 
 ```
 palette = [
-  '#0ea5e9',  // sky
-  '#6366f1',  // indigo
-  '#a855f7',  // purple
-  '#ec4899',  // pink
-  '#f97316',  // orange
-  '#eab308',  // amber
-  '#14b8a6',  // teal
-  '#10b981'   // emerald
+  '#34445f',  // blue
+  '#7d2e22',  // red
+  '#4c5a34',  // green
+  '#7a5c18',  // gold
+  '#5b3a52',  // plum
+  '#2f5a5a',  // teal
+  '#6b4a34',  // brown
+  '#46506b'   // slate
 ]
 ```
 
@@ -145,6 +145,29 @@ If you're rendering avatars in a `for` loop and they don't overlap, use Avatar. 
 | `status` | `'online' \| 'away' \| 'busy' \| 'offline'` | `undefined` | Optional status dot positioned bottom-right. |
 | `children` | `Snippet` | `undefined` | Custom inner content — overrides image and initials. |
 | `class` | `string` | `''` | Extra classes appended to the wrapper. |
+
+## Theming
+
+The component follows the system unless a parent sets `data-theme="light"` or `data-theme="dark"`. See [Theming](../../../docs/THEMING.md).
+
+The only chrome is the ring around the status dot, which must match the surface the avatar sits on. Initials colours are identity (brand) and status colours are semantic — neither flips.
+
+| Property | Light | Dark | Used by |
+|---|---|---|---|
+| `--avatar-initials-fg` | `#fff` | *(unchanged — brand / semantic)* | `.avatar` |
+| `--avatar-status-online` | `#10b981` | *(unchanged — brand / semantic)* | `.status-online` |
+| `--avatar-status-away` | `#f59e0b` | *(unchanged — brand / semantic)* | `.status-away` |
+| `--avatar-status-busy` | `#ef4444` | *(unchanged — brand / semantic)* | `.status-busy` |
+| `--avatar-status-offline` | `#94a3b8` | *(unchanged — brand / semantic)* | `.status-offline` |
+| `--avatar-ring` | `#fff` | `#111827` | `.status` |
+
+Override with doubled-class specificity so the rule beats the component's scoped (0,2,0) declaration:
+
+```css
+body .avatar.avatar {
+  --avatar-ring: #f8fafc; /* match a tinted card surface */
+}
+```
 
 ## Edge Cases
 

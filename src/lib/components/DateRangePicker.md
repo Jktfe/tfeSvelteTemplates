@@ -2,135 +2,113 @@
 
 ## What Does It Do? (Plain English)
 
-DateRangePicker shows two months of a calendar side by side and lets a reader pick a
-**span** of dates rather than a single day. The first click drops a start marker; the
-second click drops an end marker; everything in between fills with a coloured band.
-While only the start is set, the day under the pointer (or keyboard focus) is treated
-as a *provisional* end so the band previews live before you commit. Clicking a day
-that sits before the current start quietly throws the selection away and starts again
-from that earlier day — the behaviour people expect from booking widgets.
+DateRangePicker shows two months, to choose a first day and a last day. It suits holidays, hotel rooms and visits from Grandma.
 
-The selected span is exposed as one bindable object, `{ start, end }`, where each value
-is an ISO `yyyy-mm-dd` string or `null`. Optional `min` / `max` bounds disable days
-outside a window. The component carries its own calendar-grid maths, so it has no date
-library dependency and copies cleanly into any project.
+After the first day, the days light up as you point at them, so you can see what you're about to choose.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state value      = { start, end }      // committed, bindable
-state previewISO = null                // day under pointer / focus
-state anchorISO  = left month's first day
+when someone chooses a day:
+  if there's a first day but no last day, and this isn't before it:
+    this is the last day
+  otherwise:
+    start again, with this as the first day
 
-derive effectiveEnd:
-    if value.start AND not value.end AND previewISO -> previewISO
-    else -> value.end
-
-derive span:                           // ordered [lo, hi] or null
-    a, b = value.start, effectiveEnd
-    if not a or not b -> null
-    return a <= b ? [a, b] : [b, a]
-
-on click(day):
-    if disabled(day) -> ignore
-    if no start OR already have end -> value = { start: day, end: null }   // fresh range
-    else if day < start            -> value = { start: day, end: null }   // reset earlier
-    else                           -> value = { start, end: day }          // commit end
-
-dayState(day):
-    day == start -> 'start'
-    day == end   -> 'end'
-    lo < day < hi (from span) -> 'in-range'
-    else -> 'none'
+when someone points at a day, or moves the keyboard to it:
+  if there's a first day but no last day:
+    light up every day up to this one
 ```
 
-## The Core Concept: One Range, Two Sources of "End"
+## The Core Concept: Days Are Text
 
-The trick that makes the live preview feel right is the derived `effectiveEnd`. There is
-only ever one committed `value`, but the *displayed* range pulls its second endpoint from
-two places depending on state:
+A day is kept as text, such as `'2026-06-15'`. Written like that, with the year first, days sort like words in a dictionary. So `day > min` really does mean "after the first day allowed".
 
-| Phase | `value.start` | `value.end` | Displayed end comes from |
-|-------|---------------|-------------|--------------------------|
-| Idle | `null` | `null` | nothing — no band |
-| Picking | set | `null` | `previewISO` (hover/focus) |
-| Committed | set | set | `value.end` |
+It also avoids a famous trap. A `Date` in JavaScript is a moment, with a time and a time zone, so a birthday can move to the day before in another country. Text can't.
 
-Because `span` is `$derived` from `effectiveEnd`, the band, the `in-range` shading and the
-rounded endpoint corners all recompute automatically on every hover or focus move — no
-manual DOM updates, no imperative repaint.
+There's a little arithmetic to do, such as adding a day. That happens in UTC, where no clocks change and every day has 24 hours.
 
-## CSS Animation Strategy
+## Accessibility
 
-The visual range is pure CSS class toggling, not JavaScript-driven styling. Each day
-button gets one of four classes — `--start`, `--end`, `--in-range`, or none — and the
-stylesheet does the rest: endpoints use the accent colour with the inner corners squared
-off (`border-top-right-radius: 0` on the start, the mirror on the end) so a continuous
-band reads as one shape. Hover and selection transitions are short `background-color`
-fades, and the entire transition set is removed under `prefers-reduced-motion: reduce`.
-Theme colours are CSS custom properties on the root, flipped wholesale inside a
-`prefers-color-scheme: dark` block.
+- Each month is a real table, and its title says which month it is.
+- Tab stops at one day, not all 60. Arrow keys do the rest, and bring in the next month when they need it.
+
+| Key | What it does |
+|-----|--------------|
+| Arrow keys | A day or a week |
+| Home, End | The start or end of the week |
+| Page Up, Page Down | A month |
+| Enter, Space | Chooses the day |
+
+- Screen readers hear each day in full, whether it's the first or last ("pressed"), and whether it's one of the chosen days ("selected").
 
 ## State Flow Diagram
 
 ```
-        ┌────────────┐  click day A   ┌──────────────────┐
-        │   IDLE     │ ─────────────► │  START SET        │
-        │ start=null │                │ start=A, end=null │
-        │ end=null   │ ◄───────────── │                   │
-        └────────────┘  click B<A     └──────────────────┘
-              ▲          (resets to B)        │
-              │                               │ hover/focus C
-              │                               ▼
-              │                       ┌──────────────────┐
-              │   click new day       │  PREVIEW          │
-              │   (start set)         │ band = [A..C]     │
-              │ ◄──────────────────── │ (uncommitted)     │
-              │                       └──────────────────┘
-              │                               │ click B≥A
-              │                               ▼
-              │                       ┌──────────────────┐
-              └────────────────────── │  COMMITTED        │
-                  click any day        │ start=A, end=B    │
-                  starts fresh range   └──────────────────┘
+┌──────────────┐  choose a day   ┌──────────────┐  a day before it
+│ nothing      │ ──────────────► │ a first day  │ ──┐
+│ chosen       │                 │              │ ◄─┘ starts again
+└──────────────┘                 └──────┬───────┘
+                                        │  ▲
+          the same day, or a later one  │  │  any day starts again
+                                        ▼  │
+                                 ┌──────────────┐
+                                 │ first and    │
+                                 │ last days    │
+                                 └──────────────┘
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `value` | `{ start: string \| null; end: string \| null }` | `{ start: null, end: null }` | Bindable selected range as ISO `yyyy-mm-dd` strings (or `null`). |
-| `min` | `string \| null` | `null` | Earliest selectable ISO date (inclusive); earlier days are disabled. |
-| `max` | `string \| null` | `null` | Latest selectable ISO date (inclusive); later days are disabled. |
-| `initialMonth` | `string \| null` | `null` | ISO date whose month opens on the left panel. Falls back to `value.start`, then today. |
-| `weekStartsOn` | `0 \| 1` | `1` | First column of the week: `0` = Sunday, `1` = Monday. |
+| `value` | `DateRange` | nothing chosen | The `start` and `end`, such as `'2026-06-15'`, or `null`. Use `bind:value`. |
+| `label` | `string` | `'Dates'` | What the days are for, for screen readers. |
+| `name` | `string` | — | What to call the days in a form. With `name="stay"`, they're sent as `stay-start` and `stay-end`. |
+| `min`, `max` | `string` | no limit | The first and last days people can choose. |
+| `locale` | `string` | `'en-GB'` | The language, and where the week starts. |
+
+To change the colour, set `--date-color` on whatever the picker is inside.
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `initialMonth` | Gone. It opens at the first day chosen, or today, or the nearest day allowed. |
+| `weekStartsOn` | `locale`. `'en-GB'` starts on Monday, and `'en-US'` on Sunday. |
+| `min={null}`, `max={null}` | Leave them out. |
+| Days from other months filled the gaps, so some days were there twice | The gaps are empty. |
+| Every day was a stop for Tab | One is. |
 
 ## Edge Cases
 
-| Case | Behaviour |
-|------|-----------|
-| Click a day earlier than the current start | Selection resets — that earlier day becomes the new start, end cleared. |
-| Hover with no start committed | No preview band appears; `effectiveEnd` stays `null`. |
-| `min` later than `max` | Every day fails at least one bound and is disabled; nothing is selectable (caller's mis-config). |
-| Selecting the same day twice | Start and end collapse to one day; `span` is `[d, d]`, shown as a single endpoint. |
-| Arrow-key past the visible months | The anchor month auto-shifts so the focused day stays on screen, then focus follows it. |
-| Disabled day clicked or arrowed onto | Click is ignored; the button is `disabled` so it cannot receive focus or commit. |
-| `initialMonth` omitted with an existing `value.start` | The left panel opens on the start's month rather than today. |
+| Situation | What happens |
+|-----------|--------------|
+| The first and last days are the same | That's fine, and counts as one day. |
+| `end` is `null` | People are still choosing. Wait for both before you use them. |
+| The two months don't fit side by side | One goes above the other. |
+| It's in a form, with only the first day chosen | Only the first day is sent. Check for both on your server. |
+| A form is reset | It goes back to the days it started with, and the month they're in. |
+| Someone holds Enter a moment too long | It chooses one day, not both. |
+| High-contrast mode | The chosen days are filled in, and today has a line round it. |
+| `value` changes to another month from outside | The days change, but the calendar stays where it is. |
+| Your server is in another time zone | The ring round today can be a day out when the page first loads. |
+| The page's language isn't English | Set `locale`. Months, days and the start of the week all change. The words for the month arrows stay in English. |
+| The language usually has a calendar of its own, such as Thai, Persian or Saudi Arabic | The words still use the same calendar as `value`, so Thai says 2026, and not 2569. |
+| The page reads from right to left | So does the calendar. The Left arrow key still goes left, which is a day later. |
+| The browser doesn't know when the week starts | It starts on Monday. |
+| Page Down on 31 January | It goes to the last day of February. |
 
 ## Dependencies
 
-Zero external dependencies. Pure Svelte 5 runes, scoped CSS, and inline SVG chevrons.
-All calendar maths (month grids, weekday offset, ISO formatting, bound comparison) is
-implemented locally with the native `Date` object so the component stays copy-paste
-portable — no `date-fns`, no `dayjs`, no icon library.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/
-  DateRangePicker.svelte      ← component (logic + scoped styles + doc header)
-  DateRangePicker.md          ← this explainer (rendered in the page shell)
-  DateRangePicker.test.ts     ← vitest + @testing-library/svelte behaviour tests
-src/routes/daterangepicker/
-  +page.svelte                ← demo page (playground, pre-filled, bounded variants)
+src/lib/components/DateRangePicker.svelte    the component
+src/lib/components/DateRangePicker.md        this guide
+src/lib/components/DateRangePicker.test.ts   unit tests
+src/routes/daterangepicker/+page.svelte      the demo
+tests/datepickers.spec.ts                    browser tests
 ```

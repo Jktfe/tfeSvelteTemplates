@@ -1,571 +1,417 @@
 <!--
-  ===========================================================
-  BAR CHART
-  ===========================================================
-  WHAT — A dependency-free SVG bar chart that renders grouped or stacked
-         series with a value axis, gridlines, category labels and an
-         interactive hover tooltip.
+  BarChart — compares numbers, with bars side by side or stacked.
 
-  FEATURES
-    • Grouped mode (bars sit side-by-side) or stacked mode (bars sum vertically)
-    • Auto-computed "nice" Y axis with evenly spaced gridlines
-    • Optional value labels drawn above each bar / segment
-    • One colour per series, with a legend
-    • Hover (and keyboard focus) highlight plus a positioned tooltip
-    • Bars animate their height on mount, honouring reduced-motion
-    • Accessible data-table fallback exposed to assistive technology
+  Name your series, then give each category a value for each name:
 
-  ACCESSIBILITY
-    • The chart container is role="img" with a generated summary label
-    • A visually-hidden <table> mirrors every value for screen readers
-    • Each bar is focusable (tabindex=0) with an aria-label and a focus ring;
-      arrow-free Tab navigation walks the bars in reading order
-    • Tooltip content is announced via aria-live="polite"
-    • Bar-grow animation is disabled under prefers-reduced-motion: reduce
+    series      [{ name: 'Pickle', colour: '#0d9488' }, …]
+    categories  [{ label: 'Mon', values: { Pickle: 3, Toast: 5 } }, …]
 
-  DEPENDENCIES — Zero external dependencies. Pure Svelte 5 + inline SVG + scoped CSS.
+  Each bar is a <div>, and its height is a percentage. CSS does the rest, so it works without JavaScript.
 
-  USAGE
-    <script lang="ts">
-      import BarChart from '$lib/components/BarChart.svelte';
-      const categories = [
-        { label: 'Q1', values: [120, 80] },
-        { label: 'Q2', values: [150, 110] }
-      ];
-      const series = [
-        { name: 'Online', colour: '#6366f1' },
-        { name: 'Retail', colour: '#10b981' }
-      ];
-    </script>
-    <BarChart {categories} {series} mode="grouped" showValueLabels />
-
-  PROPS
-    | Prop            | Type                       | Default     | Description                              |
-    | --------------- | -------------------------- | ----------- | ---------------------------------------- |
-    | categories      | BarCategory[]              | []          | Each category + its per-series values    |
-    | series          | BarSeries[]                | []          | Series metadata (name + colour)          |
-    | mode            | 'grouped' \| 'stacked'     | 'grouped'   | Bar layout strategy                      |
-    | showValueLabels | boolean                    | false       | Draw numeric labels above bars           |
-    | showLegend      | boolean                    | true        | Show the series legend                   |
-    | height          | number                     | 320         | SVG height in px (width is responsive)   |
-    | yTickCount      | number                     | 5           | Target number of Y gridlines             |
-    | valueFormat     | (n: number) => string      | String      | Formatter for axis + labels + tooltip    |
-    | title           | string                     | 'Bar chart' | Accessible name / table caption          |
-  ===========================================================
+  Hover over a column, tap it, or reach it with Tab to see its full name and numbers. Nothing to install.
 -->
-<script module lang="ts">
-	/** A single series: its display name and the colour used for its bars. */
+<script lang="ts" module>
 	export interface BarSeries {
 		name: string;
+		/** Any CSS colour. */
 		colour: string;
 	}
 
-	/** A category (one X-axis group) holding one value per series, in series order. */
 	export interface BarCategory {
 		label: string;
-		values: number[];
+		/** A number for each series, by name. Leave one out if you don't have it. */
+		values: Record<string, number | null>;
 	}
 
-	/**
-	 * Compute a "nice" axis maximum and a matching tick step for a given raw
-	 * maximum. We round the step up to the nearest 1/2/5 × 10ⁿ so gridlines land
-	 * on human-friendly numbers (10, 25, 500…) rather than 13.7 or 412.
-	 * Pure + exported so the test suite can assert the maths directly.
-	 */
-	export function niceScale(
-		rawMax: number,
-		tickCount: number
-	): { max: number; step: number; ticks: number[] } {
-		if (rawMax <= 0 || !Number.isFinite(rawMax)) {
-			return { max: 1, step: 1, ticks: [0, 1] };
-		}
-		const safeTicks = Math.max(2, Math.floor(tickCount));
-		const roughStep = rawMax / safeTicks;
-		const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
-		const normalised = roughStep / magnitude;
-		let niceFactor: number;
-		if (normalised <= 1) niceFactor = 1;
-		else if (normalised <= 2) niceFactor = 2;
-		else if (normalised <= 5) niceFactor = 5;
-		else niceFactor = 10;
-		const step = niceFactor * magnitude;
-		const max = Math.ceil(rawMax / step) * step;
-		const ticks: number[] = [];
-		for (let t = 0; t <= max + step / 2; t += step) {
-			ticks.push(Math.round(t * 1e6) / 1e6);
-		}
-		return { max, step, ticks };
-	}
-
-	/**
-	 * The raw maximum a chart must accommodate: in stacked mode it's the tallest
-	 * category total, in grouped mode it's the single largest value anywhere.
-	 */
-	export function computeRawMax(categories: BarCategory[], mode: 'grouped' | 'stacked'): number {
-		let max = 0;
-		for (const category of categories) {
-			if (mode === 'stacked') {
-				const total = category.values.reduce((sum, v) => sum + Math.max(0, v), 0);
-				if (total > max) max = total;
-			} else {
-				for (const v of category.values) {
-					if (v > max) max = v;
-				}
-			}
-		}
-		return max;
+	export interface BarChartProps {
+		categories: BarCategory[];
+		series: BarSeries[];
+		/** What the chart shows. Screen readers say it. */
+		ariaLabel?: string;
+		/** Piles the bars up, to compare totals. */
+		stacked?: boolean;
+		/** How tall the space for the bars is, in pixels. */
+		height?: number;
+		/** Changes how numbers are written, such as (n) => '£' + n. */
+		format?: (n: number) => string;
 	}
 </script>
 
 <script lang="ts">
-	interface Props {
-		categories?: BarCategory[];
-		series?: BarSeries[];
-		mode?: 'grouped' | 'stacked';
-		showValueLabels?: boolean;
-		showLegend?: boolean;
-		height?: number;
-		yTickCount?: number;
-		valueFormat?: (n: number) => string;
-		title?: string;
-	}
-
 	let {
-		categories = [],
-		series = [],
-		mode = 'grouped',
-		showValueLabels = false,
-		showLegend = true,
-		height = 320,
-		yTickCount = 5,
-		valueFormat = (n: number) => String(n),
-		title = 'Bar chart'
-	}: Props = $props();
+		categories,
+		series,
+		ariaLabel = 'Bar chart',
+		stacked = false,
+		height = 260,
+		format = (n) => n.toLocaleString('en-GB', { maximumSignificantDigits: 12 })
+	}: BarChartProps = $props();
 
-	// The SVG uses a fixed internal viewBox width; CSS scales it to the container,
-	// so the chart stays crisp and responsive without measuring the DOM.
-	const VIEW_W = 720;
-	const PAD = { top: 24, right: 16, bottom: 48, left: 56 };
+	const columns = $derived(
+		categories.map(({ label, values }) => {
+			const bars = series.map(({ name, colour }) => {
+				const value = Number.isFinite(values[name]) ? values[name] : null;
+				return { name, colour, value, text: value === null ? '—' : format(value) };
+			});
+			// A stack can only go up, so minus numbers stay in the table.
+			const drawn = bars.filter(({ value }) => value !== null && !(stacked && value < 0));
+			const total = drawn.reduce((sum, { value }) => sum + value!, 0);
+			return { label, bars, drawn, total };
+		})
+	);
 
-	const innerW = $derived(VIEW_W - PAD.left - PAD.right);
-	const innerH = $derived(height - PAD.top - PAD.bottom);
+	// The longest number decides whether they all fit, so we never show only some of them.
+	const longest = $derived(
+		columns.flatMap(({ drawn }) => drawn.map(({ text }) => text)).reduce((a, b) => (b.length > a.length ? b : a), '')
+	);
 
-	const rawMax = $derived(computeRawMax(categories, mode));
-	const scale = $derived(niceScale(rawMax, yTickCount));
-
-	// Convert a data value into a pixel height within the plot area.
-	const valueToHeight = (v: number) => (scale.max <= 0 ? 0 : (Math.max(0, v) / scale.max) * innerH);
-	// Y pixel coordinate (top-left origin) for a value sitting at the axis baseline.
-	const valueToY = (v: number) => PAD.top + innerH - valueToHeight(v);
-
-	// Even category slots across the plot, with a little breathing room each side.
-	const slotW = $derived(categories.length > 0 ? innerW / categories.length : innerW);
-	const groupPad = $derived(slotW * 0.18); // gap between categories
-	const bandW = $derived(slotW - groupPad); // usable width inside one category
-	// In grouped mode each series gets its own slice of the band.
-	const groupedBarW = $derived(series.length > 0 ? (bandW / series.length) * 0.82 : bandW);
-	const groupedBarGap = $derived(series.length > 0 ? (bandW / series.length) * 0.18 : 0);
-
-	// Hover / focus state drives the highlight + tooltip.
-	interface ActiveBar {
-		categoryIndex: number;
-		seriesIndex: number;
-		value: number;
-		x: number; // tooltip anchor (px, viewBox space)
-		y: number;
-	}
-	let activeBar = $state<ActiveBar | null>(null);
-
-	// Animate bars in on mount. We start at "ungrown" and flip a flag after the
-	// first paint so the CSS transition runs. Reduced-motion skips straight to grown.
-	let grown = $state(false);
-	$effect(() => {
-		const reduce =
-			typeof window !== 'undefined' &&
-			window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-		if (reduce) {
-			grown = true;
-			return;
-		}
-		const id = requestAnimationFrame(() => {
-			grown = true;
-		});
-		return () => cancelAnimationFrame(id);
+	// About five lines, on round numbers: steps of 1, 2 or 5, then 10, 20 or 50, and so on.
+	const ticks = $derived.by(() => {
+		const ends = columns.flatMap(({ drawn, total }) => (stacked ? total : drawn.map(({ value }) => value!)));
+		const low = Math.min(0, ...ends);
+		const high = Math.max(0, ...ends) || (low ? 0 : 1);
+		const rough = (high - low) / 5;
+		const unit = 10 ** Math.floor(Math.log10(rough));
+		const step = unit * ([1, 2, 5].find((n) => n * unit >= rough) ?? 10);
+		const first = Math.floor(low / step);
+		const count = Math.ceil(high / step) - first + 1;
+		return Array.from({ length: count }, (_, i) => Number(((first + i) * step).toPrecision(12)));
 	});
 
-	const tooltipLabel = $derived(
-		activeBar
-			? `${categories[activeBar.categoryIndex]?.label ?? ''} · ${
-					series[activeBar.seriesIndex]?.name ?? ''
-				}: ${valueFormat(activeBar.value)}`
-			: ''
-	);
+	const range = $derived(ticks[ticks.length - 1] - ticks[0]);
+	const percent = (value: number) => (Math.abs(value) / range) * 100 + '%';
 
-	const ariaSummary = $derived(
-		`${title}: ${mode} bar chart with ${categories.length} categories and ${series.length} series.`
-	);
-
-	/** Horizontal start (left edge) of a category band. */
-	const bandX = (categoryIndex: number) => PAD.left + categoryIndex * slotW + groupPad / 2;
-
-	function setActive(categoryIndex: number, seriesIndex: number, value: number, x: number, y: number) {
-		activeBar = { categoryIndex, seriesIndex, value, x, y };
-	}
-	function clearActive() {
-		activeBar = null;
-	}
-	function isActive(categoryIndex: number, seriesIndex: number) {
-		return (
-			activeBar?.categoryIndex === categoryIndex && activeBar?.seriesIndex === seriesIndex
-		);
-	}
+	$effect(() => {
+		if (!import.meta.env.DEV) return;
+		for (const { label, values } of categories) {
+			for (const [name, value] of Object.entries(values)) {
+				if (!series.some((one) => one.name === name)) {
+					console.warn(`BarChart: "${label}" has a value for "${name}", but no series has that name.`);
+				} else if (stacked && Number(value) < 0) {
+					console.warn(`BarChart: a stack can't show minus numbers, so "${label}" is drawn without "${name}".`);
+				}
+			}
+		}
+	});
 </script>
 
 <figure
 	class="bar-chart"
-	style="--chart-h:{height}px"
-	role="group"
-	aria-label={ariaSummary}
+	aria-label={ariaLabel}
+	style:--height="{height}px"
+	style:--below-zero={percent(ticks[0])}
 >
-	{#if showLegend && series.length > 0}
-		<ul class="legend" aria-hidden="true">
-			{#each series as s (s.name)}
-				<li class="legend-item">
-					<span class="legend-swatch" style="background:{s.colour}"></span>
-					<span class="legend-label">{s.name}</span>
-				</li>
+	{#if series.length > 1}
+		<div class="legend" aria-hidden="true">
+			{#each series as { name, colour }, i (i)}
+				<span><i class="swatch" style:background={colour}></i>{name}</span>
 			{/each}
-		</ul>
+		</div>
 	{/if}
 
-	<div class="plot-wrap">
-		<svg
-			class="plot"
-			viewBox="0 0 {VIEW_W} {height}"
-			preserveAspectRatio="xMidYMid meet"
-			role="img"
-			aria-label={ariaSummary}
-		>
-			<!-- Gridlines + Y axis ticks -->
-			<g class="grid" aria-hidden="true">
-				{#each scale.ticks as tick (tick)}
-					{@const y = valueToY(tick)}
-					<line class="gridline" x1={PAD.left} x2={VIEW_W - PAD.right} y1={y} y2={y} />
-					<text class="tick-label" x={PAD.left - 10} y={y} dy="0.32em" text-anchor="end">
-						{valueFormat(tick)}
-					</text>
-				{/each}
-				<!-- Baseline -->
-				<line
-					class="axis-line"
-					x1={PAD.left}
-					x2={VIEW_W - PAD.right}
-					y1={PAD.top + innerH}
-					y2={PAD.top + innerH}
-				/>
-			</g>
+	<div class={['frame', { stacked, minus: ticks[0] < 0 }]}>
+		<div class="ticks" aria-hidden="true">
+			{#each ticks as tick (tick)}<span>{format(tick)}</span>{/each}
+		</div>
 
-			<!-- Bars -->
-			<g class="bars" class:grown>
-				{#each categories as category, ci (category.label)}
-					{@const x0 = bandX(ci)}
-					{#if mode === 'stacked'}
-						<!-- Stacked: each series sits atop the previous, tracking a running total. -->
-						{@const w = bandW * 0.78}
-						{@const bx = x0 + (bandW - w) / 2}
-						{#each category.values as value, si (si)}
-							{@const stackedBelow = category.values
-								.slice(0, si)
-								.reduce((sum, v) => sum + Math.max(0, v), 0)}
-							{@const h = valueToHeight(value)}
-							{@const y = valueToY(stackedBelow + value)}
-							{@const colour = series[si]?.colour ?? '#888'}
-							<rect
-								class="bar"
-								class:dim={activeBar && !isActive(ci, si)}
-								x={bx}
-								width={w}
-								y={y}
-								height={Math.max(0, h)}
-								fill={colour}
-								tabindex="0"
-								role="button"
-								aria-label={`${category.label}, ${series[si]?.name ?? `Series ${si + 1}`}: ${valueFormat(value)}`}
-								style="--bar-h:{Math.max(0, h)}px; --bar-y:{y}px; transform-origin: {bx}px {PAD.top + innerH}px;"
-								onmouseenter={() => setActive(ci, si, value, bx + w / 2, y)}
-								onmouseleave={clearActive}
-								onfocus={() => setActive(ci, si, value, bx + w / 2, y)}
-								onblur={clearActive}
-							></rect>
-							{#if showValueLabels && value > 0}
-								<text
-									class="value-label stacked-label"
-									x={bx + w / 2}
-									y={y + h / 2}
-									dy="0.32em"
-									text-anchor="middle"
-								>
-									{valueFormat(value)}
-								</text>
-							{/if}
-						{/each}
-					{:else}
-						<!-- Grouped: bars sit side-by-side within the band. -->
-						{#each category.values as value, si (si)}
-							{@const bx = x0 + si * (groupedBarW + groupedBarGap) + groupedBarGap / 2}
-							{@const h = valueToHeight(value)}
-							{@const y = valueToY(value)}
-							{@const colour = series[si]?.colour ?? '#888'}
-							<rect
-								class="bar"
-								class:dim={activeBar && !isActive(ci, si)}
-								x={bx}
-								width={groupedBarW}
-								y={y}
-								height={Math.max(0, h)}
-								fill={colour}
-								tabindex="0"
-								role="button"
-								aria-label={`${category.label}, ${series[si]?.name ?? `Series ${si + 1}`}: ${valueFormat(value)}`}
-								style="--bar-h:{Math.max(0, h)}px; --bar-y:{y}px; transform-origin: {bx}px {PAD.top + innerH}px;"
-								onmouseenter={() => setActive(ci, si, value, bx + groupedBarW / 2, y)}
-								onmouseleave={clearActive}
-								onfocus={() => setActive(ci, si, value, bx + groupedBarW / 2, y)}
-								onblur={clearActive}
-							></rect>
-							{#if showValueLabels && value > 0}
-								<text
-									class="value-label"
-									x={bx + groupedBarW / 2}
-									y={y - 6}
-									text-anchor="middle"
-								>
-									{valueFormat(value)}
-								</text>
-							{/if}
-						{/each}
-					{/if}
-				{/each}
-			</g>
-
-			<!-- X category labels -->
-			<g class="x-axis" aria-hidden="true">
-				{#each categories as category, ci (category.label)}
-					<text
-						class="cat-label"
-						x={bandX(ci) + bandW / 2}
-						y={PAD.top + innerH + 22}
-						text-anchor="middle"
-					>
-						{category.label}
-					</text>
-				{/each}
-			</g>
-		</svg>
-
-		{#if activeBar}
-			<!-- Tooltip positioned in percentage space so it tracks the responsive SVG. -->
-			<div
-				class="tooltip"
-				style="left:{(activeBar.x / VIEW_W) * 100}%; top:{(activeBar.y / height) * 100}%;"
-				role="status"
-			>
-				{tooltipLabel}
+		<div class="plot">
+			<div class="lines" aria-hidden="true">
+				{#each ticks as tick (tick)}<i class={{ zero: tick === 0 }}></i>{/each}
 			</div>
-		{/if}
+
+			<div class="tfe-chart-row">
+				{#each columns as { label, bars, drawn }, i (i)}
+					<!-- Tab stops here so that everybody can read a name that's been cut short. -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<div
+						class="column"
+						role="img"
+						tabindex="0"
+						aria-label="{label}: {bars.map(({ name, text }) => `${name} ${text}`).join(', ')}"
+					>
+						<div class="bars">
+							{#each drawn as { name, colour, value, text } (name)}
+								<div class={['bar', { down: value! < 0 }]} style:height={percent(value!)} style:background-color={colour}>
+									<div class="number"><span data-longest={longest}>{text}</span></div>
+								</div>
+							{/each}
+						</div>
+						<div class="caption">{label}</div>
+
+						<div class="tip" style:--middle="{((i + 0.5) / columns.length) * 100}%">
+							<strong>{label}</strong>
+							{#each bars as { name, colour, text }, n (n)}
+								<span><i class="swatch" style:background={colour}></i>{name} <b>{text}</b></span>
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</div>
+		</div>
 	</div>
 
-	<!-- Live region so screen readers announce the focused/hovered value. -->
-	<div class="sr-only" aria-live="polite">{tooltipLabel}</div>
-
-	<!-- Accessible data-table fallback. Visually hidden, fully readable by AT. -->
-	<table class="sr-only">
-		<caption>{title}</caption>
-		<thead>
-			<tr>
-				<th scope="col">Category</th>
-				{#each series as s (s.name)}
-					<th scope="col">{s.name}</th>
+	<div class="for-screen-readers">
+		<table>
+			<caption>{ariaLabel}</caption>
+			<thead>
+				<tr><td></td>{#each series as { name }, i (i)}<th scope="col">{name}</th>{/each}</tr>
+			</thead>
+			<tbody>
+				{#each columns as { label, bars }, i (i)}
+					<tr><th scope="row">{label}</th>{#each bars as { text }, n (n)}<td>{text}</td>{/each}</tr>
 				{/each}
-			</tr>
-		</thead>
-		<tbody>
-			{#each categories as category (category.label)}
-				<tr>
-					<th scope="row">{category.label}</th>
-					{#each series as s, si (si)}
-						<td title={s.name}>{valueFormat(category.values[si] ?? 0)}</td>
-					{/each}
-				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</tbody>
+		</table>
+	</div>
 </figure>
 
 <style>
+	:global([data-theme='light']) .bar-chart { color-scheme: light; }
+	:global([data-theme='dark']) .bar-chart { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .bar-chart { color-scheme: light; }
+
 	.bar-chart {
-		/* Light defaults — overridden in the dark block below. */
-		--bc-grid: #e5e7eb;
-		--bc-axis: #9ca3af;
-		--bc-text: #4b5563;
-		--bc-label: #1f2937;
-		--bc-tooltip-bg: #1f2937;
-		--bc-tooltip-text: #f9fafb;
-		--bc-focus: #6366f1;
-
-		margin: 0;
+		--paper: light-dark(#fff, #18191c);
+		--ink: light-dark(#1f2937, #f3f4f6);
+		--quiet: light-dark(#4b5563, #b5becf);
+		--line: light-dark(#e5e7eb, #374151);
+		--axis: light-dark(#9ca3af, #6b7280);
+		--highlight: light-dark(#0000000d, #ffffff14);
+		position: relative;
+		box-sizing: border-box;
 		width: 100%;
-		font-family:
-			system-ui,
-			-apple-system,
-			'Segoe UI',
-			sans-serif;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.bar-chart {
-			--bc-grid: #374151;
-			--bc-axis: #6b7280;
-			--bc-text: #9ca3af;
-			--bc-label: #f3f4f6;
-			--bc-tooltip-bg: #f9fafb;
-			--bc-tooltip-text: #111827;
-			--bc-focus: #818cf8;
-		}
+		margin: 0;
+		color-scheme: light dark;
+		background: var(--paper);
+		color: var(--quiet);
+		font: 0.75rem/1.25rem system-ui, sans-serif;
 	}
 
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem 1rem;
-		list-style: none;
-		margin: 0 0 0.75rem;
-		padding: 0;
-	}
-
-	.legend-item {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
+		gap: 0.25rem 1rem;
 		font-size: 0.8125rem;
-		color: var(--bc-text);
 	}
-
-	.legend-swatch {
-		width: 0.85rem;
-		height: 0.85rem;
+	.swatch {
+		display: inline-block;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin-right: 0.4rem;
 		border-radius: 3px;
-		flex: none;
+		vertical-align: -0.1em;
+		forced-color-adjust: none;
 	}
 
-	.plot-wrap {
-		position: relative;
-		width: 100%;
+	/* The first part is as wide as the longest number beside the lines. The bars share the rest. */
+	.frame {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 0.5rem;
 	}
-
-	.plot {
-		display: block;
-		width: 100%;
-		height: var(--chart-h);
-		overflow: visible;
+	.ticks,
+	.lines {
+		display: flex;
+		flex-direction: column-reverse;
+		justify-content: space-between;
+		height: var(--height);
+		margin-top: 1.5rem; /* Room for a number above the tallest bar. */
 	}
-
-	.gridline {
-		stroke: var(--bc-grid);
-		stroke-width: 1;
-	}
-
-	.axis-line {
-		stroke: var(--bc-axis);
-		stroke-width: 1.5;
-	}
-
-	.tick-label,
-	.cat-label {
-		fill: var(--bc-text);
-		font-size: 12px;
-	}
-
-	.cat-label {
-		font-weight: 600;
-	}
-
-	.value-label {
-		fill: var(--bc-label);
-		font-size: 11px;
-		font-weight: 600;
-		pointer-events: none;
-	}
-
-	.stacked-label {
-		fill: #fff;
-		mix-blend-mode: difference;
-	}
-
-	.bar {
-		cursor: pointer;
-		transition:
-			opacity 0.15s ease,
-			filter 0.15s ease;
-		/* Grow animation: start flat at the baseline, scale to full height. */
-		transform: scaleY(0);
-	}
-
-	.bars.grown .bar {
-		transform: scaleY(1);
-		transition:
-			transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 0.15s ease,
-			filter 0.15s ease;
-	}
-
-	.bar:hover,
-	.bar:focus-visible {
-		filter: brightness(1.08);
-	}
-
-	.bar.dim {
-		opacity: 0.35;
-	}
-
-	.bar:focus-visible {
-		outline: none;
-		stroke: var(--bc-focus);
-		stroke-width: 3;
-	}
-
-	.tooltip {
-		position: absolute;
-		transform: translate(-50%, calc(-100% - 10px));
-		background: var(--bc-tooltip-bg);
-		color: var(--bc-tooltip-text);
-		font-size: 0.75rem;
-		font-weight: 600;
-		padding: 0.35rem 0.55rem;
-		border-radius: 6px;
+	.ticks span {
+		line-height: 0;
+		text-align: right;
 		white-space: nowrap;
-		pointer-events: none;
-		box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
-		z-index: 2;
+	}
+	.lines {
+		position: absolute;
+		inset: 0 0 auto;
+		pointer-events: none; /* So a tap goes through to the column. */
+	}
+	.lines i {
+		height: 1px;
+		margin-block: -0.5px;
+		background: var(--line);
+	}
+	.lines .zero {
+		background: var(--axis);
 	}
 
-	.sr-only {
+	/* If the bars need more room, only they scroll. The tip is placed in .plot, so it's never cut off. */
+	.plot {
+		position: relative;
+	}
+	.tfe-chart-row {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(2.1rem, 1fr);
+		box-sizing: border-box;
+		min-height: calc(var(--height) + 2.75rem);
+		padding-top: 1.5rem;
+		overflow-x: auto;
+	}
+	.column {
+		min-width: 0;
+		border-radius: 4px;
+	}
+	.column:focus-visible {
+		outline: 2px solid var(--ink);
+		outline-offset: -2px;
+	}
+
+	.bars {
+		display: flex;
+		justify-content: center;
+		gap: 2px;
+		height: var(--height);
+		padding-inline: 9%;
+	}
+	/* Bars stand on the zero line, and minus ones hang from it. */
+	.bar {
+		position: relative;
+		bottom: var(--below-zero);
+		flex: 0 1 4.5rem;
+		align-self: flex-end;
+		min-width: 0;
+		border-radius: 4px 4px 0 0;
+		background: #888;
+		forced-color-adjust: none;
+	}
+	.bar.down {
+		top: calc(100% - var(--below-zero));
+		bottom: auto;
+		align-self: flex-start;
+		border-radius: 0 0 4px 4px;
+	}
+	.stacked .bars {
+		flex-direction: column-reverse;
+		justify-content: flex-start;
+		gap: 0;
+	}
+	.stacked .bar {
+		container-type: size;
+		box-sizing: border-box;
+		flex: none;
+		align-self: center;
+		width: min(100%, 4.5rem);
+		padding-top: 2px; /* A thin gap between one colour and the next. */
+		border-radius: 0;
+		background-clip: content-box;
+	}
+
+	/* A number that's too wide drops to a second line, and only the first line shows. */
+	.number {
 		position: absolute;
+		inset: auto 0 100%;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		height: 1.25rem;
+		overflow: hidden;
+		color: var(--ink);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.down .number {
+		inset: 100% 0 auto;
+	}
+	.number::before {
+		content: '';
+		height: 100%;
+	}
+	/* Every number takes as much room as the longest, so they all show or none do. */
+	.number span {
+		text-align: center;
+	}
+	.number span::after {
+		content: attr(data-longest);
+		display: block;
+		height: 0;
+		visibility: hidden;
+	}
+	.stacked .number {
+		inset: calc(50% - 0.625rem) 0 auto;
+	}
+	.stacked .number span {
+		padding-inline: 0.3rem;
+		border-radius: 4px;
+		background: var(--paper);
+	}
+	@container (height < 1.5rem) {
+		.number {
+			display: none;
+		}
+	}
+
+	.caption {
+		margin-inline: 2px;
+		overflow: hidden;
+		font-weight: 600;
+		text-align: center;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.minus .caption {
+		margin-top: 1.25rem; /* Room for a number under the lowest bar. */
+	}
+
+	/* Its left edge moves back by the same share, so it never leaves the chart. */
+	.tip {
+		position: absolute;
+		z-index: 1;
+		top: 0;
+		left: var(--middle);
+		display: none;
+		box-sizing: border-box;
+		width: max-content;
+		max-width: 100%;
+		padding: 0.4rem 0.6rem;
+		transform: translateX(calc(-1 * var(--middle)));
+		border: 1px solid var(--axis);
+		border-radius: 6px;
+		background: var(--paper);
+		color: var(--ink);
+		overflow-wrap: anywhere;
+		text-align: left;
+		pointer-events: none;
+	}
+	.tip strong,
+	.tip span {
+		display: block;
+	}
+	.column:focus {
+		background: var(--highlight);
+	}
+	.column:focus .tip {
+		display: block;
+	}
+	@media (hover: hover) {
+		.column:hover {
+			background: var(--highlight);
+		}
+		.column:hover .tip {
+			z-index: 2;
+			display: block;
+		}
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.bar {
+			animation: grow 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+			transition: height 0.35s;
+		}
+	}
+	@keyframes grow {
+		from {
+			height: 0;
+		}
+	}
+
+	.for-screen-readers {
+		position: absolute;
+		top: 0;
 		width: 1px;
 		height: 1px;
-		padding: 0;
-		margin: -1px;
 		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.bar,
-		.bars.grown .bar {
-			transition: opacity 0.15s ease;
-			transform: scaleY(1);
-		}
+		clip-path: inset(50%);
 	}
 </style>

@@ -1,4 +1,3 @@
-// @ts-nocheck — QA tooling script, not product code
 /**
  * Pair B Interaction Smoke Test
  *
@@ -18,14 +17,13 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
-const browser = await chromium.launch({
-	executablePath:
-		'/Users/jamesking/Library/Caches/ms-playwright/chromium-1237/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
-});
+const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await context.newPage();
 
+/** @type {string[]} */
 const consoleErrors = [];
+/** @type {string[]} */
 const pageErrors = [];
 page.on('console', (msg) => {
 	if (msg.type() === 'error') consoleErrors.push(msg.text());
@@ -33,54 +31,6 @@ page.on('console', (msg) => {
 page.on('pageerror', (err) => pageErrors.push(err.message));
 
 const verdicts = [];
-
-// -----------------------------------------------------------------------
-// 1) SpecularSurface — pointer-enter should mount the overlay; computed
-//    --mx/--my should react to pointermove; reduced-transparency CSS
-//    block should be present in source.
-// -----------------------------------------------------------------------
-async function testSpecularSurface() {
-	await page.goto('http://localhost:5173/specularsurface', { waitUntil: 'networkidle' });
-	await page.waitForTimeout(300);
-
-	// Initial: overlay NOT present (mode='auto', no pointer-enter yet, fine devices = hover)
-	const overlayBeforeEnter = await page.locator('.specular-surface__overlay').count();
-
-	// Pointer-enter the wrapper
-	const wrapper = page.locator('.specular-surface').first();
-	const box = await wrapper.boundingBox();
-	if (box) {
-		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-		await page.waitForTimeout(200);
-	}
-	const overlayAfterEnter = await page.locator('.specular-surface__overlay').count();
-
-	// Pointermove should update --mx/--my on the overlay
-	let mxMyBefore = null;
-	let mxMyAfter = null;
-	if (overlayAfterEnter > 0) {
-		mxMyBefore = await page.locator('.specular-surface__overlay').first().evaluate((el) => {
-			const cs = window.getComputedStyle(el);
-			return { mx: cs.getPropertyValue('--mx').trim(), my: cs.getPropertyValue('--my').trim() };
-		});
-		if (box) {
-			await page.mouse.move(box.x + 20, box.y + 20);
-			await page.waitForTimeout(100);
-			await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20);
-			await page.waitForTimeout(100);
-		}
-		mxMyAfter = await page.locator('.specular-surface__overlay').first().evaluate((el) => {
-			const cs = window.getComputedStyle(el);
-			return { mx: cs.getPropertyValue('--mx').trim(), my: cs.getPropertyValue('--my').trim() };
-		});
-	}
-
-	return {
-		test: 'SpecularSurface pointer-enter mounts overlay',
-		pass: overlayBeforeEnter === 0 && overlayAfterEnter >= 1,
-		details: { overlayBeforeEnter, overlayAfterEnter, mxMyBefore, mxMyAfter }
-	};
-}
 
 // -----------------------------------------------------------------------
 // 2) XrayText — mask-image must be set (not 'none') on .xray__base.
@@ -192,7 +142,6 @@ async function testSplitView() {
 console.log('Running Pair B interaction smoke (Chromium 1280x800)...\n');
 
 try {
-	verdicts.push(await testSpecularSurface());
 	verdicts.push(await testXrayText());
 	verdicts.push(await testCommandK());
 	verdicts.push(await testSplitView());

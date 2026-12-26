@@ -1,278 +1,183 @@
-<script lang="ts">
-	/*
-	 * Tabs
-	 *
-	 * Classic tabbed content switcher with full WAI-ARIA tablist semantics:
-	 *
-	 *   - <div role="tablist"> wraps a row of <button role="tab">
-	 *   - exactly one tab is tabindex=0 at a time (roving tabindex)
-	 *   - aria-selected on the active tab; aria-controls -> panel id
-	 *   - <div role="tabpanel"> with aria-labelledby pointing back at its tab
-	 *   - keyboard: ArrowLeft/Right (or Up/Down vertical) moves focus, wraps;
-	 *     Home -> first, End -> last, Enter/Space activates focused tab.
-	 *
-	 * Panels are rendered via the `panel` Snippet which receives the active id,
-	 * letting consumers branch on id without coupling to a panels prop shape.
-	 */
+<!--
+  Tabs — for choosing what to read: a row of names, and pressing one swaps what's below.
+  The line underneath slides across to it.
 
-	type Orientation = 'horizontal' | 'vertical';
-	type Variant = 'underline' | 'pill';
+  Every panel stays on the page, so nothing people have typed is lost. In newer browsers,
+  searching the page (Ctrl+F) looks inside the ones you can't see, and opens the right one.
 
-	export type TabItem = {
+  To ask a question instead, use SegmentedControl.
+
+  It takes the colour of the words around it. To change the line, set --tabs-colour.
+
+  No dependencies beyond Svelte 5. Start with the example in the catalogue.
+-->
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
+
+	export interface Tab {
+		/** A name for your code to use. Each one must be different. */
 		id: string;
+		/** What people read. */
 		label: string;
-		icon?: string;
-		disabled?: boolean;
-	};
+	}
 
-	type Props = {
-		tabs: TabItem[];
+	export interface TabsProps {
+		tabs: Tab[];
+		/** What goes below. It's given the id of the tab it's for. */
+		panel: Snippet<[string]>;
+		/** The id of the tab that's showing. Use bind:active. */
 		active?: string;
-		orientation?: Orientation;
-		variant?: Variant;
-		ariaLabel?: string;
-		class?: string;
-		panel?: import('svelte').Snippet<[string]>;
-	};
-
-	let {
-		tabs,
-		active = $bindable(tabs[0]?.id ?? ''),
-		orientation = 'horizontal',
-		variant = 'underline',
-		ariaLabel = 'Tabs',
-		class: className = '',
-		panel
-	}: Props = $props();
-
-	let buttons: HTMLButtonElement[] = $state([]);
-
-	function indexOfId(id: string) {
-		return tabs.findIndex((t) => t.id === id);
-	}
-
-	function focusTab(idx: number) {
-		const total = tabs.length;
-		if (total === 0) return;
-		let i = ((idx % total) + total) % total;
-		let tries = 0;
-		while (tabs[i].disabled && tries < total) {
-			i = (i + 1) % total;
-			tries += 1;
-		}
-		buttons[i]?.focus();
-	}
-
-	function activate(id: string) {
-		const t = tabs.find((x) => x.id === id);
-		if (!t || t.disabled) return;
-		active = id;
-	}
-
-	function onKeydown(e: KeyboardEvent) {
-		const next = orientation === 'horizontal' ? 'ArrowRight' : 'ArrowDown';
-		const prev = orientation === 'horizontal' ? 'ArrowLeft' : 'ArrowUp';
-		const current = indexOfId(active);
-		if (e.key === next) {
-			e.preventDefault();
-			focusTab(current + 1);
-		} else if (e.key === prev) {
-			e.preventDefault();
-			focusTab(current - 1);
-		} else if (e.key === 'Home') {
-			e.preventDefault();
-			focusTab(0);
-		} else if (e.key === 'End') {
-			e.preventDefault();
-			focusTab(tabs.length - 1);
-		} else if (e.key === 'Enter' || e.key === ' ') {
-			const focused = document.activeElement as HTMLElement | null;
-			if (focused && buttons.includes(focused as HTMLButtonElement)) {
-				e.preventDefault();
-				const idx = buttons.indexOf(focused as HTMLButtonElement);
-				if (idx >= 0) activate(tabs[idx].id);
-			}
-		}
+		/** Puts the names down the side instead of along the top. */
+		vertical?: boolean;
+		/** What the tabs are about. Screen readers say this. */
+		label?: string;
 	}
 </script>
 
-<div class="tabs tabs-{orientation} tabs-{variant} {className}">
-	<div
-		class="tablist"
-		role="tablist"
-		aria-label={ariaLabel}
-		aria-orientation={orientation}
-		tabindex={-1}
-		onkeydown={onKeydown}
-	>
+<script lang="ts">
+	import { flushSync } from 'svelte';
+
+	let { tabs, panel, active = $bindable(''), vertical = false, label }: TabsProps = $props();
+
+	const id = $props.id();
+	// If nobody has chosen, or there's no such tab, show the first one.
+	const showing = $derived(Math.max(0, tabs.findIndex((tab) => tab.id === active)));
+
+	// HTML has no tabs of its own, so the arrow keys are up to us.
+	function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (event.altKey || event.ctrlKey || event.metaKey) return; // Alt and left means "go back a page".
+		const list = event.currentTarget;
+		let keys = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+		if (!vertical && getComputedStyle(list).direction === 'rtl') keys.reverse();
+
+		let next: number;
+		if (event.key === keys[0]) next = showing - 1;
+		else if (event.key === keys[1]) next = showing + 1;
+		else if (event.key === 'Home') next = 0;
+		else if (event.key === 'End') next = tabs.length - 1;
+		else return;
+
+		event.preventDefault(); // Or the page would scroll.
+		next = (next + tabs.length) % tabs.length; // Past the end goes back round to the start.
+		active = tabs[next].id;
+		(list.children[next] as HTMLElement).focus();
+	}
+
+	// A form won't send, because of a box in this panel. The browser can't show its message
+	// in a panel nobody can see, so open the tab.
+	function openFor(event: Event & { currentTarget: HTMLElement }, tab: Tab) {
+		const panels = event.currentTarget.parentElement!;
+		if (panels.querySelector(':scope > :not([hidden]) :invalid')) return; // Something they can see comes first.
+		flushSync(() => (active = tab.id)); // Straight away, as a hidden box can't be given the keyboard.
+		(event.target as HTMLElement).focus();
+	}
+</script>
+
+<div class={['tabs', { vertical }]}>
+	<div class="names" role="tablist" tabindex="-1" aria-label={label} aria-orientation={vertical ? 'vertical' : 'horizontal'} {onkeydown}>
 		{#each tabs as tab, i (tab.id)}
 			<button
-				bind:this={buttons[i]}
 				type="button"
 				role="tab"
-				id="tab-{tab.id}"
-				class="tab"
-				class:active={tab.id === active}
-				aria-selected={tab.id === active}
-				aria-controls="panel-{tab.id}"
-				tabindex={tab.id === active ? 0 : -1}
-				disabled={tab.disabled}
-				onclick={() => activate(tab.id)}
+				id="{id}-tab-{i}"
+				aria-controls="{id}-panel-{i}"
+				aria-selected={i === showing}
+				tabindex={i === showing ? 0 : -1}
+				onclick={() => (active = tab.id)}
 			>
-				{#if tab.icon}<span class="icon" aria-hidden="true">{tab.icon}</span>{/if}
-				<span class="label">{tab.label}</span>
+				{tab.label}
 			</button>
 		{/each}
 	</div>
-	<div
-		class="panel"
-		role="tabpanel"
-		id="panel-{active}"
-		aria-labelledby="tab-{active}"
-		tabindex="0"
-	>
-		{#if panel}{@render panel(active)}{/if}
+
+	<div class="panels">
+		{#each tabs as tab, i (tab.id)}
+			<div
+				class="panel"
+				id="{id}-panel-{i}"
+				{...i === showing
+					? { role: 'tabpanel', 'aria-labelledby': `${id}-tab-${i}`, tabindex: 0 }
+					: { hidden: 'until-found' }}
+				onbeforematch={() => (active = tab.id)}
+				oninvalidcapture={(event) => openFor(event, tab)}
+			>
+				{@render panel(tab.id)}
+			</div>
+		{/each}
 	</div>
 </div>
 
 <style>
-	.tabs {
-		font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-		color: #0f172a;
-	}
-
-	.tabs-vertical {
-		display: flex;
-		gap: 1.25rem;
-	}
-
-	.tablist {
-		display: flex;
-		align-items: stretch;
-		gap: 0.25rem;
-	}
-
-	.tabs-horizontal.tabs-underline .tablist {
-		border-bottom: 1px solid #e2e8f0;
-	}
-
-	.tabs-vertical .tablist {
-		flex-direction: column;
-		border-right: 1px solid #e2e8f0;
-		min-width: 10rem;
-	}
-
-	.tab {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding: 0.625rem 0.875rem;
-		font: inherit;
-		font-size: 0.9375rem;
-		font-weight: 500;
-		color: #475569;
-		background: transparent;
-		border: 0;
-		cursor: pointer;
-		border-radius: 0.375rem;
-		transition:
-			color 120ms ease,
-			background-color 120ms ease;
+	.names {
 		position: relative;
+		display: flex;
+		flex-wrap: wrap; /* On a phone, more names go on the next line. */
+		border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
 	}
 
-	.tab .icon {
-		font-size: 1rem;
-		line-height: 1;
+	button {
+		min-height: 2.75rem;
+		max-width: 100%;
+		padding: 0.5em 0.9em;
+		border: 0 solid transparent;
+		border-bottom-width: 3px;
+		background: none;
+		color: color-mix(in srgb, currentColor 75%, transparent);
+		font: inherit;
+		text-align: start;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	button[aria-selected='true'] { border-color: var(--tabs-colour, currentColor); color: inherit; }
+	button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 0.5rem; }
+	@media (hover: hover) {
+		button:hover { color: inherit; }
 	}
 
-	.tab:hover:not(:disabled):not(.active) {
-		color: #0f172a;
-		background: #f8fafc;
-	}
-
-	.tab:focus-visible {
-		outline: 2px solid #2563eb;
-		outline-offset: 2px;
-	}
-
-	.tab:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
-
-	/* Underline variant — animated underline under active tab */
-	.tabs-underline .tab {
-		border-radius: 0;
-	}
-
-	.tabs-horizontal.tabs-underline .tab {
-		margin-bottom: -1px;
-		border-bottom: 2px solid transparent;
-	}
-
-	.tabs-horizontal.tabs-underline .tab.active {
-		color: #0f172a;
-		border-bottom-color: #2563eb;
-	}
-
-	.tabs-vertical.tabs-underline .tab {
-		margin-right: -1px;
-		border-right: 2px solid transparent;
-		justify-content: flex-start;
-	}
-
-	.tabs-vertical.tabs-underline .tab.active {
-		color: #0f172a;
-		border-right-color: #2563eb;
-	}
-
-	/* Pill variant — rounded background on active */
-	.tabs-pill .tablist {
-		gap: 0.375rem;
-		padding: 0.25rem;
-		background: #f1f5f9;
-		border-radius: 0.625rem;
-		display: inline-flex;
-	}
-
-	.tabs-pill.tabs-vertical .tablist {
-		flex-direction: column;
-		border-right: 0;
-		min-width: 0;
-	}
-
-	.tabs-pill .tab {
-		border-radius: 0.5rem;
-		padding: 0.5rem 0.875rem;
-	}
-
-	.tabs-pill .tab.active {
-		background: #fff;
-		color: #0f172a;
-		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.tab {
-			transition: none;
+	/* In newer browsers, one line sits under whichever name is chosen, so it can slide.
+	   Older ones keep the plain border above. */
+	@supports (anchor-scope: --chosen) {
+		.names { anchor-scope: --chosen; } /* Tabs inside tabs don't share a line. */
+		button[aria-selected='true'] { anchor-name: --chosen; border-color: transparent; }
+		.names::after {
+			content: '';
+			position: absolute;
+			position-anchor: --chosen;
+			inset: calc(anchor(bottom) - 3px) anchor(right) anchor(bottom) anchor(left);
+			border-bottom: 3px solid var(--tabs-colour, currentColor); /* High contrast would hide a background. */
+			transition: inset 0.25s ease-out;
+			pointer-events: none;
+		}
+		.vertical > .names::after {
+			inset-block: anchor(start) anchor(end);
+			inset-inline: anchor(start) auto;
+			border-width: 0;
+			border-inline-start: 3px solid var(--tabs-colour, currentColor);
 		}
 	}
 
-	/* Panel */
-	.panel {
-		padding: 1rem 0;
+	.panel { overflow-wrap: break-word; }
+	.panel:not([hidden]) { padding-top: 1rem; }
+	.panel:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+
+	/* The panel goes underneath if there isn't room beside the names. */
+	.vertical { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+	.vertical > .names {
+		flex-direction: column;
+		align-self: start;
+		border: 0;
+		border-inline-start: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+	}
+	/* The line goes along the edge instead. */
+	.vertical > .names > button { border-width: 0; border-inline-start-width: 3px; }
+	.vertical > .panels { flex: 1 1 14rem; min-width: 0; }
+
+	/* Nobody can press a tab without JavaScript, so show everything. */
+	@media (scripting: none) {
+		.panel[hidden] { display: block; padding-top: 1rem; content-visibility: visible; }
 	}
 
-	.tabs-vertical .panel {
-		flex: 1;
-		min-width: 0;
-		padding: 0;
-	}
-
-	.panel:focus-visible {
-		outline: 2px solid #2563eb;
-		outline-offset: 2px;
-		border-radius: 0.25rem;
+	@media (prefers-reduced-motion: reduce) {
+		.names::after { transition: none; }
 	}
 </style>

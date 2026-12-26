@@ -1,331 +1,90 @@
-<!--
-	============================================================
-	GeoViz Demo Page (TFE shell)
-	============================================================
-
-	Adopts ComponentPageShell for the SVG-based geographic
-	visualisation trio (GeoChoropleth, GeoBubbleMap, GeoSpikeMap).
-	GeoJSON is loaded server-side via +page.server.ts; the SVG
-	renders are SSR-safe but we still gate the demo on `browser`
-	to avoid layerchart re-running its own measurement code on
-	the server.
--->
-
 <script lang="ts">
-	import { browser } from '$app/environment';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
-	import GeoChoropleth from '$lib/components/GeoChoropleth.svelte';
-	import GeoBubbleMap from '$lib/components/GeoBubbleMap.svelte';
-	import GeoSpikeMap from '$lib/components/GeoSpikeMap.svelte';
-	import {
-		FALLBACK_UK_REGION_DATA,
-		FALLBACK_SALES_BY_REGION,
-		FALLBACK_GEO_DATA_POINTS,
-		GEO_COLOR_SCALES
-	} from '$lib/constants';
-	import type { GeoRegionProperties, GeoDataPoint } from '$lib/types';
+	import GeoMap from '$lib/components/GeoMap.svelte';
 
 	let { data } = $props();
 	const shell = catalogShellPropsForSlug('/geo')!;
+	const views = ['regions', 'bubbles', 'spikes'] as const;
+	let mode = $state<(typeof views)[number]>('regions');
 
-	let activeExample = $state<'choropleth' | 'bubble' | 'spike'>('choropleth');
-	let choroplethDataset = $state<'population' | 'sales'>('population');
-	let selectedItem = $state<GeoRegionProperties | GeoDataPoint | null>(null);
-
-	const choroplethData = $derived(
-		choroplethDataset === 'population' ? FALLBACK_UK_REGION_DATA : FALLBACK_SALES_BY_REGION
-	);
-	const choroplethColorScale = $derived(
-		choroplethDataset === 'population'
-			? { type: 'sequential' as const, colors: [...GEO_COLOR_SCALES.blues] }
-			: { type: 'sequential' as const, colors: [...GEO_COLOR_SCALES.orangeRed] }
-	);
-	const cityData = $derived(
-		FALLBACK_GEO_DATA_POINTS.filter((p) => p.category === 'population')
-	);
-
-	function handleRegionClick(region: GeoRegionProperties): void {
-		selectedItem = region;
-	}
-	function handlePointClick(point: GeoDataPoint): void {
-		selectedItem = point;
-	}
-
-	const codeExplanation =
-		'All three components share a server loader that fetches UK GeoJSON from the ONS Open Geography Portal with a hand-built fallback for offline development. GeoChoropleth tints each region by a sequential colour scale, GeoBubbleMap renders sized circles at each lat/long, and GeoSpikeMap projects vertical magnitude bars. They all use D3 projections under the hood via LayerChart, so swapping country boundaries is a one-line change.';
+	const regions = [
+		{ id: 'E12000001', value: 23 },
+		{ id: 'E12000002', value: 15 },
+		{ id: 'E12000003', value: 9 },
+		{ id: 'E12000004', value: 19 },
+		{ id: 'E12000005', value: 31 },
+		{ id: 'E12000006', value: 12 },
+		{ id: 'E12000007', value: 0 },
+		{ id: 'E12000008', value: 18 },
+		{ id: 'E12000009', value: null }
+	];
+	const cities = [
+		{ id: 'bfs', name: 'Belfast', long: -5.93, lat: 54.6, value: 18 },
+		{ id: 'bhx', name: 'Birmingham', long: -1.9, lat: 52.49, value: 35 },
+		{ id: 'cwl', name: 'Cardiff', long: -3.18, lat: 51.48, value: 14 },
+		{ id: 'edi', name: 'Edinburgh', long: -3.19, lat: 55.95, value: 21 },
+		{ id: 'inv', name: 'Inverness', long: -4.22, lat: 57.48, value: 7 },
+		{ id: 'lon', name: 'London', long: -0.13, lat: 51.51, value: 0 },
+		{ id: 'man', name: 'Manchester', long: -2.24, lat: 53.48, value: 16 },
+		{ id: 'ncl', name: 'Newcastle', long: -1.61, lat: 54.98, value: 24 },
+		{ id: 'ply', name: 'Plymouth', long: -4.14, lat: 50.38, value: null }
+	];
 </script>
 
 <svelte:head>
 	<title>GeoViz — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="SVG choropleth, bubble, and spike maps for UK regions. Server-loaded GeoJSON with offline fallback."
-	/>
+	<meta name="description" content="Shade regions or draw bubbles and spikes on a map with an accessible list of places." />
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'LayerChart', 'D3 geo', 'SVG', 'Server-loaded GeoJSON']}
-	{codeExplanation}
+	tags={['Svelte 5', 'D3 geo', 'SVG', 'GeoJSON']}
+	codeExplanation="Match numbers to boundary codes for regions, or give each place a longitude and latitude for bubbles and spikes. The map and the list use the same numbers."
 >
 	{#snippet demo()}
-		<div class="geo-demo">
-			<div class="geo-demo__tabs" role="tablist" aria-label="Geo component variants">
-				<button
-					type="button"
-					role="tab"
-					class="geo-demo__tab"
-					class:active={activeExample === 'choropleth'}
-					aria-selected={activeExample === 'choropleth'}
-					onclick={() => (activeExample = 'choropleth')}
-				>
-					Choropleth
-				</button>
-				<button
-					type="button"
-					role="tab"
-					class="geo-demo__tab"
-					class:active={activeExample === 'bubble'}
-					aria-selected={activeExample === 'bubble'}
-					onclick={() => (activeExample = 'bubble')}
-				>
-					Bubbles
-				</button>
-				<button
-					type="button"
-					role="tab"
-					class="geo-demo__tab"
-					class:active={activeExample === 'spike'}
-					aria-selected={activeExample === 'spike'}
-					onclick={() => (activeExample = 'spike')}
-				>
-					Spikes
-				</button>
+		<div class="survey">
+			<h2>Which {mode === 'regions' ? 'region' : 'city'} says “sorry” the most?</h2>
+			<p>Apologies heard in one hour at a revolving door. All figures are made up.</p>
+			<div role="group" aria-label="Map view">
+				{#each views as view (view)}
+					<button type="button" aria-pressed={mode === view} onclick={() => mode = view}>{view}</button>
+				{/each}
 			</div>
-
-			<div class="geo-demo__hint">
-				{#if activeExample === 'choropleth'}
-					Hover for region details, click to select. Toggle between the population and sales datasets.
-				{:else if activeExample === 'bubble'}
-					{cityData.length} major UK cities; bubble area scales with population (thousands).
-				{:else}
-					{cityData.length} major UK cities; spike height scales with population (thousands).
-				{/if}
-				{#if data.usingFallback}
-					<span class="geo-demo__notice">Using simplified UK fallback geometry (ONS fetch unavailable).</span>
-				{/if}
-			</div>
-
-			{#if activeExample === 'choropleth'}
-				<div class="geo-demo__toggle" role="group" aria-label="Choropleth dataset">
-					<button
-						type="button"
-						class="geo-demo__toggle-btn"
-						class:active={choroplethDataset === 'population'}
-						onclick={() => (choroplethDataset = 'population')}
-					>
-						Population
-					</button>
-					<button
-						type="button"
-						class="geo-demo__toggle-btn"
-						class:active={choroplethDataset === 'sales'}
-						onclick={() => (choroplethDataset = 'sales')}
-					>
-						Sales
-					</button>
-				</div>
+			{#if mode === 'regions'}
+				<GeoMap geojson={data.geojson} idField="RGN22CD" nameField="RGN22NM"
+					data={regions} label="Apologies per hour by English region" />
+			{:else}
+				<GeoMap geojson={data.countriesGeojson} data={cities} {mode} label="Apologies per hour by UK city" />
 			{/if}
-
-			<div class="map-stage">
-				{#if browser}
-					{#if activeExample === 'choropleth' && data.geojson}
-						<GeoChoropleth
-							geojson={data.geojson}
-							data={choroplethData}
-							colorScale={choroplethColorScale}
-							height={500}
-							showLegend
-							showTooltip
-							onRegionClick={handleRegionClick}
-						/>
-					{:else if activeExample === 'bubble' && data.countriesGeojson}
-						<GeoBubbleMap
-							geojson={data.countriesGeojson}
-							data={cityData}
-							height={500}
-							minRadius={6}
-							maxRadius={50}
-							bubbleColor="rgba(59, 130, 246, 0.65)"
-							showLabels
-							onBubbleClick={handlePointClick}
-						/>
-					{:else if activeExample === 'spike' && data.countriesGeojson}
-						<GeoSpikeMap
-							geojson={data.countriesGeojson}
-							data={cityData}
-							height={500}
-							minSpikeHeight={8}
-							maxSpikeHeight={100}
-							spikeWidth={4}
-							spikeColor="#ef4444"
-							onSpikeClick={handlePointClick}
-						/>
-					{:else}
-						<div class="map-stage__placeholder">No GeoJSON available.</div>
-					{/if}
-				{:else}
-					<div class="map-stage__placeholder">Loading map…</div>
-				{/if}
-			</div>
-
-			{#if selectedItem}
-				<div class="geo-demo__readout">
-					<strong>Selected:</strong>
-					{selectedItem.name}
-					{#if selectedItem.value !== undefined}
-						<span class="geo-demo__value">({selectedItem.value.toLocaleString('en-GB')})</span>
-					{/if}
-					<button type="button" class="geo-demo__clear" onclick={() => (selectedItem = null)}>Clear</button>
-				</div>
-			{/if}
+			<p>London recorded zero. In {mode === 'regions' ? 'the South West' : 'Plymouth'}, our researcher is still in the door.</p>
+			<p class="credit">
+				Source: Office for National Statistics licensed under the
+				<a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v.3.0</a><br />
+				Contains OS data © Crown copyright and database right 2022
+			</p>
 		</div>
-	{/snippet}
-
-	{#snippet api()}
-		<table>
-			<thead>
-				<tr>
-					<th>Feature</th>
-					<th>Choropleth</th>
-					<th>Bubble</th>
-					<th>Spike</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr><td>Best for</td><td>Regional metrics</td><td>Point magnitudes</td><td>Dramatic comparisons</td></tr>
-				<tr><td>Data shape</td><td>Region polygons</td><td>Point lat/long</td><td>Point lat/long</td></tr>
-				<tr><td>Encodes value via</td><td>Fill colour</td><td>Circle area</td><td>Spike height</td></tr>
-				<tr><td>Background map</td><td>Required</td><td>Optional</td><td>Optional</td></tr>
-				<tr><td>Tooltips</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-				<tr><td>Click events</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-				<tr><td>Built-in legend</td><td>Colour gradient</td><td>Size scale</td><td>Height scale</td></tr>
-			</tbody>
-		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.geo-demo {
-		display: grid;
-		gap: 14px;
-	}
-	.geo-demo__tabs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding: 4px;
-		background: var(--surface);
+	.survey { width: 100%; max-width: 52rem; margin: auto; }
+	h2 { font-size: clamp(1.25rem, 3vw, 1.75rem); line-height: 1.2; font-weight: 650; }
+	p { font-size: .925rem; line-height: 1.5; margin-top: .55rem; }
+	[role='group'] { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0; }
+	button {
+		padding: .45rem .75rem;
+		min-height: 44px;
 		border: 1px solid var(--border);
-		border-radius: var(--r-2);
+		border-radius: 2rem;
+		text-transform: capitalize;
+		font-size: .875rem;
 	}
-	.geo-demo__tab {
-		flex: 1 1 120px;
-		padding: 8px 12px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--fg-2);
-		background: transparent;
-		border: 1px solid transparent;
-		border-radius: var(--r-1);
-		cursor: pointer;
-		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+	button[aria-pressed='true'] { background: var(--fg-1); color: var(--surface); }
+	button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+	@media (forced-colors: active) {
+		button[aria-pressed='true'] { text-decoration: underline; border-color: Highlight; }
 	}
-	.geo-demo__tab:hover {
-		color: var(--fg-1);
-		background: var(--surface-2);
-	}
-	.geo-demo__tab.active {
-		color: var(--fg-1);
-		background: var(--bg);
-		border-color: var(--border);
-	}
-	.geo-demo__hint {
-		margin: 0;
-		font-size: 13px;
-		color: var(--fg-2);
-		line-height: 1.5;
-		display: grid;
-		gap: 4px;
-	}
-	.geo-demo__notice {
-		display: inline-block;
-		padding: 4px 8px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-1);
-		font-size: 12px;
-		color: var(--fg-1);
-	}
-	.geo-demo__toggle {
-		display: flex;
-		gap: 6px;
-	}
-	.geo-demo__toggle-btn {
-		padding: 6px 12px;
-		font-size: 13px;
-		color: var(--fg-2);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-1);
-		cursor: pointer;
-	}
-	.geo-demo__toggle-btn.active {
-		color: var(--fg-1);
-		background: var(--bg);
-		border-color: var(--fg-1);
-	}
-	.map-stage {
-		border-radius: var(--r-2);
-		overflow: hidden;
-		border: 1px solid var(--border);
-		background: var(--surface);
-	}
-	.map-stage__placeholder {
-		display: grid;
-		place-items: center;
-		min-height: 460px;
-		color: var(--fg-2);
-		font-size: 14px;
-	}
-	.geo-demo__readout {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 10px 14px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-1);
-		font-size: 13px;
-		color: var(--fg-1);
-	}
-	.geo-demo__value {
-		color: var(--fg-2);
-		font-family: var(--font-mono, ui-monospace, monospace);
-	}
-	.geo-demo__clear {
-		margin-left: auto;
-		padding: 4px 10px;
-		font-size: 12px;
-		color: var(--fg-2);
-		background: transparent;
-		border: 1px solid var(--border);
-		border-radius: var(--r-1);
-		cursor: pointer;
-	}
-	.geo-demo__clear:hover {
-		color: var(--fg-1);
-		background: var(--surface-2);
-	}
+	.credit { margin-top: 1rem; font-size: .8125rem; color: var(--fg-2); }
+	a { text-decoration: underline; }
 </style>

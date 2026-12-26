@@ -1,130 +1,56 @@
-/**
- * ============================================================
- * ProgressBar Tests
- * ============================================================
- *
- * Verifies determinate/indeterminate modes, value clamping,
- * label rendering and positioning, custom formatter, size and
- * variant classes, completion state, and ARIA wiring via the
- * native <progress> element.
- * ============================================================
- */
+import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
+import ProgressBar, { type ProgressBarProps } from './ProgressBar.svelte';
 
-import { render } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
-import ProgressBar from './ProgressBar.svelte';
+function setup(props: Partial<ProgressBarProps> = {}) {
+	const { container, rerender } = render(ProgressBar, { label: 'Uploading', value: 42, ...props });
+	const bar = () => screen.getByRole('progressbar', { name: 'Uploading' }) as HTMLProgressElement;
+	return { bar, rerender, words: () => container.querySelector('span')!.textContent };
+}
 
 describe('ProgressBar', () => {
-	it('renders with default value of 0', () => {
-		const { container } = render(ProgressBar);
-		const native = container.querySelector('progress') as HTMLProgressElement;
-		expect(native).toBeTruthy();
-		expect(native.value).toBe(0);
-		expect(native.max).toBe(100);
+	it.each([
+		[0, 100, '0%'],
+		[0.3, 100, '1%'],
+		[42, 100, '42%'],
+		[99.6, 100, '99%'],
+		[100, 100, '100%'],
+		[0.29, 1, '29%'],
+		[150, 100, '100%'],
+		[-25, 100, '0%']
+	])('says how much is done: %d of %d is %s', (value, max, says) => {
+		const { bar, words } = setup({ value, max });
+		expect(words()).toBe(says);
+		expect(bar().getAttribute('aria-valuetext')).toBe(says);
 	});
 
-	it('reflects the value prop on the native <progress>', () => {
-		const { container } = render(ProgressBar, { props: { value: 42 } });
-		const native = container.querySelector('progress') as HTMLProgressElement;
-		expect(native.value).toBe(42);
+	it('uses your words, and never goes past the end', () => {
+		const { bar, words } = setup({ value: 13, max: 12, format: (done, all) => `${done} of ${all} pieces` });
+		expect(words()).toBe('12 of 12 pieces');
+		expect(bar().getAttribute('aria-valuetext')).toBe('12 of 12 pieces');
+		expect(bar().value).toBe(1);
 	});
 
-	it('clamps values above max into [0, max]', () => {
-		const { container } = render(ProgressBar, { props: { value: 150, max: 100 } });
-		const fill = container.querySelector('.pb-fill') as HTMLElement;
-		expect(fill.style.width).toBe('100%');
+	it.each([
+		['null', null, 100],
+		['not a number', NaN, 100],
+		['0 of 0', 0, 0],
+		['500 of 0, as in an upload of unknown size', 500, 0],
+		['missing', undefined, 100]
+	])('says nothing if it doesn’t know: %s', (_, value, max) => {
+		const { bar, words } = setup({ value: value as null, max });
+		expect(bar().hasAttribute('value')).toBe(false);
+		expect(bar().hasAttribute('aria-valuetext')).toBe(false);
+		expect(words()).toBe('');
 	});
 
-	it('clamps negative values to 0', () => {
-		const { container } = render(ProgressBar, { props: { value: -25 } });
-		const fill = container.querySelector('.pb-fill') as HTMLElement;
-		expect(fill.style.width).toBe('0%');
-	});
-
-	it('respects custom max value', () => {
-		const { container } = render(ProgressBar, { props: { value: 3, max: 5 } });
-		const native = container.querySelector('progress') as HTMLProgressElement;
-		expect(native.max).toBe(5);
-		expect(native.value).toBe(3);
-	});
-
-	it('switches to indeterminate when value is null', () => {
-		const { container } = render(ProgressBar, { props: { value: null } });
-		const wrapper = container.querySelector('.pb') as HTMLElement;
-		expect(wrapper.classList.contains('pb-indeterminate')).toBe(true);
-
-		const native = container.querySelector('progress') as HTMLProgressElement;
-		// Indeterminate native progress: no value attribute set
-		expect(native.hasAttribute('value')).toBe(false);
-	});
-
-	it('does not show inline label when indeterminate', () => {
-		const { container } = render(ProgressBar, {
-			props: { value: null, showValue: 'inline' }
-		});
-		expect(container.querySelector('.pb-label-inline')).toBeNull();
-	});
-
-	it('shows inline label with default percent format', () => {
-		const { container } = render(ProgressBar, {
-			props: { value: 50, showValue: 'inline' }
-		});
-		const label = container.querySelector('.pb-label-inline');
-		expect(label?.textContent).toBe('50%');
-	});
-
-	it('shows label above with both name and value', () => {
-		const { container } = render(ProgressBar, {
-			props: { value: 75, showValue: 'above', ariaLabel: 'Upload' }
-		});
-		expect(container.querySelector('.pb-label-text')?.textContent).toBe('Upload');
-		expect(container.querySelector('.pb-label-value')?.textContent).toBe('75%');
-	});
-
-	it('uses custom format function when provided', () => {
-		const format = (v: number, m: number) => `${v} of ${m} steps`;
-		const { container } = render(ProgressBar, {
-			props: { value: 3, max: 5, showValue: 'inline', format }
-		});
-		expect(container.querySelector('.pb-label-inline')?.textContent).toBe('3 of 5 steps');
-	});
-
-	it('applies the size class', () => {
-		const { container } = render(ProgressBar, { props: { size: 'lg' } });
-		expect(container.querySelector('.pb-lg')).toBeTruthy();
-	});
-
-	it('applies the variant class', () => {
-		const { container } = render(ProgressBar, { props: { variant: 'success' } });
-		expect(container.querySelector('.pb-success')).toBeTruthy();
-	});
-
-	it('adds pb-complete class at 100%', () => {
-		const { container } = render(ProgressBar, { props: { value: 100 } });
-		expect(container.querySelector('.pb-complete')).toBeTruthy();
-	});
-
-	it('does not add pb-complete below 100%', () => {
-		const { container } = render(ProgressBar, { props: { value: 99 } });
-		expect(container.querySelector('.pb-complete')).toBeNull();
-	});
-
-	it('aria-label is forwarded to the native <progress>', () => {
-		const { container } = render(ProgressBar, {
-			props: { value: 50, ariaLabel: 'Custom label' }
-		});
-		const native = container.querySelector('progress') as HTMLProgressElement;
-		expect(native.getAttribute('aria-label')).toBe('Custom label');
-	});
-
-	it('forwards extra classes', () => {
-		const { container } = render(ProgressBar, { props: { class: 'my-extra' } });
-		expect(container.querySelector('.my-extra')).toBeTruthy();
-	});
-
-	it('decorative fill is aria-hidden', () => {
-		const { container } = render(ProgressBar, { props: { value: 50 } });
-		const fill = container.querySelector('.pb-fill') as HTMLElement;
-		expect(fill.getAttribute('aria-hidden')).toBe('true');
+	it('can find out, lose track, and find out again', async () => {
+		const { bar, rerender } = setup({ value: null });
+		await rerender({ value: 50 });
+		expect(bar().value).toBe(0.5);
+		await rerender({ value: null });
+		expect(bar().hasAttribute('value')).toBe(false);
+		await rerender({ value: 20 });
+		expect(bar().value).toBe(0.2);
 	});
 });

@@ -11,7 +11,7 @@
 	// keep the maths testable without a DOM.
 	// ============================================================
 
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import CardwallTile from './CardwallTile.svelte';
 	import {
 		buildRows,
@@ -44,32 +44,35 @@
 
 	let trackEls: (HTMLElement | null)[] = $state([]);
 	let pinned = $state<CardwallTilePalette | null>(null);
-	let reducedMotion = $state(false);
-	let rafId = 0;
-	let startTime = 0;
+	let moving = $state(false);
+	let paused = $state(false);
+	let seconds = 0; // How long the wall has been moving, so that it carries on from where it stopped.
 
-	function tick(now: number) {
-		if (!startTime) startTime = now;
-		const t = (now - startTime) / 1000;
+	function moveRows() {
 		for (let r = 0; r < rows.length; r++) {
 			const row = rows[r];
 			const el = trackEls[r];
 			if (!el) continue;
-			const offset = rowOffset(t, period, row.speed, row.dir);
+			const offset = rowOffset(seconds, period, row.speed, row.dir);
 			el.style.transform = `translate3d(${(-offset).toFixed(2)}px, 0, 0)`;
 		}
-		rafId = requestAnimationFrame(tick);
 	}
 
 	onMount(() => {
-		reducedMotion = isReducedMotion();
-		if (!reducedMotion) {
-			rafId = requestAnimationFrame(tick);
-		}
+		moving = !isReducedMotion();
 	});
 
-	onDestroy(() => {
-		if (rafId) cancelAnimationFrame(rafId);
+	$effect(() => {
+		if (!moving || paused) return;
+		let last = performance.now();
+		let frame = requestAnimationFrame(tick);
+		function tick(now: number) {
+			seconds += Math.max(0, now - last) / 1000;
+			last = now;
+			moveRows();
+			frame = requestAnimationFrame(tick);
+		}
+		return () => cancelAnimationFrame(frame);
 	});
 
 	function onPin(p: CardwallTilePalette) {
@@ -86,7 +89,7 @@
 	class="cw-wall {className}"
 	style="
 		--cw-tile-w: {tileWidth}px;
-		--cw-tile-h: {Math.round(tileWidth * 0.62)}px;
+		--cw-tile-h: min({Math.round(tileWidth * 0.62)}px, {Math.floor((456 - (totalRows - 1) * 18) / totalRows)}px);
 		--cw-tile-gap: {tileGap}px;
 	"
 	aria-label="Decorative billboard wall"
@@ -111,6 +114,7 @@
 									<CardwallTile
 										palette={tile}
 										pinned={isPinned(tile)}
+										focusable={copy === 0}
 										onpin={onPin}
 									/>
 								{/each}
@@ -121,6 +125,10 @@
 			{/each}
 		</div>
 	</div>
+
+	<button class="cw-pause" type="button" aria-label="Pause" aria-pressed={paused} onclick={() => (paused = !paused)}>
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d={paused ? 'M7 4l13 8-13 8z' : 'M6 4h4v16H6zM14 4h4v16h-4z'} /></svg>
+	</button>
 
 	{#if pinned}
 		<div class="cw-pin-readout" aria-live="polite">
@@ -211,7 +219,35 @@
 		z-index: 10;
 	}
 
+	.cw-pause {
+		position: absolute;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		z-index: 10;
+		display: grid;
+		place-items: center;
+		width: 44px; /* Big enough for a thumb. */
+		height: 44px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: rgba(15, 17, 28, 0.78); /* Dark, with a pale picture, so it shows up on anything. */
+		color: #f8fafc;
+		cursor: pointer;
+	}
+	.cw-pause svg {
+		width: 1.125rem;
+		fill: currentColor;
+	}
+	.cw-pause:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -3px;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
+		.cw-pause {
+			display: none;
+		}
 		.cw-track {
 			transform: translate3d(0, 0, 0) !important;
 		}

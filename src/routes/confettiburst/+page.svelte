@@ -1,256 +1,82 @@
-<!--
-	ConfettiBurst Demo Page (TFE shell)
--->
-
 <script lang="ts">
-	import ConfettiBurst, {
-		type ConfettiOrigin,
-		DEFAULT_PALETTE
-	} from '$lib/components/ConfettiBurst.svelte';
+	import ConfettiBurst from '$lib/components/ConfettiBurst.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/confettiburst')!;
 
-	let defaultBurst = $state<ConfettiBurst | null>(null);
-	let wideBurst = $state<ConfettiBurst | null>(null);
-	let coneBurst = $state<ConfettiBurst | null>(null);
-	let cursorBurst = $state<ConfettiBurst | null>(null);
-	let themedBurst = $state<ConfettiBurst | null>(null);
+	let confetti: ConfettiBurst;
+	let words: ConfettiBurst;
 
-	let lastBurst = $state<string | null>(null);
+	const wins = $state([
+		{ words: 'Got out of bed', done: false },
+		{ words: 'Found the other sock', throws: ['the other sock', 'sock'], done: false },
+		{ words: 'Ate a vegetable', throws: ['carrot', 'leek', 'pea', 'pea', 'pea'], done: false },
+		{ words: 'Replied to one email', throws: ['Kind regards', 'Best wishes', 'Thanks!'], done: false },
+		{ words: 'Ignored the other 412', done: false }
+	]);
+	const finished = $derived(wins.every((win) => win.done));
 
-	function record(id: string) {
-		lastBurst = id;
+	function celebrate(event: Event, throws?: string[]) {
+		if (!(event.currentTarget as HTMLInputElement).checked) return;
+		(throws ? words : confetti).fire(event.currentTarget as Element, throws);
+		if (finished) confetti.fire();
 	}
-
-	function fireFromClick(
-		event: MouseEvent,
-		burstRef: ConfettiBurst | null,
-		palette?: readonly string[]
-	) {
-		const origin: ConfettiOrigin = { x: event.clientX, y: event.clientY };
-		burstRef?.fire(palette ? { origin, palette } : { origin });
-	}
-
-	const successPalette = ['#10b981', '#34d399', '#6ee7b7', '#a7f3d0'];
-	const fieryPalette = ['#f97316', '#ef4444', '#fbbf24', '#fde047'];
-	const oceanPalette = ['#0ea5e9', '#38bdf8', '#22d3ee', '#a5f3fc'];
-
-	let activePalette = $state<'rainbow' | 'success' | 'fiery' | 'ocean'>('rainbow');
-
-	const palettes: Record<typeof activePalette, readonly string[]> = {
-		rainbow: DEFAULT_PALETTE,
-		success: successPalette,
-		fiery: fieryPalette,
-		ocean: oceanPalette
-	};
-
-	const usageSnippet = `<script>
-  import ConfettiBurst from '$lib/components/ConfettiBurst.svelte';
-
-  let burst = $state<ConfettiBurst | null>(null);
-</${'script'}>
-
-<button onclick={() => burst?.fire()}>Celebrate</button>
-<ConfettiBurst bind:this={burst} />`;
 
 	const codeExplanation =
-		'ConfettiBurst is an imperative wrapper. Mount once, call fire() when something deserves a celebration. The canvas only mounts during a burst; idle DOM cost is zero. Per-shot opts can override origin and palette without remounting, and prefers-reduced-motion bypasses the canvas while still firing onComplete so consumer logic still runs.';
+		'Every piece gets its own random angle, speed and spin, and CSS does the flying. One animation carries it across, and another takes it up and brings it down, so it travels in a curve. The pieces live in a popover, which the browser puts on top of everything else, and they are removed when they have landed.';
 </script>
 
 <svelte:head>
 	<title>ConfettiBurst — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Imperative canvas celebration burst with per-shot origin and palette overrides."
-	/>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Canvas', 'Imperative API', 'Reduced-motion safe']}
-	{usageSnippet}
-	{codeExplanation}
->
+<ConfettiBurst bind:this={confetti} />
+<!-- Words are bigger than paper, so it throws fewer of them. -->
+<div class="words"><ConfettiBurst bind:this={words} count={24} /></div>
+
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'CSS animation', 'Celebration', 'Popover']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="cb-demo">
-			<section class="cb-section">
-				<h3>1. Default celebration</h3>
-				<div class="cb-stage">
-					<button
-						class="cb-btn"
-						type="button"
-						onclick={() => {
-							defaultBurst?.fire();
-							record('default');
-						}}
-					>
-						🎉 Celebrate
-					</button>
-				</div>
-			</section>
-
-			<section class="cb-section">
-				<h3>2. Wide-spread launch</h3>
-				<div class="cb-stage">
-					<button
-						class="cb-btn cb-btn--launch"
-						type="button"
-						onclick={() => {
-							wideBurst?.fire();
-							record('wide');
-						}}
-					>
-						🚀 Launch
-					</button>
-				</div>
-			</section>
-
-			<section class="cb-section">
-				<h3>3. Narrow cone firework</h3>
-				<div class="cb-stage">
-					<button
-						class="cb-btn cb-btn--cone"
-						type="button"
-						onclick={() => {
-							coneBurst?.fire();
-							record('cone');
-						}}
-					>
-						🎆 Firework
-					</button>
-				</div>
-			</section>
-
-			<section class="cb-section">
-				<h3>4. Burst from click point</h3>
-				<div class="cb-stage">
-					<button
-						class="cb-btn cb-btn--cursor"
-						type="button"
-						onclick={(e) => {
-							fireFromClick(e, cursorBurst);
-							record('cursor');
-						}}
-					>
-						💥 Burst here
-					</button>
-				</div>
-			</section>
-
-			<section class="cb-section">
-				<h3>5. Themed palettes</h3>
-				<div class="cb-themes">
-					{#each (['rainbow', 'success', 'fiery', 'ocean'] as const) as p (p)}
-						<button
-							type="button"
-							class="cb-chip"
-							class:active={activePalette === p}
-							onclick={() => (activePalette = p)}
-						>
-							{p}
-						</button>
-					{/each}
-				</div>
-				<div class="cb-stage">
-					<button
-						class="cb-btn cb-btn--themed"
-						type="button"
-						onclick={() => {
-							themedBurst?.fire({ palette: palettes[activePalette] });
-							record(`themed:${activePalette}`);
-						}}
-					>
-						🎨 Burst with {activePalette}
-					</button>
-				</div>
-			</section>
-
-			{#if lastBurst}
-				<p class="cb-readout">
-					Last burst: <code>{lastBurst}</code>
-				</p>
-			{/if}
-		</div>
-
-		<ConfettiBurst bind:this={defaultBurst} />
-		<ConfettiBurst bind:this={wideBurst} count={200} spread={180} duration={2500} velocity={900} />
-		<ConfettiBurst bind:this={coneBurst} count={60} spread={15} velocity={1400} gravity={400} />
-		<ConfettiBurst bind:this={cursorBurst} count={50} spread={50} duration={1200} />
-		<ConfettiBurst bind:this={themedBurst} count={120} spread={90} duration={2000} />
+		<section class="wins">
+			<h3>Today's big wins</h3>
+			<ul>
+				{#each wins as win (win.words)}
+					<li>
+						<label>
+							<input type="checkbox" bind:checked={win.done} onchange={(event) => celebrate(event, win.throws)} />
+							{win.words}
+						</label>
+					</li>
+				{/each}
+			</ul>
+			<p role="status">{finished ? 'What a day. Go back to bed.' : 'Tick one off. You deserve it.'}</p>
+		</section>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
 				<tr>
 					<td><code>count</code></td>
 					<td><code>number</code></td>
-					<td><code>80</code></td>
-					<td>Particles per burst.</td>
+					<td><code>100</code></td>
+					<td>How many pieces to throw each time.</td>
 				</tr>
 				<tr>
-					<td><code>spread</code></td>
-					<td><code>number</code></td>
-					<td><code>70</code></td>
-					<td>Cone spread in degrees (180 = full circle).</td>
+					<td><code>colors</code></td>
+					<td><code>string[]</code></td>
+					<td>gold, cream, red, green and blue</td>
+					<td>The colours of the paper.</td>
 				</tr>
 				<tr>
-					<td><code>velocity</code></td>
-					<td><code>number</code></td>
-					<td><code>800</code></td>
-					<td>Initial particle speed in px/s.</td>
-				</tr>
-				<tr>
-					<td><code>gravity</code></td>
-					<td><code>number</code></td>
-					<td><code>1500</code></td>
-					<td>Downward acceleration in px/s².</td>
-				</tr>
-				<tr>
-					<td><code>duration</code></td>
-					<td><code>number</code></td>
-					<td><code>1800</code></td>
-					<td>Burst lifetime in ms.</td>
-				</tr>
-				<tr>
-					<td><code>palette</code></td>
-					<td><code>readonly string[]</code></td>
-					<td><code>DEFAULT_PALETTE</code></td>
-					<td>Default colours. Override per call via <code>fire({`{ palette }`})</code>.</td>
-				</tr>
-				<tr>
-					<td><code>origin</code></td>
-					<td><code>'center' | {`{ x, y }`}</code></td>
-					<td><code>'center'</code></td>
-					<td>Default burst origin. Per-shot <code>fire()</code> overrides this.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>'Celebration'</code></td>
-					<td>Screen-reader announcement text when a burst fires.</td>
-				</tr>
-				<tr>
-					<td><code>fire(opts?)</code></td>
-					<td><code>method</code></td>
+					<td><code>fire(from?, emoji?)</code></td>
+					<td>function</td>
 					<td>—</td>
-					<td>Imperative trigger. Accepts <code>origin</code> and <code>palette</code> overrides.</td>
-				</tr>
-				<tr>
-					<td><code>onComplete</code></td>
-					<td><code>() =&gt; void</code></td>
-					<td>—</td>
-					<td>Always fires — even under reduced motion when the canvas is skipped.</td>
+					<td>Throws the confetti. <code>from</code> is the element it bursts from, or the middle of the screen if you leave it out. <code>emoji</code> is a list of things to throw instead of paper.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -258,99 +84,72 @@
 </ComponentPageShell>
 
 <style>
-	.cb-demo {
-		display: grid;
-		gap: 20px;
+	.wins {
+		padding: clamp(1rem, 5vw, 2.5rem);
+		border: 1px solid #d8cfbd;
+		border-radius: 0.5rem;
+		background: #fbf7ee;
+		color: #10151f;
+		color-scheme: light; /* The paper stays light in the dark, so its boxes do too. */
 	}
-	.cb-section {
-		display: grid;
-		gap: 10px;
+
+	.words {
+		font: italic 700 1rem Georgia, serif;
+		white-space: nowrap;
 	}
-	.cb-section h3 {
+	/* Gold, red, and ink. The ink turns pale on a dark page, or it would disappear. */
+	.words :global(span) {
+		color: #a87b2d;
+	}
+	.words :global(span:nth-child(3n + 1)) {
+		color: #a63c2c;
+	}
+	.words :global(span:nth-child(3n + 2)) {
+		color: light-dark(#10151f, #b9a878);
+	}
+
+	h3 {
+		margin: 0 0 1rem;
+		font: 400 1.75rem/1.25 Georgia, serif;
+	}
+
+	ul {
 		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.cb-stage {
-		display: flex;
-		justify-content: center;
-		padding: 28px 16px;
-		border-radius: 12px;
-		background: var(--surface);
-		border: 1px solid var(--border);
+		padding: 0;
+		list-style: none;
 	}
 
-	.cb-btn {
-		appearance: none;
-		border: 0;
-		font: inherit;
-		font-size: 16px;
-		font-weight: 600;
-		padding: 12px 24px;
-		border-radius: 999px;
-		color: white;
+	li + li {
+		border-top: 1px solid #d8cfbd;
+	}
+
+	label {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		padding-block: 0.9rem;
+		font-size: 1.125rem;
 		cursor: pointer;
-		background: linear-gradient(135deg, #f87171, #fbbf24, #34d399, #60a5fa, #a78bfa, #f472b6);
-		background-size: 200% 200%;
-		background-position: 0% 0%;
-		transition: transform 120ms ease, background-position 220ms ease;
-		box-shadow: 0 8px 24px -8px rgba(247, 113, 113, 0.4);
+		overflow-wrap: anywhere;
 	}
-	.cb-btn:hover {
-		background-position: 100% 100%;
-	}
-	.cb-btn--launch {
-		background: linear-gradient(135deg, #a78bfa, #60a5fa, #34d399);
-	}
-	.cb-btn--cone {
-		background: linear-gradient(135deg, #f97316, #ef4444);
-	}
-	.cb-btn--cursor {
-		background: linear-gradient(135deg, #ec4899, #d946ef);
-	}
-	.cb-btn--themed {
-		background: linear-gradient(135deg, #1f1f3a, #2a2a4e);
-		border: 1px solid #3a3a5e;
-		box-shadow: none;
+	label:has(:checked) {
+		text-decoration: line-through;
 	}
 
-	.cb-themes {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.cb-chip {
-		appearance: none;
-		font: inherit;
-		font-size: 13px;
-		padding: 6px 12px;
-		border-radius: 999px;
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		color: var(--fg-2);
+	input {
+		flex: none;
+		width: 1.75rem;
+		height: 1.75rem;
+		accent-color: #8a6a1c;
 		cursor: pointer;
 	}
-	.cb-chip.active {
-		background: var(--accent);
-		color: var(--accent-on);
-		border-color: var(--accent-strong);
+	input:focus-visible {
+		outline: 3px solid #10151f;
+		outline-offset: 3px;
 	}
 
-	.cb-readout {
-		margin: 0;
-		font-size: 13px;
-		color: var(--fg-2);
-		text-align: center;
-	}
-	.cb-readout code {
-		font-family: var(--font-mono);
-		font-size: 12px;
-		background: var(--surface-2);
-		padding: 2px 6px;
-		border-radius: 4px;
+	p {
+		margin: 1rem 0 0;
+		font: italic 1.125rem/1.5 Georgia, serif;
 	}
 </style>

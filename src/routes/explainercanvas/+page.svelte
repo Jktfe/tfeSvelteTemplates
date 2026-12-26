@@ -1,440 +1,101 @@
-<!--
-	============================================================
-	ExplainerCanvas Demo Page (TFE shell)
-	============================================================
-
-	Live demo expanded to gold standard:
-	  • Variant tabs: Default (data prop), Loader (async), Sidebar (320×600), Full-bleed (wide)
-	  • Recipe blocks for each shape
--->
-
 <script lang="ts">
-	import ExplainerCanvas from '$lib/components/ExplainerCanvas/ExplainerCanvas.svelte';
-	import { FALLBACK_EXPLAINER_CANVAS_DATA } from '$lib/constants';
+	import { asset } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
-	import type { ExplainerCanvasData } from '$lib/types';
+	import ExplainerCanvas from '$lib/components/ExplainerCanvas.svelte';
 
 	const shell = catalogShellPropsForSlug('/explainercanvas')!;
-	const canvasData = FALLBACK_EXPLAINER_CANVAS_DATA;
 
-	type Variant = 'default' | 'loader' | 'sidebar' | 'fullbleed';
-	let variant = $state<Variant>('default');
-	let loaderTicks = $state(0);
+	const clues = [
+		{ id: 'goose', title: 'The goose', photo: 'goose', x: 265, y: 0, links: ['kitchen', 'door', 'bread'], words: 'Found in the kitchen on Tuesday at five past nine. It has declined to comment.' },
+		{ id: 'kitchen', title: 'The kitchen', photo: 'kitchen', x: 0, y: 20, links: ['clock'], words: 'One chair overturned. One loaf missing. No apology.' },
+		{ id: 'door', title: 'The back door', photo: 'door', x: 530, y: 25, links: ['key'], words: 'Not forced. A goose can’t do handles, so somebody opened it.' },
+		{ id: 'clock', title: 'The alarm clock', photo: 'clock', x: 10, y: 260, links: ['you'], words: 'Set for five to nine, on a day off. Somebody had plans.' },
+		{ id: 'bread', title: 'The missing loaf', photo: 'food-bread', x: 255, y: 235, links: ['boots'], words: 'Crumbs, all the way from the pond to the back step. Cut into slices, so we can rule out the goose.' },
+		{ id: 'key', title: 'The spare key', photo: 'key', x: 520, y: 265, links: ['boots'], words: 'It lives under the third flowerpot. Only the family knows that, and now the goose.' },
+		{ id: 'boots', title: 'The muddy boots', photo: 'boots', x: 395, y: 490, links: ['you'], words: 'Pond mud, still wet. Everybody says they belong to somebody else.' },
+		{ id: 'you', title: 'You', photo: '', x: 130, y: 480, links: ['goose'], words: 'You like geese. You knew about the flowerpot. And you’ve just read the whole file, to see how much we know.' }
+	];
 
-	// ---------------------------------------------------------------------------
-	// Loader variant — async function returning a small canvas dataset.
-	// We keep the dataset in-script so the page is self-contained, but the
-	// real-world pattern is the same: fetch JSON from your API and resolve.
-	// ---------------------------------------------------------------------------
-	const sidebarCanvas: ExplainerCanvasData = {
-		id: 'onboarding-mini',
-		title: 'Onboarding Steps',
-		description: 'Tiny three-card flow that fits a 320×600 sidebar',
-		defaultCardId: 'install',
-		config: {
-			lineStyle: 'orthogonal',
-			background: { type: 'dots', color: 'rgba(0, 0, 0, 0.06)', size: 1.5, gap: 18 },
-			enableSearch: false,
-			maxZoomOut: 0.5,
-			maxZoomIn: 1.6
-		},
-		cards: [
-			{
-				id: 'install',
-				title: '1. Install',
-				summary: 'Add the package',
-				position: { x: 0, y: 0 },
-				content: [
-					{ type: 'markdown', content: 'Run `bun add @tfe/components` in your project root.' }
-				],
-				links: ['configure']
-			},
-			{
-				id: 'configure',
-				title: '2. Configure',
-				summary: 'Wire up the provider',
-				position: { x: 220, y: 80 },
-				content: [
-					{ type: 'markdown', content: 'Wrap your root layout with the `<Provider>` component.' }
-				],
-				links: ['ship']
-			},
-			{
-				id: 'ship',
-				title: '3. Ship',
-				summary: 'Deploy and forget',
-				position: { x: 0, y: 240 },
-				content: [
-					{ type: 'markdown', content: 'Push to main. Your CI handles the rest.' }
-				]
-			}
-		]
-	};
-
-	async function loadOnboardingCanvas(): Promise<ExplainerCanvasData> {
-		// Simulate a network round-trip so users see the spinner work
-		loaderTicks++;
-		await new Promise((resolve) => setTimeout(resolve, 350));
-		return sidebarCanvas;
-	}
-
-	// Re-bump the loader trigger every time the variant becomes 'loader' so
-	// users can rerun the async path by toggling tabs.
-	function selectVariant(next: Variant) {
-		variant = next;
-	}
-
-	const usageSnippet = `<script>
-  import ExplainerCanvas from '$lib/components/ExplainerCanvas/ExplainerCanvas.svelte';
-  import { myCanvasData } from './data';
-</${'script'}>
-
-<!-- 1. Direct data -->
-<ExplainerCanvas data={myCanvasData} />
-
-<!-- 2. JSON URL -->
-<ExplainerCanvas src="/data/canvas.json" />
-
-<!-- 3. Async loader -->
-<ExplainerCanvas loader={async () => fetch('/api/canvas').then(r => r.json())} />`;
+	// The same idea with nothing but words. The cards don't need pictures.
+	const tea = [
+		{ id: 'kettle', title: 'Boil the kettle', x: 0, y: 0, links: ['forget'], words: 'Fill it first. We learnt that together.' },
+		{ id: 'forget', title: 'Wander off', x: 290, y: 60, links: ['kettle', 'tea'], words: 'You only went to look at one thing.' },
+		{ id: 'tea', title: 'Make the tea', x: 580, y: 0, words: 'Third time’s the charm.' }
+	];
 
 	const codeExplanation =
-		'ExplainerCanvas builds a pannable / zoomable concept map from structured data. Each card holds markdown content, optional images and embeds, links to related cards, and an optional nested sub-canvas for unlimited drill-down. Search uses fuzzy matching across the whole tree, and breadcrumbs track the navigation path. Keyboard, focus management, and ARIA labels are baked in. The component accepts data three ways — a `data` prop for in-memory content, a `src` URL for static JSON, or a `loader` async function for dynamic / authenticated fetches.';
+		'Each card is a <details>, which the browser can open by itself, so the whole board works before any JavaScript arrives. The board is a box you scroll. The threads are one SVG behind the cards, drawn from the same x and y. When there isn’t much room, CSS leaves the cards in a plain list.';
 </script>
 
 <svelte:head>
-	<title>ExplainerCanvas — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Pan/zoom concept-mapping canvas with nested hierarchies, fuzzy search and markdown content."
-	/>
+	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	{usageSnippet}
-	{codeExplanation}
-	tags={['Svelte 5', 'Canvas', 'Pan & zoom', 'Markdown', 'A11y']}
->
+<ComponentPageShell {...shell.props} {codeExplanation} tags={['Svelte 5', 'Zero-deps', 'Native details', 'A11y']}>
 	{#snippet demo()}
-		<div class="ec-demo">
-			<div class="ec-demo__tabs" role="tablist" aria-label="ExplainerCanvas variants">
-				<button
-					type="button"
-					role="tab"
-					class="ec-demo__tab"
-					class:active={variant === 'default'}
-					aria-selected={variant === 'default'}
-					onclick={() => selectVariant('default')}
-				>
-					Default (data prop)
-				</button>
-				<button
-					type="button"
-					role="tab"
-					class="ec-demo__tab"
-					class:active={variant === 'loader'}
-					aria-selected={variant === 'loader'}
-					onclick={() => selectVariant('loader')}
-				>
-					Async loader
-				</button>
-				<button
-					type="button"
-					role="tab"
-					class="ec-demo__tab"
-					class:active={variant === 'sidebar'}
-					aria-selected={variant === 'sidebar'}
-					onclick={() => selectVariant('sidebar')}
-				>
-					Sidebar (320×600)
-				</button>
-				<button
-					type="button"
-					role="tab"
-					class="ec-demo__tab"
-					class:active={variant === 'fullbleed'}
-					aria-selected={variant === 'fullbleed'}
-					onclick={() => selectVariant('fullbleed')}
-				>
-					Full-bleed
-				</button>
-			</div>
+		<div class="demo">
+			<section class="case" data-theme="dark">
+				<h3>Who let the goose in?</h3>
+				<p>Open a clue, then follow the thread.</p>
+				<ExplainerCanvas cards={clues} seeAll label="Who let the goose in?">
+					{#snippet cover(clue)}
+						{#if clue.photo}<img src={asset(`/img/photos/${clue.photo}.webp`)} alt="" />{:else}<span class="nobody">?</span>{/if}
+						{clue.title}
+					{/snippet}
+					{#snippet children(clue)}<p>{clue.words}</p>{/snippet}
+				</ExplainerCanvas>
+			</section>
 
-			<p class="ec-demo__hint">
-				{#if variant === 'default'}
-					<strong>Click</strong> any card to expand. <strong>Click links</strong> to navigate.
-					Cards with a grid icon contain nested sub-canvases. <strong>Ctrl/Cmd + F</strong> to search.
-					Drag to pan, scroll to zoom.
-				{:else if variant === 'loader'}
-					An async <code>loader</code> function ran on mount (call count: <strong>{loaderTicks}</strong>) and resolved a small three-card onboarding flow after a 350ms simulated network delay. Switch tabs and back to re-fire the loader.
-				{:else if variant === 'sidebar'}
-					Constrained to a 320×600 panel — the canvas adapts, the search bar stays available, and pan/zoom remains usable on a phone.
-				{:else}
-					Full-bleed full-height stage to demonstrate pan-zoom with breathing room. Try Ctrl/Cmd + F to search, then Tab through results.
-				{/if}
-			</p>
-
-			{#if variant === 'default'}
-				<div class="ec-demo__stage">
-					<ExplainerCanvas
-						data={canvasData}
-						onNavigate={(cardId, path) => console.log('Navigated to:', cardId, path)}
-						onExpand={(cardId) => console.log('Expanded:', cardId)}
-						onCollapse={(cardId) => console.log('Collapsed:', cardId)}
-					/>
-				</div>
-			{:else if variant === 'loader'}
-				<div class="ec-demo__stage ec-demo__stage--medium">
-					{#key loaderTicks}
-						<ExplainerCanvas loader={loadOnboardingCanvas} />
-					{/key}
-				</div>
-			{:else if variant === 'sidebar'}
-				<div class="ec-demo__sidebar-row">
-					<div class="ec-demo__sidebar">
-						<ExplainerCanvas data={sidebarCanvas} />
-					</div>
-					<div class="ec-demo__sidebar-context">
-						<h4>Article body</h4>
-						<p>
-							Imagine this column is the main reading area of a documentation site. The 320px-wide canvas to the left provides a live, interactive overview that stays visible as the reader scrolls.
-						</p>
-						<p>
-							Because pan-zoom and search are baked in, even a tiny canvas remains useful — readers can drag the viewport around or zoom into a card without leaving the page.
-						</p>
-					</div>
-				</div>
-			{:else}
-				<div class="ec-demo__stage ec-demo__stage--tall">
-					<ExplainerCanvas
-						data={canvasData}
-						onNavigate={(cardId) => console.log('[full-bleed]', cardId)}
-					/>
-				</div>
-			{/if}
-
-			<div class="ec-recipes">
-				<h3 class="ec-recipes__title">Recipes</h3>
-				<ul class="ec-recipes__list">
-					<li>
-						<strong>Static documentation map.</strong> Pass <code>data</code> directly. Best when the canvas ships in your bundle and never changes — fastest first paint, no spinner.
-					</li>
-					<li>
-						<strong>Authenticated dashboards.</strong> Use <code>loader={'{async () => myFetch()}'}</code>. Add auth headers, retries, and decryption inside your loader; the component just shows a spinner until you resolve.
-					</li>
-					<li>
-						<strong>In-app sidebar overview.</strong> Constrain to ~320px wide. The canvas auto-scales card layout. Good fit for an "on this page" sidebar that mirrors a longer narrative.
-					</li>
-					<li>
-						<strong>Full-bleed concept atlas.</strong> Push the stage to fill the viewport so dozens of cards are pannable. Pair with <code>config.background = {'{ type: "dots" }'}</code> for a "Miro-board" feel.
-					</li>
-				</ul>
-			</div>
+			<section class="tea">
+				<h3>Only words</h3>
+				<p>Leave out the covers, and each card shows its title.</p>
+				<ExplainerCanvas cards={tea} label="How to make tea">
+					{#snippet children(step)}<p>{step.words}</p>{/snippet}
+				</ExplainerCanvas>
+			</section>
 		</div>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>data</code></td>
-					<td><code>ExplainerCanvasData</code></td>
-					<td>—</td>
-					<td>Direct data object with cards, links and config.</td>
-				</tr>
-				<tr>
-					<td><code>src</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>URL to a JSON file. Loaded on mount.</td>
-				</tr>
-				<tr>
-					<td><code>loader</code></td>
-					<td><code>() =&gt; Promise&lt;ExplainerCanvasData&gt;</code></td>
-					<td>—</td>
-					<td>Custom async loader (e.g. fetch from your own API).</td>
-				</tr>
-				<tr>
-					<td><code>initialCardId</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>Override the data's <code>defaultCardId</code>.</td>
-				</tr>
-				<tr>
-					<td><code>lineStyle</code></td>
-					<td><code>'straight' | 'bezier' | 'orthogonal'</code></td>
-					<td><code>'bezier'</code></td>
-					<td>Connection-line shape between cards.</td>
-				</tr>
-				<tr>
-					<td><code>onNavigate</code></td>
-					<td><code>(cardId, path) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires when navigating between cards.</td>
-				</tr>
-				<tr>
-					<td><code>onExpand</code> / <code>onCollapse</code></td>
-					<td><code>(cardId) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires on card open/close. Useful for analytics.</td>
-				</tr>
-				<tr>
-					<td><code>onSearch</code></td>
-					<td><code>(query, results) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires when the search panel runs a query.</td>
-				</tr>
+				<tr><td><code>cards</code></td><td><code>Card[]</code></td><td>required</td><td>Each has an <code>id</code>, a <code>title</code>, and <code>x</code> and <code>y</code> in pixels. <code>links</code> holds the ids of the cards it leads to. Add anything else you need.</td></tr>
+				<tr><td><code>children</code></td><td><code>Snippet&lt;[Card]&gt;</code></td><td>required</td><td>What’s inside an open card.</td></tr>
+				<tr><td><code>cover</code></td><td><code>Snippet&lt;[Card]&gt;</code></td><td>the title</td><td>What a card shows before it’s opened. Don’t put links or buttons in it, as the whole cover is a button.</td></tr>
+				<tr><td><code>seeAll</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Starts with the whole board in view. Opening a card goes in to full size.</td></tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td><code>'Board'</code></td><td>What the board is about, for screen readers.</td></tr>
+				<tr><td><code>--explainer-height</code></td><td>CSS</td><td><code>34rem</code></td><td>How tall the board is. A list is as tall as it needs to be.</td></tr>
+				<tr><td><code>--explainer-board</code>, <code>-card</code>, <code>-text</code>, <code>-thread</code></td><td>CSS</td><td>paper, ink and gold</td><td>The colours. Set them on the board, or on anything around it.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.ec-demo {
-		display: grid;
-		gap: 16px;
-	}
-	.ec-demo__tabs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding: 4px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-	}
-	.ec-demo__tab {
-		flex: 1 1 140px;
-		padding: 8px 12px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--fg-2);
-		background: transparent;
-		border: 1px solid transparent;
-		border-radius: var(--r-1);
-		cursor: pointer;
-		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-	}
-	.ec-demo__tab:hover {
-		color: var(--fg-1);
-		background: var(--surface-2);
-	}
-	.ec-demo__tab.active {
-		color: var(--fg-1);
-		background: var(--bg);
-		border-color: var(--border);
-	}
-	.ec-demo__hint {
-		margin: 0;
-		padding: 12px 16px;
-		font-size: 13px;
-		line-height: 1.55;
-		color: var(--fg-2);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-	}
-	.ec-demo__hint code {
-		font-family: var(--font-mono);
-		font-size: 12px;
-		background: var(--surface-2);
-		padding: 1px 6px;
-		border-radius: var(--r-1);
-	}
-	.ec-demo__stage {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		height: 600px;
-		overflow: hidden;
-		contain: layout paint;
-	}
-	.ec-demo__stage--medium {
-		height: 480px;
-	}
-	.ec-demo__stage--tall {
-		height: 720px;
-	}
+	.demo { display: grid; gap: 3.5rem; }
+	section { min-width: 0; }
+	h3 { margin: 0 0 0.35rem; font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif; text-transform: none; }
+	p { margin: 0; }
+	section > p { margin-bottom: 1rem; opacity: 0.8; }
 
-	.ec-demo__sidebar-row {
-		display: grid;
-		grid-template-columns: 1fr;
-		gap: 16px;
-		align-items: start;
-	}
-	@media (min-width: 800px) {
-		.ec-demo__sidebar-row {
-			grid-template-columns: 320px 1fr;
-		}
-	}
-	.ec-demo__sidebar {
-		width: 100%;
-		max-width: 320px;
-		height: 600px;
-		background: var(--surface);
-		border: 1px solid var(--border);
+	.case {
+		--explainer-card: #fbf7ee;
+		--explainer-text: #10151f;
+		--explainer-thread: #d9b45b;
+		--explainer-height: 42rem;
+		padding: clamp(1rem, 4vw, 2rem);
 		border-radius: var(--r-2);
-		overflow: hidden;
-		contain: layout paint;
+		background: #10151f;
+		color: #f4f1ea;
+		font-family: Georgia, serif;
 	}
-	.ec-demo__sidebar-context {
-		padding: 16px 18px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		font-size: 14px;
-		line-height: 1.6;
-		color: var(--fg-2);
-	}
-	.ec-demo__sidebar-context h4 {
-		margin: 0 0 8px;
-		font-size: 13px;
-		font-weight: 700;
-		color: var(--fg-1);
-	}
-	.ec-demo__sidebar-context p {
-		margin: 0 0 10px;
-	}
-
-	.ec-recipes {
-		padding: 16px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-	}
-	.ec-recipes__title {
-		margin: 0 0 10px;
-		font-size: 14px;
-		font-weight: 700;
-		color: var(--fg-1);
-	}
-	.ec-recipes__list {
-		margin: 0;
-		padding-left: 18px;
-		display: grid;
-		gap: 10px;
-		font-size: 13px;
-		line-height: 1.55;
-		color: var(--fg-2);
-	}
-	.ec-recipes__list strong {
-		color: var(--fg-1);
-	}
-	.ec-recipes__list code {
-		font-family: var(--font-mono);
-		font-size: 12px;
-		background: var(--surface-2);
-		padding: 1px 6px;
-		border-radius: var(--r-1);
-	}
+	img, .nobody { display: block; width: 100%; height: 8.5rem; margin-bottom: 0.6rem; }
+	img { object-fit: cover; }
+	.nobody { display: grid; place-items: center; box-sizing: border-box; border: 1px dashed #a87b2d; color: #a87b2d; font-size: 4rem; font-weight: 400; }
+	.tea { --explainer-height: 21rem; }
 </style>

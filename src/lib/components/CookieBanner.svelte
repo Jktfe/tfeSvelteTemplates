@@ -1,280 +1,221 @@
-<script lang="ts">
-	import { onMount } from 'svelte';
-	import { fade, slide } from 'svelte/transition';
+<!--
+  CookieBanner — asks before you use cookies, and remembers the answer.
 
-	interface Props {
-		/** Unique key for localStorage */
+  Saying no is as easy as saying yes: the two buttons are the same size and colour.
+  Nothing is switched on until somebody agrees. That part is up to you, in onchoose.
+
+  No dependencies beyond Svelte 5.
+  Start with:
+    <CookieBanner onchoose={(choice) => { if (choice.analytics) startAnalytics(); }} />
+-->
+<script lang="ts" module>
+	export interface CookieChoice {
+		/** Always true, as the site needs these to work. */
+		essential: boolean;
+		analytics: boolean;
+		marketing: boolean;
+	}
+
+	export interface CookieBannerProps {
+		/** The name the answer is saved under, in the visitor's browser. */
 		storageKey?: string;
+		/** Called with the choice when it is made, and again on each later visit. */
+		onchoose?: (choice: CookieChoice) => void;
 		class?: string;
 	}
+</script>
 
-	let {
-		storageKey = 'tfe-cookie-consent',
-		class: className = ''
-	}: Props = $props();
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { fade } from 'svelte/transition';
+
+	let { storageKey = 'tfe-cookie-consent', onchoose, class: className = '' }: CookieBannerProps = $props();
 
 	let visible = $state(false);
-	let showPreferences = $state(false);
-	let bannerEl = $state<HTMLElement | null>(null);
-	
-	let consent = $state({
-		essential: true, // Always true
-		analytics: false,
-		marketing: false
-	});
+	let analytics = $state(false);
+	let marketing = $state(false);
 
 	onMount(() => {
-		const stored = localStorage.getItem(storageKey);
-		if (stored) {
-			try {
-				consent = JSON.parse(stored);
-				visible = false;
-			} catch (e) {
-				visible = true;
+		try {
+			const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+			// Only a real set of choices counts as an answer.
+			if (typeof saved?.analytics === 'boolean' && typeof saved.marketing === 'boolean') {
+				onchoose?.({ essential: true, analytics: saved.analytics, marketing: saved.marketing });
+				return;
 			}
-		} else {
-			visible = true;
+		} catch {
+			// Storage is blocked or the answer is damaged, so ask.
 		}
+		visible = true;
 	});
 
-	$effect(() => {
-		if (visible && bannerEl) {
-			bannerEl.focus();
-		}
-	});
-
-	function saveConsent(newConsent: typeof consent) {
-		consent = newConsent;
-		localStorage.setItem(storageKey, JSON.stringify(consent));
+	function choose(analytics: boolean, marketing: boolean) {
+		const choice = { essential: true, analytics, marketing };
 		visible = false;
-	}
-
-	function acceptAll() {
-		saveConsent({ essential: true, analytics: true, marketing: true });
-	}
-
-	function rejectNonEssential() {
-		saveConsent({ essential: true, analytics: false, marketing: false });
-	}
-
-	function savePreferences() {
-		saveConsent({ ...consent });
+		try {
+			localStorage.setItem(storageKey, JSON.stringify(choice));
+		} catch {
+			// Storage is blocked, so we'll ask again next visit.
+		}
+		onchoose?.(choice);
 	}
 </script>
 
 {#if visible}
-	<div 
-		bind:this={bannerEl} tabindex="-1" class="cookie-banner-overlay" 
-		transition:fade={{ duration: 200 }}
-		role="dialog" 
-		aria-live="polite"
-		aria-label="Cookie consent preferences"
-	>
-		<div class="cookie-banner {className}">
-			<div class="banner-header">
-				<h3>We use cookies</h3>
-				<p>
-					We use essential cookies to make our site work. With your consent, we may also use non-essential cookies to improve user experience and analyze website traffic.
-				</p>
-			</div>
+	<!-- A region, not a dialog: the page still works, so we leave the keyboard where it is. -->
+	<section class={['tfe-cookies', className]} aria-label="Cookie consent" transition:fade={{ duration: 200 }}>
+		<h3>
+			<!-- A biscuit, with a bite out of it. -->
+			<svg viewBox="0 0 48 48" aria-hidden="true">
+				<path d="M26 6a18 18 0 1 0 16 18a7 7 0 0 1-8-6a8 8 0 0 1-8-12Z" />
+				<path d="M17 18v.1M15 29v.1M25 25v.1M26 35v.1M34 30v.1" class="tfe-cookies-chips" />
+			</svg>
+			We use cookies
+		</h3>
+		<p>
+			Some of them keep this site working. If you agree, we’d also like to use some to see how the site is used,
+			and to choose which adverts to show you.
+		</p>
 
-			<details class="preferences-details">
-				<summary class="btn btn-ghost manage-summary">Manage Preferences</summary>
-				<div class="preferences-panel">
-					<label class="pref-item">
-						<input type="checkbox" checked disabled />
-						<div class="pref-text">
-							<strong>Essential</strong>
-							<span>Required for the site to function properly.</span>
-						</div>
-					</label>
-					<label class="pref-item">
-						<input type="checkbox" bind:checked={consent.analytics} />
-						<div class="pref-text">
-							<strong>Analytics</strong>
-							<span>Help us understand how visitors interact with our website.</span>
-						</div>
-					</label>
-					<label class="pref-item">
-						<input type="checkbox" bind:checked={consent.marketing} />
-						<div class="pref-text">
-							<strong>Marketing</strong>
-							<span>Used to deliver relevant advertisements.</span>
-						</div>
-					</label>
-					<button class="btn btn-primary" onclick={savePreferences}>
-						Save Preferences
-					</button>
-				</div>
-			</details>
+		<details>
+			<summary>Manage Preferences</summary>
+			<label>
+				<input type="checkbox" checked disabled />
+				<span><strong>Essential</strong> Keep the site working. These are always on.</span>
+			</label>
+			<label>
+				<input type="checkbox" bind:checked={analytics} />
+				<span><strong>Analytics</strong> Show us which pages people use.</span>
+			</label>
+			<label>
+				<input type="checkbox" bind:checked={marketing} />
+				<span><strong>Marketing</strong> Choose which adverts you see.</span>
+			</label>
+			<button type="button" onclick={() => choose(analytics, marketing)}>Save Preferences</button>
+		</details>
 
-			<div class="banner-actions">
-				<div class="primary-actions">
-					<button class="btn btn-primary" onclick={rejectNonEssential}>
-						Reject All
-					</button>
-					<button class="btn btn-primary" onclick={acceptAll}>
-						Accept All
-					</button>
-				</div>
-			</div>
+		<!-- Keep these two alike, so neither looks like the right answer. -->
+		<div class="tfe-cookies-answers">
+			<button type="button" onclick={() => choose(false, false)}>Reject All</button>
+			<button type="button" onclick={() => choose(true, true)}>Accept All</button>
 		</div>
-	</div>
+	</section>
 {/if}
 
 <style>
-
-	.preferences-details {
-		width: 100%;
-	}
-	.manage-summary {
-		list-style: none;
-		display: inline-block;
-		margin-bottom: 1rem;
-	}
-	.manage-summary::-webkit-details-marker {
-		display: none;
-	}
-
-	.cookie-banner-overlay {
+	.tfe-cookies {
+		--tfe-cookies-background: var(--cookies-background, #10151f);
+		--tfe-cookies-text: var(--cookies-text, #f4f1ea);
+		--tfe-cookies-accent: var(--cookies-accent, #d9b45b);
+		color-scheme: light; /* White tick boxes, which are easy to see on ink and on paper. */
 		position: fixed;
-		bottom: 1rem;
-		left: 1rem;
 		right: 1rem;
+		bottom: max(1rem, env(safe-area-inset-bottom)); /* Clear of the bar at the bottom of an iPhone. */
+		left: 1rem;
 		z-index: 9999;
-		display: flex;
-		justify-content: center;
-		pointer-events: none;
-	}
-
-	.cookie-banner {
-		background: #1e293b;
-		color: #f8fafc;
-		border: 1px solid #334155;
-		border-radius: 0.75rem;
-		padding: 1.5rem;
-		width: 100%;
-		max-width: 600px;
-		box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
-		pointer-events: auto;
-		display: flex;
-		flex-direction: column;
-		gap: 1.5rem;
-	}
-
-	.banner-header h3 {
-		margin: 0 0 0.5rem 0;
-		font-size: 1.125rem;
-		font-weight: 600;
-	}
-
-	.banner-header p {
-		margin: 0;
-		font-size: 0.875rem;
-		color: #94a3b8;
+		box-sizing: border-box;
+		max-width: 36rem;
+		max-height: calc(100vh - 2rem);
+		max-height: calc(100dvh - 2rem); /* On a low screen it scrolls inside itself. */
+		margin: 0 auto;
+		padding: 1.25rem;
+		overflow-y: auto;
+		border: 1px solid var(--tfe-cookies-accent);
+		border-radius: 0.5rem;
+		background: var(--tfe-cookies-background);
+		color: var(--tfe-cookies-text);
+		box-shadow: 0 1rem 2rem rgb(0 0 0 / 0.35);
+		font-size: 0.9375rem;
 		line-height: 1.5;
 	}
 
-	.preferences-panel {
-		background: #0f172a;
-		border: 1px solid #334155;
-		border-radius: 0.5rem;
-		padding: 1rem;
+	h3 {
 		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.pref-item {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.75rem;
-		cursor: pointer;
-	}
-	
-	.pref-item input {
-		margin-top: 0.25rem;
-		accent-color: #3b82f6;
-	}
-	
-	.pref-item input[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.pref-text {
-		display: flex;
-		flex-direction: column;
-		font-size: 0.875rem;
-	}
-
-	.pref-text strong {
-		color: #e2e8f0;
-	}
-
-	.pref-text span {
-		color: #64748b;
-		font-size: 0.75rem;
-	}
-
-	.banner-actions {
-		display: flex;
-		justify-content: space-between;
 		align-items: center;
-		flex-wrap: wrap;
-		gap: 1rem;
+		gap: 0.6rem;
+		margin: 0 0 0.5rem;
+		color: inherit;
+		font: 400 1.5rem / 1.15 Georgia, serif;
+		letter-spacing: normal;
+		text-transform: none;
+	}
+	svg {
+		flex: none;
+		width: 2.25rem;
+		fill: none;
+		stroke: var(--tfe-cookies-accent);
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.tfe-cookies-chips {
+		stroke-width: 3;
+	}
+	p {
+		margin: 0;
+		color: inherit;
 	}
 
-	.primary-actions {
-		display: flex;
-		gap: 0.5rem;
+	details {
+		margin: 0.5rem 0;
 	}
-
-	.btn {
-		padding: 0.5rem 1rem;
-		border-radius: 0.375rem;
-		font-size: 0.875rem;
-		font-weight: 500;
+	details[open] {
+		margin-bottom: 1.25rem;
+	}
+	summary {
+		width: fit-content;
+		padding: 0.6rem 0;
+		text-decoration: underline;
+		text-decoration-color: var(--tfe-cookies-accent);
+		text-underline-offset: 0.3em;
 		cursor: pointer;
-		transition: all 0.2s;
+	}
+	label {
+		display: flex;
+		gap: 0.75rem;
+		padding: 0.6rem 0;
+		border-top: 1px solid var(--tfe-cookies-accent);
+		cursor: pointer;
+	}
+	label:has(:disabled) {
+		cursor: default;
+	}
+	input {
+		flex: none;
+		width: 1.25rem;
+		height: 1.25rem;
+		margin: 0.1rem 0 0;
+		accent-color: var(--tfe-cookies-accent);
+	}
+	strong {
+		display: block;
 	}
 
-	.btn-ghost {
-		background: transparent;
-		border: 1px solid transparent;
-		color: #94a3b8;
+	.tfe-cookies-answers {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.6rem;
 	}
-	.btn-ghost:hover {
-		color: #f8fafc;
+	button {
+		width: 100%;
+		min-height: 44px;
+		margin: 0;
+		padding: 0.5rem 0.25rem;
+		border: 1px solid var(--tfe-cookies-accent);
+		border-radius: 0.375rem;
+		background: var(--tfe-cookies-accent);
+		color: var(--tfe-cookies-background);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
 	}
-
-	.btn-outline {
-		background: transparent;
-		border: 1px solid #475569;
-		color: #e2e8f0;
-	}
-	.btn-outline:hover {
-		background: #334155;
-	}
-
-	.btn-primary {
-		background: #3b82f6;
-		border: 1px solid #3b82f6;
-		color: white;
-	}
-	.btn-primary:hover {
-		background: #2563eb;
-	}
-	
-	@media (max-width: 480px) {
-		.banner-actions {
-			flex-direction: column;
-			align-items: stretch;
+	@media (hover: hover) {
+		button:hover {
+			filter: brightness(1.12);
 		}
-		.primary-actions {
-			flex-direction: column;
-		}
 	}
-
-
+	:is(button, summary, input):focus-visible {
+		outline: 3px solid var(--tfe-cookies-text);
+		outline-offset: 2px;
+	}
 </style>

@@ -1,408 +1,277 @@
 <!--
-  ===========================================================
-  RangeSlider
-  ===========================================================
-  WHAT — A dual-thumb range slider with a filled track, pointer drag, full
-         keyboard control, and non-crossing thumbs.
+  RangeSlider — choose a lowest and a highest number, on one line.
 
-  FEATURES
-    • Two thumbs select a {min, max} value over a single track
-    • Coloured fill drawn between the thumbs
-    • Pointer drag (mouse + touch) with generous hit areas
-    • Keyboard: Arrow keys step, Shift+Arrow large step, Home/End jump
-    • Thumbs clamp so they can never cross
-    • Value bubbles above each thumb
-    • Optional value formatter for currency, units, etc.
+  It's two real range inputs, one on top of the other, so the arrow keys, touch
+  and screen readers all work by themselves. A press goes to the nearest handle,
+  and the handles can't cross.
 
-  ACCESSIBILITY
-    • Each thumb is role="slider" with aria-valuemin / aria-valuemax /
-      aria-valuenow / aria-valuetext and a distinct aria-label
-    • Full keyboard navigation; thumbs are in the tab order
-    • Visible :focus-visible ring
-    • Honours prefers-reduced-motion (drops thumb/fill transitions)
-
-  DEPENDENCIES — Zero external dependencies.
-
-  USAGE
-    <script lang="ts">
-      let range = $state({ min: 20, max: 80 });
-    </script>
-    <RangeSlider bind:value={range} min={0} max={100} step={1} />
-
-  PROPS
-    | Prop      | Type                          | Default          | Description                          |
-    | --------- | ----------------------------- | ---------------- | ------------------------------------ |
-    | value     | { min: number; max: number }  | { min, max }     | Bindable selected range              |
-    | min       | number                        | 0                | Lowest selectable value              |
-    | max       | number                        | 100              | Highest selectable value             |
-    | step      | number                        | 1                | Arrow-key / drag granularity         |
-    | largeStep | number                        | step * 10        | Shift+Arrow granularity              |
-    | label     | string                        | 'Range'          | Group label for screen readers       |
-    | format    | (value: number) => string     | String(value)    | Formats bubble + aria-valuetext      |
-    | disabled  | boolean                       | false            | Disables all interaction             |
-    | class     | string                        | ''               | Extra classes on the root            |
-  ===========================================================
+  No dependencies beyond Svelte 5.
+  Start with:
+    <RangeSlider bind:low={coolest} bind:high={hottest} label="Porridge" />
 -->
-<script lang="ts">
-	interface RangeValue {
-		min: number;
-		max: number;
-	}
-
-	interface Props {
-		/** Bindable selected range as a {min, max} pair. */
-		value?: RangeValue;
-		/** Lowest selectable value. */
+<script lang="ts" module>
+	export interface RangeSliderProps {
+		/** What they're choosing. Everybody sees it. */
+		label: string;
+		/** The lower number. Use bind:low. It starts at min if you leave it out. */
+		low?: number;
+		/** The higher number. Use bind:high. It starts at max if you leave it out. */
+		high?: number;
 		min?: number;
-		/** Highest selectable value. */
 		max?: number;
-		/** Granularity of a single Arrow-key press or drag tick. */
+		/** How far each press of an arrow key goes. */
 		step?: number;
-		/** Granularity of a Shift+Arrow press. Defaults to step * 10. */
-		largeStep?: number;
-		/** Group label announced to assistive tech. */
-		label?: string;
-		/** Formats the bubble text and aria-valuetext. */
+		/** How to write each number, such as `(n) => '£' + n`. */
 		format?: (value: number) => string;
-		/** Disables all interaction. */
+		/** What screen readers call each handle, after the label. */
+		lowLabel?: string;
+		highLabel?: string;
+		/** In a form, both numbers are sent under this name, the lower one first. */
+		name?: string;
 		disabled?: boolean;
-		/** Extra classes for the root element. */
-		class?: string;
-	}
-
-	let {
-		value = $bindable({ min: 20, max: 80 }),
-		min = 0,
-		max = 100,
-		step = 1,
-		largeStep,
-		label = 'Range',
-		format = (n: number) => String(n),
-		disabled = false,
-		class: className = ''
-	}: Props = $props();
-
-	// The big-jump increment falls back to ten ordinary steps when not supplied.
-	const bigStep = $derived(largeStep ?? step * 10);
-
-	// Which thumb the pointer is currently dragging, if any.
-	let activeThumb: 'min' | 'max' | null = $state(null);
-	// The track element gives us the geometry to translate pixels → values.
-	let trackEl = $state<HTMLDivElement | null>(null);
-
-	// Snap a raw number to the nearest step and keep it inside [min, max].
-	function snap(raw: number): number {
-		const stepped = Math.round((raw - min) / step) * step + min;
-		const clamped = Math.min(max, Math.max(min, stepped));
-		// Round away floating-point dust introduced by fractional steps.
-		return Number(clamped.toFixed(6));
-	}
-
-	// Percentage offsets drive both the fill width and the thumb positions.
-	const minPercent = $derived(((value.min - min) / (max - min)) * 100);
-	const maxPercent = $derived(((value.max - min) / (max - min)) * 100);
-
-	// Commit a new value for one thumb, clamping so the thumbs never cross.
-	function setThumb(thumb: 'min' | 'max', raw: number) {
-		const snapped = snap(raw);
-		if (thumb === 'min') {
-			value = { min: Math.min(snapped, value.max), max: value.max };
-		} else {
-			value = { min: value.min, max: Math.max(snapped, value.min) };
-		}
-	}
-
-	// Translate a clientX coordinate into a value along the track.
-	function valueFromClientX(clientX: number): number {
-		if (!trackEl) return min;
-		const rect = trackEl.getBoundingClientRect();
-		const ratio = rect.width === 0 ? 0 : (clientX - rect.left) / rect.width;
-		return min + ratio * (max - min);
-	}
-
-	function onPointerDown(thumb: 'min' | 'max', event: PointerEvent) {
-		if (disabled) return;
-		activeThumb = thumb;
-		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-	}
-
-	function onPointerMove(event: PointerEvent) {
-		if (!activeThumb || disabled) return;
-		setThumb(activeThumb, valueFromClientX(event.clientX));
-	}
-
-	function onPointerUp(event: PointerEvent) {
-		if (!activeThumb) return;
-		const target = event.currentTarget as HTMLElement;
-		if (target.hasPointerCapture(event.pointerId)) {
-			target.releasePointerCapture(event.pointerId);
-		}
-		activeThumb = null;
-	}
-
-	// Clicking the bare track jumps the nearest thumb to the click point.
-	function onTrackPointerDown(event: PointerEvent) {
-		if (disabled) return;
-		// Ignore clicks that originate on a thumb — those start a drag instead.
-		if ((event.target as HTMLElement).closest('.rs-thumb')) return;
-		const clicked = valueFromClientX(event.clientX);
-		const distToMin = Math.abs(clicked - value.min);
-		const distToMax = Math.abs(clicked - value.max);
-		setThumb(distToMin <= distToMax ? 'min' : 'max', clicked);
-	}
-
-	function onKeyDown(thumb: 'min' | 'max', event: KeyboardEvent) {
-		if (disabled) return;
-		const current = thumb === 'min' ? value.min : value.max;
-		let next: number | null = null;
-
-		switch (event.key) {
-			case 'ArrowRight':
-			case 'ArrowUp':
-				next = current + (event.shiftKey ? bigStep : step);
-				break;
-			case 'ArrowLeft':
-			case 'ArrowDown':
-				next = current - (event.shiftKey ? bigStep : step);
-				break;
-			case 'PageUp':
-				next = current + bigStep;
-				break;
-			case 'PageDown':
-				next = current - bigStep;
-				break;
-			case 'Home':
-				// Home pins the thumb to its floor: overall min, or the other thumb.
-				next = thumb === 'min' ? min : value.min;
-				break;
-			case 'End':
-				// End pins the thumb to its ceiling: overall max, or the other thumb.
-				next = thumb === 'min' ? value.max : max;
-				break;
-			default:
-				return;
-		}
-
-		event.preventDefault();
-		setThumb(thumb, next);
 	}
 </script>
 
-<div
-	class="rs-root {className}"
-	class:rs-disabled={disabled}
-	role="group"
-	aria-label={label}
->
-	<!--
-		The track is a button-like surface but we don't want it in the tab
-		order: the two thumbs are the real focusable controls. A keydown
-		handler on the thumbs covers all keyboard interaction.
-	-->
-	<div
-		bind:this={trackEl}
-		class="rs-track"
-		onpointerdown={onTrackPointerDown}
-	>
-		<div class="rs-rail"></div>
-		<div
-			class="rs-fill"
-			style:left="{minPercent}%"
-			style:width="{maxPercent - minPercent}%"
-		></div>
+<script lang="ts">
+	let {
+		label,
+		min = 0,
+		max = 100,
+		step = 1,
+		low = $bindable(min),
+		high = $bindable(max),
+		format = String,
+		lowLabel = 'lowest',
+		highLabel = 'highest',
+		name,
+		disabled = false
+	}: RangeSliderProps = $props();
 
-		<!-- Lower thumb -->
-		<div
-			class="rs-thumb rs-thumb-min"
-			class:rs-active={activeThumb === 'min'}
-			style:left="{minPercent}%"
-			role="slider"
-			tabindex={disabled ? -1 : 0}
-			aria-label="{label} minimum"
-			aria-valuemin={min}
-			aria-valuemax={value.max}
-			aria-valuenow={value.min}
-			aria-valuetext={format(value.min)}
-			aria-disabled={disabled}
-			onpointerdown={(e) => onPointerDown('min', e)}
-			onpointermove={onPointerMove}
-			onpointerup={onPointerUp}
-			onpointercancel={onPointerUp}
-			onkeydown={(e) => onKeyDown('min', e)}
-		>
-			<span class="rs-bubble">{format(value.min)}</span>
-		</div>
+	const uid = $props.id();
+	/** Where a form's reset button goes back to. */
+	const start = { low, high };
+	/** How far along the line a number is, from 0 to 1. */
+	const along = (value: number) => (value - min) / (max - min || 1);
 
-		<!-- Upper thumb -->
-		<div
-			class="rs-thumb rs-thumb-max"
-			class:rs-active={activeThumb === 'max'}
-			style:left="{maxPercent}%"
-			role="slider"
-			tabindex={disabled ? -1 : 0}
-			aria-label="{label} maximum"
-			aria-valuemin={value.min}
-			aria-valuemax={max}
-			aria-valuenow={value.max}
-			aria-valuetext={format(value.max)}
-			aria-disabled={disabled}
-			onpointerdown={(e) => onPointerDown('max', e)}
-			onpointermove={onPointerMove}
-			onpointerup={onPointerUp}
-			onpointercancel={onPointerUp}
-			onkeydown={(e) => onKeyDown('max', e)}
-		>
-			<span class="rs-bubble">{format(value.max)}</span>
-		</div>
+	/** Where both handles were when a press landed, if they were in the same place. */
+	let joinedAt: number | undefined;
+
+	function slide(which: 'low' | 'high') {
+		if (joinedAt !== undefined) {
+			// They look like one handle, so nobody knows which they've got. Whichever way they pull, that one moves.
+			const pulledTo = which === 'low' ? low : high;
+			low = Math.min(pulledTo, joinedAt);
+			high = Math.max(pulledTo, joinedAt);
+		} else if (which === 'low') {
+			low = Math.min(low, high); // They stop when they meet.
+		} else {
+			high = Math.max(low, high);
+		}
+	}
+
+	// A finger moves a handle as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put both back where they were.
+	let landedAt = { low, high };
+	function land() {
+		landedAt = { low, high };
+		joinedAt = low === high ? low : undefined;
+	}
+	const letGo = () => (joinedAt = undefined);
+	function putBack() {
+		({ low, high } = landedAt);
+		letGo();
+	}
+</script>
+
+<div class="range-slider" role="group" aria-labelledby={uid}>
+	<div class="words">
+		<span class="label" id={uid}>{label}</span>
+		<!-- Screen readers get these from the inputs. -->
+		<span aria-hidden="true"><b>{format(low)}</b> – <b>{format(high)}</b></span>
+	</div>
+	<div class="line" style:--low={along(low)} style:--high={along(high)} style:--middle={along((low + high) / 2)}>
+		<div class="filled"></div>
+		<input
+			class="low"
+			type="range"
+			{min}
+			{max}
+			{step}
+			{name}
+			{disabled}
+			defaultValue={start.low}
+			bind:value={low}
+			aria-label="{label}, {lowLabel}"
+			aria-valuetext={format(low)}
+			oninput={() => slide('low')}
+			onpointerdown={land}
+			onpointerup={letGo}
+			onpointercancel={putBack}
+		/>
+		<div class="halo"></div>
+		<input
+			class="high"
+			type="range"
+			{min}
+			{max}
+			{step}
+			{name}
+			{disabled}
+			defaultValue={start.high}
+			bind:value={high}
+			aria-label="{label}, {highLabel}"
+			aria-valuetext={format(high)}
+			oninput={() => slide('high')}
+			onpointerdown={land}
+			onpointerup={letGo}
+			onpointercancel={putBack}
+		/>
+		<div class="halo"></div>
 	</div>
 </div>
 
 <style>
-	.rs-root {
-		/* Light defaults live here; the dark block below flips the chrome. */
-		--rs-rail: #e2e8f0;
-		--rs-fill: #4f46e5;
-		--rs-thumb-bg: #ffffff;
-		--rs-thumb-border: #4f46e5;
-		--rs-bubble-bg: #1e293b;
-		--rs-bubble-text: #f8fafc;
-		--rs-focus-ring: #6366f1;
-
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.range-slider {
+		--colour: var(--range-colour, light-dark(#4f46e5, #a5b4fc));
+		color-scheme: light dark;
 		width: 100%;
-		padding: 2.25rem 0.75rem 0.75rem;
-		box-sizing: border-box;
+		color: var(--range-ink, light-dark(#1f2430, #eceef4));
+	}
+	:global([data-theme='light']) .range-slider {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .range-slider {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .range-slider {
+		color-scheme: light;
+	}
+	.range-slider:has(:disabled) {
+		opacity: 0.6;
 	}
 
-	.rs-track {
-		position: relative;
-		height: 1.5rem; /* Generous touch target for the whole strip. */
+	.words {
 		display: flex;
-		align-items: center;
-		touch-action: none; /* Stop the browser scrolling while we drag. */
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	.label {
+		font-weight: 600;
+	}
+	.words {
+		font-variant-numeric: tabular-nums; /* Every digit is as wide as the next, so it doesn't wobble. */
+	}
+
+	/* The numbers keep to one line, and the label wraps instead. Very long ones break at the dash. */
+	.words > :last-child {
+		flex: none;
+		max-width: 65%;
+		text-align: end;
+	}
+	b {
+		font-weight: inherit;
+		white-space: nowrap;
+	}
+
+	/* The line is drawn behind, and the inputs on top are see-through apart from their handles. */
+	.line {
+		position: relative;
+		height: 2.75rem; /* Easy to hit with a thumb. */
+	}
+	.line::before,
+	.filled {
+		content: '';
+		position: absolute;
+		top: calc(50% - 0.25rem);
+		box-sizing: border-box;
+		width: 100%;
+		height: 0.5rem;
+		border: 1px solid transparent; /* High-contrast mode draws this in. */
+		border-radius: 1rem;
+		background: light-dark(#c3c9d6, #555c70);
+	}
+	.filled {
+		inset-inline: calc(var(--low) * 100%) calc((1 - var(--high)) * 100%);
+		width: auto;
+		background: var(--colour);
+	}
+	@media (forced-colors: active) {
+		.filled {
+			forced-color-adjust: none;
+			background: Highlight;
+		}
+	}
+
+	input {
+		appearance: none;
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		background: transparent;
 		cursor: pointer;
 	}
-
-	.rs-rail {
-		position: absolute;
-		inset: 0 0;
-		top: 50%;
-		transform: translateY(-50%);
-		height: 0.375rem;
-		border-radius: 999px;
-		background: var(--rs-rail);
-	}
-
-	.rs-fill {
-		position: absolute;
-		top: 50%;
-		transform: translateY(-50%);
-		height: 0.375rem;
-		border-radius: 999px;
-		background: var(--rs-fill);
-		transition: left 0.08s ease, width 0.08s ease;
-	}
-
-	.rs-thumb {
-		position: absolute;
-		top: 50%;
-		/* Pull each thumb back by half its own width so it centres on the value. */
-		transform: translate(-50%, -50%);
-		width: 1.25rem;
-		height: 1.25rem;
-		border-radius: 50%;
-		background: var(--rs-thumb-bg);
-		border: 2px solid var(--rs-thumb-border);
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
-		cursor: grab;
-		touch-action: none;
-		transition: left 0.08s ease, box-shadow 0.15s ease, transform 0.15s ease;
-	}
-
-	/* Invisible padded hit area so fingers find the thumb easily. */
-	.rs-thumb::before {
-		content: '';
-		position: absolute;
-		inset: -0.625rem;
-		border-radius: 50%;
-	}
-
-	.rs-thumb-max {
-		/* The upper thumb sits above the lower one when they meet. */
-		z-index: 2;
-	}
-
-	.rs-thumb.rs-active,
-	.rs-thumb:active {
-		cursor: grabbing;
-	}
-
-	.rs-thumb:focus-visible {
-		outline: none;
-		box-shadow: 0 0 0 4px var(--rs-focus-ring);
-	}
-
-	.rs-bubble {
-		position: absolute;
-		bottom: calc(100% + 0.5rem);
-		left: 50%;
-		transform: translateX(-50%);
-		padding: 0.15rem 0.45rem;
-		font-size: 0.75rem;
-		font-weight: 600;
-		line-height: 1.2;
-		white-space: nowrap;
-		border-radius: 0.35rem;
-		background: var(--rs-bubble-bg);
-		color: var(--rs-bubble-text);
-		pointer-events: none;
-		opacity: 0;
-		transition: opacity 0.15s ease;
-	}
-
-	/* The bubble's little pointer arrow. */
-	.rs-bubble::after {
-		content: '';
-		position: absolute;
-		top: 100%;
-		left: 50%;
-		transform: translateX(-50%);
-		border: 4px solid transparent;
-		border-top-color: var(--rs-bubble-bg);
-	}
-
-	.rs-thumb:hover .rs-bubble,
-	.rs-thumb:focus-visible .rs-bubble,
-	.rs-thumb.rs-active .rs-bubble {
-		opacity: 1;
-	}
-
-	.rs-disabled {
-		opacity: 0.55;
-	}
-
-	.rs-disabled .rs-track,
-	.rs-disabled .rs-thumb {
+	input:disabled {
 		cursor: not-allowed;
+	}
+	/*
+	 * Each input is cut off halfway between the two handles, so a press goes to the nearest one.
+	 * They overlap by a pixel, to hide the join when both handles are in the same place.
+	 */
+	.low {
+		clip-path: inset(0 calc((1 - var(--middle)) * 100% - 0.5px) 0 0);
+	}
+	.high {
+		clip-path: inset(0 0 0 calc(var(--middle) * 100% - 0.5px));
+	}
+	.low:dir(rtl) {
+		clip-path: inset(0 0 0 calc((1 - var(--middle)) * 100% - 0.5px));
+	}
+	.high:dir(rtl) {
+		clip-path: inset(0 calc(var(--middle) * 100% - 0.5px) 0 0);
+	}
+
+	/* The same handle twice, as browsers skip a rule if they don't know every name in it. */
+	input::-webkit-slider-thumb {
+		appearance: none;
+		box-sizing: border-box;
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 3px solid var(--colour);
+		border-radius: 50%;
+		background: #fff;
+	}
+	input::-moz-range-thumb {
+		box-sizing: border-box;
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 3px solid var(--colour);
+		border-radius: 50%;
+		background: #fff;
+	}
+	/* The keyboard's outline is drawn separately, as the inputs would cut theirs off. */
+	input:focus-visible {
+		outline: none;
+	}
+	.halo {
+		position: absolute;
+		inset-inline-start: calc(var(--at) * (100% - 1.5rem));
+		top: calc(50% - 0.75rem);
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 50%;
 		pointer-events: none;
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.rs-fill,
-		.rs-thumb,
-		.rs-bubble {
-			transition: none;
-		}
+	.low + .halo {
+		--at: var(--low);
 	}
-
-	@media (prefers-color-scheme: dark) {
-		.rs-root {
-			--rs-rail: #334155;
-			--rs-fill: #818cf8;
-			--rs-thumb-bg: #1e293b;
-			--rs-thumb-border: #818cf8;
-			--rs-bubble-bg: #e2e8f0;
-			--rs-bubble-text: #0f172a;
-			--rs-focus-ring: #a5b4fc;
-		}
+	.high + .halo {
+		--at: var(--high);
+	}
+	input:focus-visible + .halo {
+		outline: 3px solid;
+		outline-offset: 2px;
 	}
 </style>

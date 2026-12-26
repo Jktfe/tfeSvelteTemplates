@@ -1,25 +1,28 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import AvatarStack from '$lib/components/AvatarStack.svelte';
 
 	const shell = catalogShellPropsForSlug('/avatarstack')!;
 
+	const photo = (name: string) => asset(`/img/photos/face-${name}.webp`);
+
 	const teamWithImages = [
-		{ name: 'Ada Lovelace', src: 'https://i.pravatar.cc/96?img=1' },
-		{ name: 'Grace Hopper', src: 'https://i.pravatar.cc/96?img=2' },
-		{ name: 'Margaret Hamilton', src: 'https://i.pravatar.cc/96?img=3' },
-		{ name: 'Katherine Johnson', src: 'https://i.pravatar.cc/96?img=4' },
-		{ name: 'Hedy Lamarr', src: 'https://i.pravatar.cc/96?img=5' },
-		{ name: 'Joan Clarke', src: 'https://i.pravatar.cc/96?img=6' },
-		{ name: 'Annie Easley', src: 'https://i.pravatar.cc/96?img=7' }
+		{ name: 'Ana Silva', src: photo('mustard') },
+		{ name: 'Ben Carter', src: photo('glasses') },
+		{ name: 'Chloe Nakamura', src: photo('sage') },
+		{ name: 'Dev Patel', src: photo('beige') },
+		{ name: 'Emma Osei', src: photo('laughing') },
+		{ name: 'Felix Brandt', src: photo('floral') },
+		{ name: 'Gabi Rossi', src: photo('leaves') }
 	];
 
 	const initialsOnly = [
-		{ name: 'Ada Lovelace' },
-		{ name: 'Grace Hopper' },
-		{ name: 'Margaret Hamilton' },
-		{ name: 'Katherine Johnson' }
+		{ name: 'Ana Silva' },
+		{ name: 'Ben Carter' },
+		{ name: 'Chloe Nakamura' },
+		{ name: 'Dev Patel' }
 	];
 
 	const reactions = [
@@ -28,14 +31,10 @@
 		{ name: 'Ivy' }, { name: 'Jordan' }, { name: 'Kira' }, { name: 'Leo' }
 	];
 
-	const broken = [
-		// `src` omitted on purpose so the row demonstrates the no-image fallback
-		// path (initials) without firing a network request — keeps the mobile
-		// gate console-clean. To demonstrate the onerror→initials fallback,
-		// see Avatar.test.ts which exercises a programmatically-failed load.
-		{ name: 'Broken Image User' },
-		{ name: 'Working Image User', src: 'https://i.pravatar.cc/96?img=12' },
-		{ name: 'Initials Only User' }
+	const mixed = [
+		{ name: 'Harriet Moss' },
+		{ name: 'Maggie Holt', src: photo('silver') },
+		{ name: 'Idris Bell' }
 	];
 </script>
 
@@ -52,28 +51,28 @@
 	{#snippet demo()}
 		<div class="as-stack">
 			<section class="as-card">
-				<h3 class="as-h3">Team with images (max 4 of 7)</h3>
+				<h3 class="as-h3">Four of a team of seven</h3>
 				<div class="as-cell"><AvatarStack people={teamWithImages} max={4} /></div>
 			</section>
 
 			<section class="as-card">
-				<h3 class="as-h3">Initials only — deterministic colours</h3>
+				<h3 class="as-h3">No photographs, just initials</h3>
 				<div class="as-cell"><AvatarStack people={initialsOnly} max={4} size={44} /></div>
 			</section>
 
 			<section class="as-card">
-				<h3 class="as-h3">Reaction summary (max 5 of 12, tighter overlap)</h3>
+				<h3 class="as-h3">Twelve people, squeezed up</h3>
 				<div class="as-cell"><AvatarStack people={reactions} max={5} size={28} overlap={10} /></div>
 			</section>
 
 			<section class="as-card">
-				<h3 class="as-h3">Graceful failure: broken URL → initials swap</h3>
-				<div class="as-cell"><AvatarStack people={broken} max={5} size={48} /></div>
-				<p class="as-note">The first avatar's image URL 404s; it auto-falls back to initials.</p>
+				<h3 class="as-h3">Some with a photograph, some without</h3>
+				<div class="as-cell"><AvatarStack people={mixed} max={5} size={48} /></div>
+				<p class="as-note">Anybody without a photograph gets their initials.</p>
 			</section>
 
 			<section class="as-card">
-				<h3 class="as-h3">Hide the overflow tile</h3>
+				<h3 class="as-h3">Without the number on the end</h3>
 				<div class="as-cell"><AvatarStack people={teamWithImages} max={3} showOverflow={false} /></div>
 			</section>
 		</div>
@@ -139,15 +138,12 @@
 		gap: 12px;
 		padding: 18px;
 		border: 1px solid var(--border);
-		border-radius: var(--r-2);
+		border-top: 2px solid #a87b2d;
 		background: var(--surface);
 	}
 	.as-h3 {
 		margin: 0;
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--fg-3);
+		font: 400 1.25rem/1.3 Georgia, serif;
 	}
 	.as-cell {
 		padding: 14px;

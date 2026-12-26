@@ -1,140 +1,82 @@
-# ShinyText — Technical Logic Explainer
+# ShinyText
 
 ## What Does It Do? (Plain English)
 
-ShinyText takes a plain string and runs a bright "shine" band across the letters on a loop, like a flashlight sweeping over engraved metal. The base text sits in a muted colour; a brighter band moves left-to-right (or right-to-left) and falls off back to the muted base on either side.
-
-It is pure CSS — one `linear-gradient` clipped to the letter shapes via `background-clip: text`, animated by sliding `background-position`. No JavaScript runs after the component mounts. Think of it as polish for a CTA: more refined than a colour change, less heavy than a bouncy attention-grabber.
+ShinyText slides a streak of colour across your words, as if they'd just been polished. When the streak leaves, a small star twinkles in the corner.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  none — every behaviour is encoded in CSS custom properties
-
-derive:
-  gradient        = "linear-gradient(90deg, base 0%, shine 50%, base 100%)"
-  animDirection   = direction === 'lr' ? 'normal' : 'reverse'
-  iterationCount  = loop ? 'infinite' : '1'
-
-render:
-  <span style="
-    background-image:           gradient;
-    background-size:            200% auto;
-    background-position:        -200% center;       // start fully off-screen left
-    background-clip:            text;
-    -webkit-text-fill-color:    transparent;        // letters become a 'window' to the gradient
-    animation-name:             shiny-sweep;
-    animation-duration:         {duration}s;
-    animation-delay:            {delay}s;
-    animation-direction:        animDirection;      // normal | reverse
-    animation-iteration-count:  iterationCount;     // infinite | 1
-    animation-fill-mode:        forwards;
-  ">{text}</span>
-
-keyframes shiny-sweep:
-  from: background-position = -200% center  (band fully off-screen left)
-  to:   background-position =  200% center  (band fully off-screen right)
-
-prefers-reduced-motion:
-  animation: none
-  background-image: none           // remove gradient so transparent text isn't invisible
-  fill colour: base                // settle on the muted resting colour
+write the words
+write them again on top, see-through except for one streak
+slide the streak from left to right
+make the star twinkle
+wait, and start again
 ```
 
-## The Core Concept: 200%-Wide Gradient + `background-clip: text`
+## The Core Concept: A Second Copy on Top
 
-The trick has two ingredients.
+The words are ordinary text, in whatever colour they already had. A second copy sits on top, made by `::after`. It's filled with a gradient that's see-through except for the streak, and `background-clip: text` cuts that gradient to the shape of the letters.
 
-**One** — `background-clip: text` (with `-webkit-text-fill-color: transparent`) makes the gradient render *only* inside the letter shapes. The whitespace between letters stays transparent; the rectangular box that owns the gradient is invisible.
-
-**Two** — the gradient is sized to twice the box width (`background-size: 200% auto`) and positioned off-screen to the left (`background-position: -200% center`). Animating `background-position` from `-200%` to `+200%` slides the gradient four element-widths in total, which is enough that a single bright stripe enters from one side, crosses the letters, and exits the other.
-
-```
-  background-size: 200%
-  ┌───────────────────────────────────────────────┐
-  │  base ──────── shine ──────── base            │   ← gradient image
-  └───────────────────────────────────────────────┘
-                     ▲
-                     │ background-position slides this strip
-                     │
-              ┌──────┴──────┐
-              │  S H I N Y  │   ← element box (clip window)
-              └─────────────┘
-
-  At -200%:  shine band sits left of the box → letters look base-coloured
-  At    0%:  shine band centred → middle letters peak bright
-  At +200%:  shine band sits right of the box → letters back to base
-```
-
-Because the gradient stops are `base 0% → shine 50% → base 100%`, every letter sees the brightest pixel exactly once per sweep, then fades back to base.
+The words underneath never change, so they can still be read, copied and translated.
 
 ## CSS Animation Strategy
 
-A single `@keyframes` block animates `background-position` from `-200%` to `+200%`. Direction is controlled by `animation-direction: reverse` for `'rl'` rather than a second keyframe block — both because it is shorter, and because it sidesteps a Safari/older-WebKit bug where CSS custom properties inside `@keyframes` sometimes fail to resolve.
-
-`linear` easing keeps the highlight at constant velocity (any other curve would pool the brightness at one edge of the letters). The animation is GPU-friendly — `background-position` triggers only a paint, not a layout, and modern engines composite it cheaply.
-
-For reduced-motion users the `@media (prefers-reduced-motion: reduce)` block does three things: stops the animation, removes the gradient image (so transparent fill doesn't leave invisible letters), and sets the colour back to `--shiny-base`. The result is the same word, statically rendered in the muted colour.
-
-## Performance
-
-- Zero JS work after mount. No `requestAnimationFrame`, no `setInterval`, no event listeners.
-- One paint per frame on the element's bounding box; modern engines composite paints on the GPU.
-- Safe to drop dozens onto one page — a marquee of CTAs costs the same as one because they all share the same composited pipeline.
-- Pure-export helpers (`buildShinyGradient`, `getAnimDirection`, `getIterationCount`) live in the module-script block so unit tests can assert each branch in two lines without rendering.
+The gradient is three times as wide as the words, with the streak in the middle. Moving it from one end to the other takes the streak right across. That takes the first half of the time, and the star twinkles in the second half.
 
 ## State Flow Diagram
 
 ```
-  [mounted] ── delay elapsed ──▶ [sweeping] ─┐
-                                              │ keyframe completes
-                                              ▼
-                                   loop ?  ─── infinite cycle
-                                       │
-                                       └── one-shot: settle on
-                                           background-position: 200%
-
-  prefers-reduced-motion: reduce
-        │
-        ▼
-   [static]  no animation, no gradient, base colour fill
+ streak slides across ──► star twinkles ──► short rest
+          ▲                                      │
+          └──────────────────────────────────────┘
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `text` | `string` | required | The text to render. |
-| `baseColor` | `string` | `'#94a3b8'` | Resting / muted letter colour. |
-| `shineColor` | `string` | `'#ffffff'` | Bright peak colour at the centre of the band. |
-| `duration` | `number` | `3` | Seconds for one full sweep. |
-| `direction` | `'lr' \| 'rl'` | `'lr'` | Which way the shine moves across the letters. |
-| `loop` | `boolean` | `true` | Repeat indefinitely (`true`) or sweep once (`false`). |
-| `delay` | `number` | `0` | Seconds to wait before the first sweep starts. |
-| `class` | `string` | `''` | Extra classes on the wrapper span. |
+| `text` | `string` | — | The words. |
+| `seconds` | `number` | `3` | How long it is from one streak to the next. |
+| `paused` | `boolean` | `false` | Holds the streak where it is. |
+
+Two CSS variables change the colours. Set them on whatever the words are inside:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `--shine` | orange, pink, blue | The streak's colours, with commas between them, such as `gold, white, gold`. Use at least one. |
+| `--star` | `#f59e0b` | The star's colour. |
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `baseColor` | Gone. The words keep the colour they had. |
+| `shineColor` | `--shine` in your CSS. |
+| `duration` | `seconds` |
+| `direction`, `loop`, `delay`, `class` | Gone. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| Empty `text` prop | Renders an empty inline-block span; no animation flicker. |
-| `loop = false` | Plays one sweep, settles at `background-position: 200% center` (band off-screen right) — letters rest at base colour. |
-| User has `prefers-reduced-motion: reduce` | Animation cancelled, gradient removed, letters render in `baseColor`. |
-| Browser without `background-clip: text` support | Falls back to the literal `color: var(--shiny-base)` declared above the transparent fill — letters appear in the base colour with no shine. |
-| `duration` set to `0` | The keyframe completes instantly; with `loop = true` you get a still image at the end position. |
-| Letter colour overridden by inherited `color` | The `-webkit-text-fill-color: transparent` declaration wins over inherited colour — the gradient remains visible. |
+| Situation | What happens |
+|-----------|--------------|
+| Someone prefers less motion | The star stays still, and there's no streak. |
+| Someone uses a screen reader | It reads the words once. |
+| JavaScript is turned off | It works the same. |
+| The words don't fit on one line | They wrap, and the streak crosses every line at once. The star stays with the last letter. |
+| Someone uses high contrast colours | The streak is switched off, so the words stay clear. |
+| The words end at the very edge of the page | The star sits on the corner of the last letter, so its tip may be cut off. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$derived` runes and module-script exports are core to the implementation.
-- Zero external dependencies — pure CSS keyframe animation, no animation libraries.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/ShinyText.svelte   # implementation
-src/lib/components/ShinyText.md       # this file (rendered inside ComponentPageShell)
-src/lib/components/ShinyText.test.ts  # vitest unit tests for the helper functions
-src/routes/shinytext/+page.svelte     # demo page
+src/lib/components/ShinyText.svelte    the component
+src/lib/components/ShinyText.md        this guide
+src/lib/components/ShinyText.test.ts   unit tests
+src/routes/shinytext/+page.svelte      the demo
+tests/shinytext.spec.ts                browser tests
 ```

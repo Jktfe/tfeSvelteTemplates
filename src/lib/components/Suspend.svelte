@@ -34,8 +34,7 @@
 
 	🎨 USAGE
 	<Suspend {source} {retryKey}>
-	  {@const data = $source}
-	  <Table {data} />
+	  {#snippet children({ data })}<Table {data} />{/snippet}
 	</Suspend>
 
 	📋 PROPS
@@ -54,7 +53,7 @@
 
 <script lang="ts">
 	// [CR] Lifecycle + snippet typing only — no external deps.
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 
 	// [NTL] Everything the component can do, as typed "knobs and dials".
@@ -122,15 +121,19 @@
 
 	// [CR] After content resolves, optionally return the caret to the resolved
 	// region's first focusable (falling back to the node that was last focused).
+	// untrack: this should run once when the content appears, not again
+	// whenever restoreFocus or lastFocus change later.
 	function restoreFocusOnMount(node: HTMLElement) {
+		untrack(() => {
 			if (!restoreFocus) return;
 			const first =
-					(node.querySelector('a[href], button:not([disabled]), input:not([disabled]), [tabindex]') as HTMLElement | null) ??
-					node;
+				(node.querySelector('a[href], button:not([disabled]), input:not([disabled]), [tabindex]') as HTMLElement | null) ??
+				node;
 			const target = first ?? lastFocus;
 			if (target && typeof (target as HTMLElement).focus === 'function') {
 				(target as HTMLElement).focus();
 			}
+		});
 	}
 </script>
 
@@ -164,7 +167,7 @@
 	{:then data}
 		<!-- Resolved: prefer a caller slot; else a best-effort echo. -->
 		{#if children}
-			<div class="suspend__loaded" use:restoreFocusOnMount>{@render children({ data })}</div>
+			<div class="suspend__loaded" {@attach restoreFocusOnMount}>{@render children({ data })}</div>
 		{:else}
 			<span class="suspend__loaded">{String(data ?? '')}</span>
 		{/if}
@@ -182,13 +185,16 @@
 	.suspend {
 		display: block;
 		width: 100%;
-		/* [CR] TFE chrome-token convention (docs/THEMING.md): light defaults inline,\n		   chrome flips under prefers-color-scheme: dark. The shimmer gradient is a\n		   structural surface → chrome, so it flips. The error colour below is a\n		   SEMANTIC token (#b91c1c = error-red) and is deliberately NOT flipped. */
-		--susp-chrome-mid: rgba(125, 125, 125, 0.12);
-		--susp-chrome-hi: rgba(125, 125, 125, 0.28);
 	}
 
-	/* [CR] Default shimmer — motion is decorative, so it dies under reduced motion. */
+	.suspend__skeleton,
+	.suspend__error {
+		color-scheme: light dark;
+	}
+
 	.suspend__skeleton {
+		--susp-chrome-mid: light-dark(rgba(125, 125, 125, 0.12), rgba(190, 190, 190, 0.1));
+		--susp-chrome-hi: light-dark(rgba(125, 125, 125, 0.28), rgba(210, 210, 210, 0.22));
 		width: 100%;
 		min-height: 3.5rem;
 		border-radius: 0.5rem;
@@ -197,13 +203,12 @@
 		animation: suspend-shimmer 1.4s ease-in-out infinite;
 	}
 
-	/* [CR] Chrome flip for dark surfaces — brand/semantic tokens intentionally un-flipped. */
-	@media (prefers-color-scheme: dark) {
-		.suspend {
-			--susp-chrome-mid: rgba(190, 190, 190, 0.1);
-			--susp-chrome-hi: rgba(210, 210, 210, 0.22);
-		}
-	}
+	:global([data-theme='light']) .suspend__skeleton,
+	:global([data-theme='light']) .suspend__error { color-scheme: light; }
+	:global([data-theme='dark']) .suspend__skeleton,
+	:global([data-theme='dark']) .suspend__error { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .suspend__skeleton,
+	:global([data-theme='dark'] [data-theme='light']) .suspend__error { color-scheme: light; }
 
 	.suspend__loaded {
 		display: block;
@@ -216,7 +221,7 @@
 		padding: 0.75rem 1rem;
 		border-radius: 0.5rem;
 		border: 1px solid rgba(220, 38, 38, 0.4);
-		color: #b91c1c;
+		color: light-dark(#b91c1c, #fca5a5);
 	}
 
 	.suspend__retry {

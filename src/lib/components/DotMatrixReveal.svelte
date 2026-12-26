@@ -3,313 +3,163 @@
   DOT MATRIX REVEAL
   ============================================================
 
-  WHAT — an image hover/scroll reveal: a second image is uncovered
-  through a grid of growing squares that radiate from the cursor
-  (or the card centre), like a dot-matrix printer developing ink.
+  WHAT — a picture with a second one hiding behind it, which comes
+  through as a spreading circle of growing dots.
 
-  WHY — the per-cell radial reveal is a signature of award-site
-  image grids (HAOQI.DESIGN, Awwwards SOTD) but no Svelte component
-  packages it. Canvas 2D keeps it dependency-free and portable.
+  WHY — for a before and after, a question and its answer, or a
+  picture with a punchline. A mouse gets a preview by pointing;
+  a tap, a click or Enter keeps the second picture up.
 
   FEATURES
-  • Hover mode: reveal follows the cursor across the image
-  • Scroll mode: reveal plays once from the centre on enter-viewport
-  • Spring-smoothed progress (no linear robotic wipes)
-  • Cell-count guard — huge images auto-coarsen to protect the frame budget
-  • Idle-off: rAF only runs while animating or tracking
+  • CSS draws the dots, with a mask: no canvas and no animation loop
+  • The circle starts where you point or press
+  • A real button, with each picture's own description
+  • Older browsers simply swap the pictures
 
   ACCESSIBILITY
-  • Canvas is aria-hidden; a real <img alt> carries meaning
-  • The reveal is purely decorative — both images share the alt, so
-    pointer and non-pointer users get identical information
-  • prefers-reduced-motion → instant crossfade, no sweep
+  • Tab to it, then Enter or Space. A held Enter counts once.
+  • The button is named after whichever picture is on show
+  • With reduced motion the second picture simply appears
 
-  DEPENDENCIES — zero. Canvas 2D + pointer/focus events.
-
-  PERFORMANCE
-  • Only cells near the reveal frontier are drawn each frame
-  • Static when idle (no perpetual rAF)
-  • dpr-aware but capped at 2
+  DEPENDENCIES — none.
 
   USAGE
-  <DotMatrixReveal src="/a.jpg" hoverSrc="/b.jpg" alt="Product" />
+  <DotMatrixReveal
+    src="/cake.svg"
+    alt="The last slice of cake"
+    revealSrc="/dog.svg"
+    revealAlt="An empty plate and a guilty dog"
+  />
 
   PROPS
-  | Prop      | Type                  | Default  | Description |
-  |-----------|-----------------------|----------|-------------|
-  | src       | string                | required | Base image |
-  | hoverSrc  | string                | required | Reveal image |
-  | alt       | string                | ''       | Image alt text |
-  | cellSize  | number                | 14       | Grid cell px |
-  | trigger   | 'hover' \| 'scroll'   | 'hover'  | What drives the reveal |
-  | duration  | number                | 600      | Full-reveal time (ms) |
-  | class     | string                | ''       | Extra classes |
+  | Prop      | Type   | Default  | Description |
+  |-----------|--------|----------|-------------|
+  | src       | string | required | The picture on show |
+  | alt       | string | required | What it shows |
+  | revealSrc | string | required | The picture behind it, best in the same shape |
+  | revealAlt | string | required | What that one shows |
+
+  Set --dot-matrix-size (14px) and --dot-matrix-duration (600ms) anywhere around it.
   ============================================================
 -->
 
 <script lang="ts">
-	import { onMount } from 'svelte';
-
-	interface Props {
+	export interface DotMatrixRevealProps {
 		src: string;
-		hoverSrc: string;
-		alt?: string;
-		cellSize?: number;
-		trigger?: 'hover' | 'scroll';
-		duration?: number;
-		class?: string;
+		alt: string;
+		revealSrc: string;
+		revealAlt: string;
 	}
 
-	let {
-		src,
-		hoverSrc,
-		alt = '',
-		cellSize = 14,
-		trigger = 'hover',
-		duration = 600,
-		class: extraClass = ''
-	}: Props = $props();
+	let { src, alt, revealSrc, revealAlt }: DotMatrixRevealProps = $props();
 
-	let wrapEl: HTMLDivElement | undefined = $state();
-	let canvasEl: HTMLCanvasElement | undefined = $state();
-	let revealed = $state(false); // CSS crossfade flag (reduced-motion + fallback)
-	let reduceMotion = $state(false);
+	let kept = $state(false); // Pressed, so it stays.
+	let peeking = $state(false); // A mouse is over it.
+	const shown = $derived(kept || peeking);
+	let start = $state({ x: '50%', y: '50%' });
 
-	let baseImg: HTMLImageElement | null = null;
-	let overImg: HTMLImageElement | null = null;
-	let ctx: CanvasRenderingContext2D | null = null;
-	let rafId = 0;
-
-	// Reveal state — plain lets, mutated inside the rAF loop (never read reactively)
-	let progress = 0; // 0..1
-	let target = 0;
-	let epicentre = { x: 0.5, y: 0.5 }; // uv coords
-	let hovering = false;
-
-	onMount(() => {
-		reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-		baseImg = new Image();
-		overImg = new Image();
-		baseImg.src = src;
-		overImg.src = hoverSrc;
-		overImg.onload = () => {
-			sizeCanvas();
-			if (trigger === 'scroll') {
-				const io = new IntersectionObserver(
-					(entries) => {
-						if (entries[0].isIntersecting) {
-							playFromCentre();
-							io.disconnect();
-						}
-					},
-					{ threshold: 0.35 }
-				);
-				if (wrapEl) io.observe(wrapEl);
-			}
-		};
-
-		window.addEventListener('resize', sizeCanvas);
-		return () => {
-			window.removeEventListener('resize', sizeCanvas);
-			cancelAnimationFrame(rafId);
-		};
-	});
-
-	function sizeCanvas() {
-		if (!canvasEl || !wrapEl) return;
-		const dpr = Math.min(window.devicePixelRatio || 1, 2);
-		canvasEl.width = wrapEl.clientWidth * dpr;
-		canvasEl.height = wrapEl.clientHeight * dpr;
-		ctx = canvasEl.getContext('2d');
-		if (ctx) ctx.scale(dpr, dpr);
-	}
-
-	/** Guard the frame budget: never more than ~4k cells on screen. */
-	function resolvedCellSize(w: number, h: number): number {
-		let cell = cellSize;
-		while ((w / cell) * (h / cell) > 4000) cell *= 1.5;
-		return cell;
-	}
-
-	function smoothstep(edge0: number, edge1: number, x: number): number {
-		const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-		return t * t * (3 - 2 * t);
-	}
-
-	function drawFrame() {
-		if (!ctx || !overImg || !wrapEl || !overImg.complete || overImg.naturalWidth === 0) return;
-		const w = wrapEl.clientWidth;
-		const h = wrapEl.clientHeight;
-		ctx.clearRect(0, 0, w, h);
-		if (progress <= 0.001) return;
-
-		const cell = resolvedCellSize(w, h);
-		const maxRadius = Math.hypot(w, h); // corner-to-corner covers all
-		const radius = progress * maxRadius * 1.1;
-		const bleed = cell * 4; // soft frontier band
-		const ex = epicentre.x * w;
-		const ey = epicentre.y * h;
-
-		// Image-draw mapping: cover-fit the hover image
-		const scale = Math.max(w / overImg.naturalWidth, h / overImg.naturalHeight);
-		const iw = overImg.naturalWidth * scale;
-		const ih = overImg.naturalHeight * scale;
-		const ix = (w - iw) / 2;
-		const iy = (h - ih) / 2;
-
-		const cols = Math.ceil(w / cell);
-		const rows = Math.ceil(h / cell);
-		for (let r = 0; r < rows; r++) {
-			for (let c = 0; c < cols; c++) {
-				const cx = c * cell + cell / 2;
-				const cy = r * cell + cell / 2;
-				const dist = Math.hypot(cx - ex, cy - ey);
-				if (dist > radius + bleed) continue;
-				const grow = 1 - smoothstep(radius - bleed, radius + bleed, dist);
-				if (grow <= 0.01) continue;
-				const half = (cell / 2) * Math.min(1, grow);
-				// destination square (grows from cell centre)
-				const dx = cx - half;
-				const dy = cy - half;
-				// source rect: map destination back into image space
-				const sx = (dx - ix) / scale;
-				const sy = (dy - iy) / scale;
-				const sw = (half * 2) / scale;
-				const sh = (half * 2) / scale;
-				ctx.drawImage(overImg, sx, sy, sw, sh, dx, dy, half * 2, half * 2);
-			}
-		}
-	}
-
-	function loop() {
-		// Spring-ish approach: fast attack, gentle settle
-		progress += (target - progress) * 0.18;
-		if (Math.abs(target - progress) < 0.002) progress = target;
-		drawFrame();
-		if (progress !== target) {
-			rafId = requestAnimationFrame(loop);
-		} else {
-			rafId = 0; // idle-off: nothing animating, no cost
-		}
-	}
-
-	function kick() {
-		if (!rafId) rafId = requestAnimationFrame(loop);
-	}
-
-	function playFromCentre() {
-		epicentre = { x: 0.5, y: 0.5 };
-		if (reduceMotion) {
-			revealed = true;
-			return;
-		}
-		target = 1;
-		kick();
-	}
-
-	function handleEnter(e: PointerEvent | FocusEvent) {
-		if (trigger !== 'hover' && e.type !== 'focusin') return;
-		hovering = true;
-		if (reduceMotion) {
-			revealed = true;
-			return;
-		}
-		if ('offsetX' in e && typeof (e as PointerEvent).offsetX === 'number') {
-			const pe = e as PointerEvent;
-			const rect = wrapEl!.getBoundingClientRect();
-			epicentre = { x: (pe.clientX - rect.left) / rect.width, y: (pe.clientY - rect.top) / rect.height };
-		}
-		target = 1;
-		kick();
-	}
-
-	function handleMove(e: PointerEvent) {
-		if (trigger !== 'hover' || !hovering || reduceMotion) return;
-		const rect = wrapEl!.getBoundingClientRect();
-		epicentre = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-		// Progress stays 1; the frontier follows the cursor
-		kick();
-	}
-
-	function handleLeave() {
-		hovering = false;
-		if (reduceMotion) {
-			revealed = false;
-			return;
-		}
-		target = 0;
-		kick();
+	// Only while it's hidden: moving a circle that's part way across would make it jump.
+	function startFrom(event: MouseEvent & { currentTarget: HTMLElement }) {
+		if (shown) return;
+		const box = event.currentTarget.getBoundingClientRect();
+		start = { x: `${event.clientX - box.left}px`, y: `${event.clientY - box.top}px` };
 	}
 </script>
 
-<div
-	bind:this={wrapEl}
-	class="dot-matrix {extraClass}"
-	class:revealed
-	role="img"
-	aria-label={alt}
-	onpointerenter={handleEnter}
-	onpointermove={handleMove}
-	onpointerleave={handleLeave}
+<button
+	type="button"
+	class={['dot-matrix', { shown }]}
+	style:--dmr-x={start.x}
+	style:--dmr-y={start.y}
+	onpointerenter={(event) => {
+		if (event.pointerType !== 'mouse') return;
+		startFrom(event);
+		peeking = true;
+	}}
+	onpointerleave={() => (peeking = false)}
+	onclick={(event) => {
+		// A press from the keyboard has nowhere in particular, so start in the middle.
+		if (event.detail) startFrom(event);
+		else if (!shown) start = { x: '50%', y: '50%' };
+		kept = !kept;
+		// Or the mouse, still sitting there, would keep it up and the button would seem broken.
+		if (!kept) peeking = false;
+	}}
+	onkeydown={(event) => {
+		if (event.key === 'Enter' && event.repeat) event.preventDefault();
+	}}
 >
-	<img class="base" {src} {alt} loading="lazy" />
-	<canvas bind:this={canvasEl} class="veil" aria-hidden="true"></canvas>
-	<!-- Reduced-motion path: plain crossfade driven by the .revealed class -->
-	<img class="crossfade" src={hoverSrc} alt="" aria-hidden="true" loading="lazy" />
-</div>
+	<!-- Only the picture on show has a description, so the button is never named after both. -->
+	<img {src} alt={shown ? '' : alt} draggable="false" />
+	<img class="second" src={revealSrc} alt={shown ? revealAlt : ''} draggable="false" />
+</button>
 
 <style>
+	/* 0 is all hidden and 1 is all showing. Naming it as a number lets CSS animate it. */
+	@property --tfe-dmr-spread {
+		syntax: '<number>';
+		inherits: false;
+		initial-value: 0;
+	}
+
 	.dot-matrix {
 		position: relative;
 		display: block;
+		width: 100%;
+		height: fit-content; /* Or a tall neighbour in a row would stretch it. */
+		padding: 0;
 		overflow: hidden;
+		border: 0;
 		border-radius: inherit;
-		outline: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
 	}
 
 	.dot-matrix:focus-visible {
-		outline: 2px solid currentColor;
-		outline-offset: 2px;
+		outline: 3px solid currentColor;
+		outline-offset: 3px;
 	}
 
-	.base {
+	img {
 		display: block;
 		width: 100%;
-		height: 100%;
-		object-fit: cover;
 	}
 
-	.veil {
+	.second {
 		position: absolute;
 		inset: 0;
-		width: 100%;
-		height: 100%;
-		pointer-events: none;
-	}
-
-	/* The crossfade image only does work when reduced-motion is on */
-	.crossfade {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
+		height: calc(100% + 1px); /* WebKit can blur the mask's last row, so hide that below the edge. */
 		object-fit: cover;
 		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.25s ease;
+		/* Written out too, or a browser without @property drops the whole mask and shows the picture. */
+		--tfe-dmr-spread: 0;
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.revealed .crossfade {
-			opacity: 1;
-		}
+	.shown .second {
+		opacity: 1;
+		--tfe-dmr-spread: 1;
 	}
 
-	/* When motion is allowed the crossfade layer stays out of the way */
+	/* The dots. A browser without masks, or somebody who wants less movement, gets the plain swap above. */
 	@media (prefers-reduced-motion: no-preference) {
-		.crossfade {
-			display: none;
+		@supports (mask-composite: intersect) {
+			.second {
+				--dmr-dot: calc(var(--dot-matrix-size, 14px) * var(--tfe-dmr-spread) * 0.75);
+				--dmr-edge: calc(var(--tfe-dmr-spread) * 150%);
+				opacity: 1;
+				/* A grid of dots that swell, kept inside a circle that spreads. */
+				mask-image:
+					radial-gradient(circle, #000 var(--dmr-dot), transparent calc(var(--dmr-dot) + 1px)),
+					radial-gradient(circle farthest-corner at var(--dmr-x) var(--dmr-y), #000 calc(var(--dmr-edge) - 40%), transparent var(--dmr-edge));
+				mask-size:
+					var(--dot-matrix-size, 14px) var(--dot-matrix-size, 14px),
+					100% 100%;
+				mask-composite: intersect;
+				transition: --tfe-dmr-spread var(--dot-matrix-duration, 600ms) ease-in-out;
+			}
 		}
 	}
 </style>

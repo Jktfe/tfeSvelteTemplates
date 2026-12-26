@@ -4,162 +4,128 @@
 	import TextField from '$lib/components/forms/TextField.svelte';
 	import NumberField from '$lib/components/forms/NumberField.svelte';
 	import RangeField from '$lib/components/forms/RangeField.svelte';
+	import ColorField from '$lib/components/forms/ColorField.svelte';
+	import TextareaField from '$lib/components/forms/TextareaField.svelte';
+	import DateField from '$lib/components/forms/DateField.svelte';
+	import TimeField from '$lib/components/forms/TimeField.svelte';
 	import SelectField from '$lib/components/forms/SelectField.svelte';
-	import CheckboxField from '$lib/components/forms/CheckboxField.svelte';
 	import RadioGroup from '$lib/components/forms/RadioGroup.svelte';
-	import Stepper from '$lib/components/Stepper.svelte';
+	import CheckboxGroup from '$lib/components/forms/CheckboxGroup.svelte';
+	import SwitchField from '$lib/components/forms/SwitchField.svelte';
+	import CheckboxField from '$lib/components/forms/CheckboxField.svelte';
 
 	const shell = catalogShellPropsForSlug('/forms')!;
 
 	// ----------------------------------------------------------------------
-	// Multi-step form playground.
-	// Step state lives in a single $state so the Stepper at the top *and* the
-	// bottom action buttons share the same source of truth. Validation is
-	// per-field, gated by a "touched" flag so users don't see errors until
-	// they've actually interacted with a field.
+	// A holiday booking for a cat: all twelve fields, each with a real reason
+	// to be here and a real way to go wrong.
+	//
+	// Every value lives in one $state object. The error messages are *derived*
+	// from it, so they can never go out of date. A message only shows once its
+	// field is "touched" (left, changed, or the form was submitted), so nobody
+	// is shouted at before they have had a go.
 	// ----------------------------------------------------------------------
 
-	const steps = ['Basics', 'Preferences', 'Review'];
-	let currentStep = $state(0);
+	const today = new Date().toISOString().slice(0, 10);
 
-	// Step 1: Basics
-	let formData = $state({
-		// Step 1 — basic types
+	const blankForm = () => ({
 		name: '',
-		age: 25,
-		experienceYears: 3,
-		// Step 2 — selection types
-		country: 'uk',
-		channel: 'email',
-		newsletter: false,
-		marketingOptIn: true,
-		// (we deliberately leave consent off so step 3 can flag it)
-		consent: false
+		age: 4,
+		zoomies: 20,
+		blanket: '#7c9cf5',
+		arrival: '',
+		dinner: '18:00',
+		room: '',
+		bed: '',
+		extras: [] as string[],
+		sharing: false,
+		requests: '',
+		confirmed: false
 	});
 
-	let errors = $state<Record<string, string>>({});
+	let form = $state(blankForm());
 	let touched = $state<Record<string, boolean>>({});
+	let booked = $state(false);
 
-	// Validators — pure functions returning '' for "valid" and a message for invalid.
-	function validateName(v: string) {
-		if (!v) return 'Name is required';
-		if (v.length < 2) return 'Name must be at least 2 characters';
-		return '';
-	}
-	function validateAge(v: number) {
-		if (v < 13) return 'Must be 13 or older';
-		if (v > 120) return 'That seems unlikely';
-		return '';
-	}
-	function validateExperience(v: number) {
-		if (v < 0) return 'Cannot be negative';
-		return '';
-	}
-	function validateCountry(v: string) {
-		return v ? '' : 'Country is required';
-	}
-	function validateChannel(v: string) {
-		return v ? '' : 'Pick a contact preference';
-	}
-	function validateConsent(v: boolean) {
-		return v ? '' : 'You must accept to submit';
-	}
-
-	// Re-run every validator on demand. We do this when the user tries to
-	// advance, and again on submit, so step-spanning errors don't slip through.
-	function validateStep(step: number) {
-		const next: Record<string, string> = { ...errors };
-		if (step === 0) {
-			next.name = validateName(formData.name);
-			next.age = validateAge(formData.age);
-			next.experienceYears = validateExperience(formData.experienceYears);
-		} else if (step === 1) {
-			next.country = validateCountry(formData.country);
-			next.channel = validateChannel(formData.channel);
-		} else if (step === 2) {
-			next.consent = validateConsent(formData.consent);
-		}
-		errors = next;
-		return Object.entries(next)
-			.filter(([key, value]) => fieldsForStep(step).includes(key) && value)
-			.map(([key]) => key);
-	}
-
-	function fieldsForStep(step: number): string[] {
-		if (step === 0) return ['name', 'age', 'experienceYears'];
-		if (step === 1) return ['country', 'channel'];
-		return ['consent'];
-	}
-
-	function markTouched(step: number) {
-		const next = { ...touched };
-		for (const key of fieldsForStep(step)) next[key] = true;
-		touched = next;
-	}
-
-	function goNext() {
-		markTouched(currentStep);
-		const failed = validateStep(currentStep);
-		if (failed.length === 0) {
-			currentStep = Math.min(steps.length, currentStep + 1);
-		}
-	}
-
-	function goBack() {
-		currentStep = Math.max(0, currentStep - 1);
-	}
-
-	function jumpTo(index: number) {
-		// Guard: only allow jumping to steps that are already completed (the
-		// Stepper enforces this too, but belt-and-braces).
-		if (index <= currentStep) currentStep = index;
-	}
-
-	let submitted = $state(false);
-	function submit() {
-		markTouched(2);
-		const failed = validateStep(2);
-		if (failed.length === 0) {
-			submitted = true;
-		}
-	}
-
-	function resetForm() {
-		formData = {
-			name: '',
-			age: 25,
-			experienceYears: 3,
-			country: 'uk',
-			channel: 'email',
-			newsletter: false,
-			marketingOptIn: true,
-			consent: false
+	// '' means "fine". Each rule reads only the values it needs.
+	const errors = $derived.by<Record<string, string>>(() => {
+		const f = form;
+		return {
+			name: !f.name.trim() ? 'Every cat has a name' : f.name.trim().length < 2 ? 'At least two letters, please' : '',
+			age: f.age < 0 || f.age > 30 ? 'Cats this old are in the record books: 0 to 30' : '',
+			zoomies: f.zoomies > 30 ? 'The other guests need sleep: 30 minutes at most' : '',
+			blanket: f.blanket === '#000000' ? 'Black shows every hair. Pick something lighter' : '',
+			arrival: !f.arrival ? 'When should we expect them?' : f.arrival < today ? 'That day has already gone' : '',
+			dinner: f.dinner < '16:00' || f.dinner > '21:00' ? 'The kitchen serves dinner from 16:00 to 21:00' : '',
+			room: f.room ? '' : 'Choose a room',
+			bed: f.bed ? '' : 'Choose a bed',
+			extras: f.extras.length > 3 ? 'Three treats at most, or they will not fit in the basket' : '',
+			sharing: f.sharing && f.room && f.room !== 'standard' ? 'Only the standard room can be shared' : '',
+			requests: f.requests.length > 140 ? 'Keep it to 140 characters' : '',
+			confirmed: f.confirmed ? '' : 'Please confirm before booking'
 		};
-		errors = {};
-		touched = {};
-		currentStep = 0;
-		submitted = false;
+	});
+
+	const failing = $derived(Object.keys(errors).filter((key) => errors[key]));
+
+	const touch = (key: string) => () => (touched[key] = true);
+
+	function book() {
+		// Reveal every message at once, then book only if there are none.
+		for (const key of Object.keys(errors)) touched[key] = true;
+		if (!failing.length) booked = true;
 	}
 
-	// Option lists used by the selection-type fields in step 2.
-	const countryOptions = [
-		{ value: 'uk', label: 'United Kingdom' },
-		{ value: 'us', label: 'United States' },
-		{ value: 'ca', label: 'Canada' },
-		{ value: 'au', label: 'Australia' },
-		{ value: 'de', label: 'Germany' },
-		{ value: 'fr', label: 'France' }
+	/** Fill the form with typical slips, so every field's error can be seen at once. */
+	function makeMistakes() {
+		form = {
+			name: 'M',
+			age: 45,
+			zoomies: 55,
+			blanket: '#000000',
+			arrival: '2020-01-01',
+			dinner: '23:30',
+			room: 'suite',
+			bed: '',
+			extras: ['brush', 'perch', 'story', 'fish'],
+			sharing: true,
+			requests: 'A very long request. '.repeat(10),
+			confirmed: false
+		};
+		book();
+	}
+
+	function reset() {
+		form = blankForm();
+		touched = {};
+		booked = false;
+	}
+
+	const roomOptions = [
+		{ value: 'standard', label: 'Standard: a basket by the radiator' },
+		{ value: 'suite', label: 'Suite: a sofa and a sunny window' },
+		{ value: 'penthouse', label: 'Penthouse: its own garden view' }
 	];
 
-	const channelOptions = [
-		{ value: 'email', label: 'Email' },
-		{ value: 'sms', label: 'SMS' },
-		{ value: 'push', label: 'Push notification' },
-		{ value: 'none', label: 'No contact, please' }
+	const bedOptions = [
+		{ value: 'basket', label: 'Wicker basket' },
+		{ value: 'cushion', label: 'Heated cushion' },
+		{ value: 'box', label: 'Cardboard box (the cat will choose this anyway)' }
 	];
+
+	const extraOptions = [
+		{ value: 'brush', label: 'Daily brushing' },
+		{ value: 'perch', label: 'Window perch' },
+		{ value: 'story', label: 'Bedtime story' },
+		{ value: 'fish', label: 'Fresh fish on Fridays' }
+	];
+
+	const blanketColours = ['#7c9cf5', '#f59e7c', '#7cf5b0', '#f5e07c', '#c07cf5'];
+
+	const roomName = $derived(roomOptions.find((r) => r.value === form.room)?.label.split(':')[0] ?? '');
 
 	const codeExplanation =
-		'The Forms suite is a set of small field components that share a FormField wrapper for label, error, and help-text rendering. Each field owns its own input element so native validation, keyboard handling, and screen-reader semantics come for free; you compose the ones you need rather than configuring one mega component. Here we hook three steps to a Stepper so a single currentStep index drives both navigation and progress.';
+		'The Forms suite is a set of small field components that share a FormField wrapper for label, error, and help-text rendering. Each field owns its own input element so native validation, keyboard handling, and screen-reader semantics come for free; you compose the ones you need rather than configuring one mega component. Here all twelve sit in one booking form: the values live in one object, the error messages are derived from it, and each message shows once its field has been touched.';
 </script>
 
 <svelte:head>
@@ -169,225 +135,107 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'Forms', 'Validation', 'A11y', 'Composable', 'Multi-step']}
+	tags={['Svelte 5', 'Forms', 'Validation', 'A11y', 'Composable']}
 	{codeExplanation}
 >
 	{#snippet demo()}
 		<div class="forms-demo">
 			<p class="forms-demo__lede">
-				A three-step wizard built from the field primitives. The Stepper at the top mirrors the
-				active step; click a completed step to jump back. Each &ldquo;Next&rdquo; runs validation
-				before letting you advance.
+				Book a holiday for a cat. Every one of the twelve field types is here, and each can go
+				wrong: leave something out, or press <strong>Show me every mistake</strong> to see all the
+				error messages at once.
 			</p>
 
-			<div class="forms-stepper">
-				<Stepper
-					steps={[...steps, 'Done']}
-					currentStep={submitted ? steps.length : currentStep}
-					clickable
-					onSelect={jumpTo}
-				/>
-			</div>
+			{#if !booked}
+				<form class="forms-card" onsubmit={(e) => { e.preventDefault(); book(); }} novalidate>
+					<section class="step-section" aria-labelledby="cat-heading">
+						<header>
+							<h3 id="cat-heading">The cat</h3>
+							<p>TextField, NumberField, RangeField and ColorField.</p>
+						</header>
 
-			{#if !submitted}
-				<form class="forms-card" onsubmit={(e) => e.preventDefault()}>
-					{#if currentStep === 0}
-						<section class="step-section" aria-labelledby="step-1-heading">
-							<header>
-								<h3 id="step-1-heading">Step 1 · Basics</h3>
-								<p>TextField, NumberField, and RangeField — the core scalar inputs.</p>
-							</header>
+						<TextField name="name" label="Cat's name" bind:value={form.name} error={errors.name}
+							touched={touched.name} required placeholder="Marmalade" helpText="What they answer to, when they feel like it."
+							onblur={touch('name')} />
 
-							<TextField
-								name="name"
-								label="Full name"
-								bind:value={formData.name}
-								error={errors.name}
-								touched={touched.name}
-								required
-								placeholder="Ada Lovelace"
-								helpText="First and last name."
-								oninput={(val) => {
-									formData.name = val;
-									errors.name = validateName(val);
-								}}
-								onblur={() => (touched.name = true)}
-							/>
+						<NumberField name="age" label="Age" bind:value={form.age} error={errors.age}
+							touched={touched.age} min={0} max={30} step={1} required helpText="Whole years."
+							onblur={touch('age')} oninput={touch('age')} />
 
-							<NumberField
-								name="age"
-								label="Age"
-								bind:value={formData.age}
-								error={errors.age}
-								touched={touched.age}
-								min={0}
-								max={120}
-								step={1}
-								required
-								helpText="Whole years, please."
-								oninput={(val) => {
-									formData.age = val;
-									errors.age = validateAge(val);
-								}}
-								onblur={() => (touched.age = true)}
-							/>
+						<RangeField name="zoomies" label="Evening zoomies, in minutes" bind:value={form.zoomies}
+							error={errors.zoomies} touched={touched.zoomies} min={0} max={60} step={5} showValue showMinMax
+							helpText="How long they race around after dark." oninput={touch('zoomies')} />
 
-							<RangeField
-								name="experienceYears"
-								label="Years of experience"
-								bind:value={formData.experienceYears}
-								min={0}
-								max={30}
-								step={1}
-								showValue
-								showMinMax
-								helpText="Slide to set."
-								oninput={(val) => {
-									formData.experienceYears = val;
-								}}
-							/>
-						</section>
-					{:else if currentStep === 1}
-						<section class="step-section" aria-labelledby="step-2-heading">
-							<header>
-								<h3 id="step-2-heading">Step 2 · Preferences</h3>
-								<p>SelectField, RadioGroup, and CheckboxField — selection-type inputs.</p>
-							</header>
+						<ColorField name="blanket" label="Favourite blanket colour" bind:value={form.blanket}
+							error={errors.blanket} touched={touched.blanket} presetColors={blanketColours}
+							helpText="We will match the bedding." oninput={touch('blanket')} />
+					</section>
 
-							<SelectField
-								name="country"
-								label="Country"
-								bind:value={formData.country}
-								options={countryOptions}
-								error={errors.country}
-								touched={touched.country}
-								required
-								placeholder="Choose a country"
-								oninput={(val) => {
-									formData.country = val;
-									errors.country = validateCountry(val);
-								}}
-								onblur={() => (touched.country = true)}
-							/>
+					<section class="step-section" aria-labelledby="stay-heading">
+						<header>
+							<h3 id="stay-heading">The stay</h3>
+							<p>DateField, TimeField, SelectField, RadioGroup and SwitchField.</p>
+						</header>
 
-							<RadioGroup
-								name="channel"
-								label="Preferred contact channel"
-								bind:value={formData.channel}
-								options={channelOptions}
-								orientation="vertical"
-								error={errors.channel}
-								touched={touched.channel}
-								required
-								oninput={(val) => {
-									formData.channel = val;
-									errors.channel = validateChannel(val);
-								}}
-							/>
+						<DateField name="arrival" label="Arrival date" bind:value={form.arrival} error={errors.arrival}
+							touched={touched.arrival} min={today} required onblur={touch('arrival')} oninput={touch('arrival')} />
 
-							<div class="checkbox-stack">
-								<CheckboxField
-									name="newsletter"
-									label="Subscribe to weekly newsletter"
-									bind:checked={formData.newsletter}
-									helpText="One email a week, no spam."
-								/>
-								<CheckboxField
-									name="marketingOptIn"
-									label="Receive product updates"
-									bind:checked={formData.marketingOptIn}
-									helpText="Occasional release notes and tips."
-								/>
-							</div>
-						</section>
-					{:else}
-						<section class="step-section" aria-labelledby="step-3-heading">
-							<header>
-								<h3 id="step-3-heading">Step 3 · Review &amp; submit</h3>
-								<p>Read-only summary. Everything you entered is shown below.</p>
-							</header>
+						<TimeField name="dinner" label="Dinner time" bind:value={form.dinner} error={errors.dinner}
+							touched={touched.dinner} required helpText="Served from 16:00 to 21:00."
+							onblur={touch('dinner')} oninput={touch('dinner')} />
 
-							<dl class="review-grid">
-								<dt>Name</dt>
-								<dd>{formData.name || '—'}</dd>
-								<dt>Age</dt>
-								<dd>{formData.age}</dd>
-								<dt>Experience</dt>
-								<dd>{formData.experienceYears} year{formData.experienceYears === 1 ? '' : 's'}</dd>
-								<dt>Country</dt>
-								<dd>
-									{countryOptions.find((c) => c.value === formData.country)?.label ?? formData.country}
-								</dd>
-								<dt>Contact via</dt>
-								<dd>
-									{channelOptions.find((c) => c.value === formData.channel)?.label ?? formData.channel}
-								</dd>
-								<dt>Newsletter</dt>
-								<dd>{formData.newsletter ? 'Yes' : 'No'}</dd>
-								<dt>Marketing</dt>
-								<dd>{formData.marketingOptIn ? 'Yes' : 'No'}</dd>
-							</dl>
+						<SelectField name="room" label="Room" bind:value={form.room} options={roomOptions}
+							error={errors.room} touched={touched.room} required placeholder="Choose a room"
+							onblur={touch('room')} oninput={touch('room')} />
 
-							<CheckboxField
-								name="consent"
-								label="I confirm the details above are accurate"
-								bind:checked={formData.consent}
-								error={errors.consent}
-								touched={touched.consent}
-								required
-								oninput={(val) => {
-									formData.consent = val;
-									errors.consent = validateConsent(val);
-								}}
-								onblur={() => (touched.consent = true)}
-							/>
-						</section>
-					{/if}
+						<RadioGroup name="bed" label="Bed" bind:value={form.bed} options={bedOptions}
+							orientation="vertical" error={errors.bed} touched={touched.bed} required oninput={touch('bed')} />
+
+						<SwitchField name="sharing" label="Happy to share a room with another cat?" bind:checked={form.sharing}
+							error={errors.sharing} touched={touched.sharing} helpText="Only the standard room is shared."
+							oninput={touch('sharing')} />
+					</section>
+
+					<section class="step-section" aria-labelledby="extras-heading">
+						<header>
+							<h3 id="extras-heading">Extras and the small print</h3>
+							<p>CheckboxGroup, TextareaField and CheckboxField.</p>
+						</header>
+
+						<CheckboxGroup name="extras" label="Treats" bind:values={form.extras} options={extraOptions}
+							error={errors.extras} touched={touched.extras} helpText="Choose up to three."
+							oninput={touch('extras')} />
+
+						<TextareaField name="requests" label="Anything else we should know?" bind:value={form.requests}
+							error={errors.requests} touched={touched.requests} rows={3} maxlength={200} showCharCount
+							placeholder="Likes the radio on low. Dislikes Tuesdays." onblur={touch('requests')} />
+
+						<CheckboxField name="confirmed" label="I have told the cat, and they are fine with it"
+							bind:checked={form.confirmed} error={errors.confirmed} touched={touched.confirmed} required
+							oninput={touch('confirmed')} />
+					</section>
 
 					<footer class="step-actions">
-						<button
-							type="button"
-							class="btn-ghost"
-							onclick={goBack}
-							disabled={currentStep === 0}
-						>
-							← Back
-						</button>
-						{#if currentStep < steps.length - 1}
-							<button type="button" class="btn-primary" onclick={goNext}>Next →</button>
-						{:else}
-							<button type="button" class="btn-primary" onclick={submit}>Submit</button>
-						{/if}
+						<button type="button" class="btn-ghost" onclick={makeMistakes}>Show me every mistake</button>
+						<button type="submit" class="btn-primary">Book the stay</button>
 					</footer>
 				</form>
 			{:else}
 				<div class="forms-card success-card" role="status">
 					<div class="success-icon" aria-hidden="true">✓</div>
-					<h3>Form submitted</h3>
+					<h3>{form.name} is booked in</h3>
 					<p>
-						Thanks, <strong>{formData.name}</strong>. We&rsquo;ll reach out via
-						<strong>{channelOptions.find((c) => c.value === formData.channel)?.label}</strong>.
+						Arriving <strong>{form.arrival}</strong>, in the <strong>{roomName}</strong> room, with dinner at
+						<strong>{form.dinner}</strong>.
 					</p>
-					<button type="button" class="btn-ghost" onclick={resetForm}>Reset playground</button>
+					<button type="button" class="btn-ghost" onclick={reset}>Book another cat</button>
 				</div>
 			{/if}
 
 			<aside class="forms-demo__state" aria-label="Live form state">
 				<div class="state-row">
-					<span class="state-label">Step</span>
-					<code>{submitted ? `${steps.length} (done)` : `${currentStep} (${steps[currentStep]})`}</code>
-				</div>
-				<div class="state-row">
 					<span class="state-label">Errors</span>
-					<code
-						>{Object.values(errors).filter(Boolean).length} active{Object.values(errors).filter(
-							Boolean
-						).length === 0
-							? ''
-							: ` (${Object.keys(errors)
-									.filter((k) => errors[k])
-									.join(', ')})`}</code
-					>
+					<code>{failing.length} active{failing.length ? ` (${failing.join(', ')})` : ''}</code>
 				</div>
 			</aside>
 		</div>
@@ -408,7 +256,13 @@
 					<td><code>name</code></td>
 					<td><code>string</code></td>
 					<td>—</td>
-					<td>Required. Used for the input id, error id, and form submission key.</td>
+					<td>Required. The form submission key (the control&rsquo;s <code>name</code> attribute). Not used for ids.</td>
+				</tr>
+				<tr>
+					<td><code>id</code></td>
+					<td><code>string</code></td>
+					<td>per-instance (<code>$props.id()</code>)</td>
+					<td>Optional override for the control&rsquo;s id, for when something outside the field needs to target it. Help and error ids derive from it.</td>
 				</tr>
 				<tr>
 					<td><code>label</code></td>
@@ -488,13 +342,6 @@
 		line-height: 1.55;
 	}
 
-	.forms-stepper {
-		padding: 0.85rem 1rem;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
-	}
-
 	.forms-card {
 		display: grid;
 		gap: 1.25rem;
@@ -521,33 +368,6 @@
 		font-size: 0.88rem;
 	}
 
-	.checkbox-stack {
-		display: grid;
-		gap: 0.6rem;
-	}
-
-	.review-grid {
-		display: grid;
-		grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
-		gap: 0.45rem 1rem;
-		margin: 0;
-		padding: 0.85rem 1rem;
-		background: var(--surface-2, var(--surface));
-		border: 1px solid var(--border);
-		border-radius: 0.6rem;
-		font-size: 0.9rem;
-	}
-
-	.review-grid dt {
-		color: var(--fg-2);
-		font-weight: 500;
-	}
-
-	.review-grid dd {
-		margin: 0;
-		color: var(--fg-1);
-	}
-
 	.step-actions {
 		display: flex;
 		justify-content: space-between;
@@ -570,8 +390,8 @@
 
 	.btn-primary {
 		border: none;
-		background: var(--brand, #146ef5);
-		color: #fff;
+		background: var(--accent);
+		color: var(--accent-on);
 	}
 
 	.btn-ghost:disabled,

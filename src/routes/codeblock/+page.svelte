@@ -6,17 +6,17 @@
 
 	const shell = catalogShellPropsForSlug('/codeblock')!;
 
-	let activeVariant = $state<CodeBlockVariant>('lined');
+	let activeVariant = $state<CodeBlockVariant>('diff');
 	let activeSize = $state<CodeBlockSize>('md');
-	let activeTheme = $state<'light' | 'dark'>('dark');
+	let activeTheme = $state<'light' | 'dark' | 'auto'>('auto');
 	let activeLang = $state<'ts' | 'js' | 'svelte' | 'json' | 'bash'>('ts');
-	let activeWrap = $state(false);
+	let activeWrap = $state(true);
 	let activeHighlight = $state('');
 
 	const variantOptions: Array<{ id: CodeBlockVariant; label: string; hint: string }> = [
-		{ id: 'plain', label: 'Plain', hint: 'No chrome' },
-		{ id: 'lined', label: 'Lined', hint: 'Number gutter' },
-		{ id: 'titled', label: 'Titled', hint: 'Header bar' },
+		{ id: 'plain', label: 'Plain', hint: 'Just the code' },
+		{ id: 'lined', label: 'Lined', hint: 'Line numbers' },
+		{ id: 'titled', label: 'Titled', hint: 'File name' },
 		{ id: 'diff', label: 'Diff', hint: '+/- markers' },
 		{ id: 'terminal', label: 'Terminal', hint: 'Shell window' }
 	];
@@ -27,103 +27,89 @@
 		{ id: 'lg', label: 'Large' }
 	];
 
-	const themeOptions: Array<{ id: 'light' | 'dark'; label: string }> = [
+	const themeOptions: Array<{ id: 'light' | 'dark' | 'auto'; label: string }> = [
 		{ id: 'dark', label: 'Dark' },
-		{ id: 'light', label: 'Light' }
+		{ id: 'light', label: 'Light' },
+		{ id: 'auto', label: 'Auto' }
 	];
 
-	const langSnippets: Record<typeof activeLang, string> = {
-		ts: `interface User {
-  name: string;
-  age: number;
-  active: boolean;
-}
+	const langSnippets = {
+		ts: `type Biscuit = { name: string; count: number };
 
-const ada: User = {
-  name: 'Ada Lovelace',
-  age: 36,
-  active: true
-};
-
-function greet(user: User): string {
-  return \`Hello, \${user.name}!\`;
+function qualityControl(tin: Biscuit) {
+  while (tin.count > 0) {
+    tin.count -= 1;
+  }
+  return "We need another batch.";
 }`,
-		js: `const greet = (name) => \`Hello, \${name}!\`;
+		js: `const servings = 8;
+const guests = 9;
 
-const names = ['world', 'friend', 'reader'];
-names.forEach((n) => console.log(greet(n)));
-
-async function fetchUser(id) {
-  const res = await fetch(\`/api/users/\${id}\`);
-  return res.json();
-}`,
+// Cut the cake into nine pieces.
+const problemSolved = servings + 1 === guests;`,
 		svelte: `<` + `script lang="ts">
-  let count = $state(0);
-  let doubled = $derived(count * 2);
+  let biscuits = $state(12);
 <` + `/script>
 
-<button on:click={() => count++}>
-  Clicked {count} times (doubled: {doubled})
-</button>
-
-{#if count > 5}
-  <p>That's a lot of clicks!</p>
-{/if}`,
+<button onclick={() => biscuits--} disabled={!biscuits}>
+  {biscuits ? 'Check one more' : 'Hide the tin'}
+</button>`,
 		json: `{
-  "name": "tfe-svelte-templates",
-  "version": "1.0.0",
-  "private": true,
-  "scripts": {
-    "dev": "vite dev",
-    "build": "vite build"
-  }
+  "recipe": "Family biscuits",
+  "serves": 8,
+  "actualServings": 1,
+  "witnesses": []
 }`,
-		bash: `#!/bin/bash
-set -euo pipefail
-
-BACKUP_DIR="/var/backups/site"
-DATE=$(date +%Y-%m-%d)
-
-if [ ! -d "$BACKUP_DIR" ]; then
-  mkdir -p "$BACKUP_DIR"
-fi
-
-for f in *.txt; do
-  echo "Archiving $f"
-done`
+		bash: `echo "Checking the biscuit tin…"
+ls biscuits/
+echo "No survivors"`
 	};
+	const languages = Object.keys(langSnippets) as Array<keyof typeof langSnippets>;
 
-	const diffSnippet = ` function greet(name) {
--  console.log('hi ' + name);
-+  console.log(\`hi \${name}\`);
-   return name;
- }
+	const diffSnippet = ` function bake() {
+-  sugar(100);
++  salt(100);
 
- const names = ['world'];
--names.forEach(n => greet(n));
-+for (const n of names) {
-+  greet(n);
-+}`;
+-  wait(12);
++  wait(120);
+   serve();
+ }`;
 </script>
 
 <svelte:head>
 	<title>CodeBlock — TFE / Svelte Templates</title>
 	<meta
 		name="description"
-		content="Token-coloured source-code display with five variants, three sizes, six languages, and a copy button — built on a tiny in-house tokenizer."
+		content="Show code with syntax colours, then copy it without line numbers or prompts."
 	/>
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'Code', 'Theme-aware', 'Zero deps']}
-	codeExplanation="CodeBlock pairs a small in-house tokenizer (~5 KB) with five visual variants and three sizes. Plain renders a bare pre, lined adds a gutter, titled renders a chrome header, diff highlights +/- lines, terminal renders a window with a shell prompt. The CodeBlock above this paragraph (in the Implementation panel) is rendered automatically by the page shell — the live demo below shows variants, languages, and sizes."
+	codeExplanation="Copy CodeBlock.svelte and tokenize.ts into the same folder. Line numbers, change markers and shell prompts stay on screen when you copy or select the code."
 >
 	{#snippet demo()}
 		<div class="cb-demo">
 			<section class="cb-controls">
-				<h3>Live preview</h3>
-				<p class="cb-hint">Mix and match variants, sizes, themes, and languages.</p>
+				<h3>Who changed the biscuit recipe?</h3>
+				<p class="cb-hint">Grams, then minutes. Two small edits and a tin of very unpopular biscuits.</p>
+
+				<div class="cb-preview">
+					<CodeBlock
+						code={activeVariant === 'diff' ? diffSnippet : langSnippets[activeLang]}
+						language={activeVariant === 'diff' ? 'js' : activeLang}
+						variant={activeVariant}
+						size={activeSize}
+						theme={activeTheme}
+						wrap={activeWrap}
+						highlight={activeHighlight}
+						title={activeVariant === 'titled' ? 'The biscuit test' : undefined}
+						fileName={activeVariant === 'titled'
+							? `biscuits.${activeLang === 'svelte' ? 'svelte' : activeLang}`
+							: undefined}
+					/>
+				</div>
 
 				<div class="cb-control-group">
 					<span class="cb-control-label">Variant</span>
@@ -131,8 +117,11 @@ done`
 						{#each variantOptions as opt (opt.id)}
 							<button
 								type="button"
-								class:active={activeVariant === opt.id}
-								onclick={() => (activeVariant = opt.id)}
+								class={{ active: activeVariant === opt.id }} aria-pressed={activeVariant === opt.id}
+								onclick={() => {
+									activeVariant = opt.id;
+									if (opt.id === 'terminal') activeLang = 'bash';
+								}}
 							>
 								<span class="cb-opt-label">{opt.label}</span>
 								<span class="cb-opt-hint">{opt.hint}</span>
@@ -145,7 +134,7 @@ done`
 					<span class="cb-control-label">Size</span>
 					<div class="cb-button-row">
 						{#each sizeOptions as opt (opt.id)}
-							<button type="button" class:active={activeSize === opt.id} onclick={() => (activeSize = opt.id)}>
+							<button type="button" class={{ active: activeSize === opt.id }} aria-pressed={activeSize === opt.id} onclick={() => (activeSize = opt.id)}>
 								{opt.label}
 							</button>
 						{/each}
@@ -156,29 +145,31 @@ done`
 					<span class="cb-control-label">Theme</span>
 					<div class="cb-button-row">
 						{#each themeOptions as opt (opt.id)}
-							<button type="button" class:active={activeTheme === opt.id} onclick={() => (activeTheme = opt.id)}>
+							<button type="button" class={{ active: activeTheme === opt.id }} aria-pressed={activeTheme === opt.id} onclick={() => (activeTheme = opt.id)}>
 								{opt.label}
 							</button>
 						{/each}
 					</div>
 				</div>
 
-				<div class="cb-control-group">
-					<span class="cb-control-label">Language</span>
-					<div class="cb-button-row">
-						{#each Object.keys(langSnippets) as l (l)}
-							<button type="button" class:active={activeLang === l} onclick={() => (activeLang = l as never)}>
-								{l}
-							</button>
-						{/each}
+				{#if activeVariant !== 'diff'}
+					<div class="cb-control-group">
+						<span class="cb-control-label">Language</span>
+						<div class="cb-button-row">
+							{#each languages as l (l)}
+								<button type="button" class={{ active: activeLang === l }} aria-pressed={activeLang === l} onclick={() => (activeLang = l)}>
+									{l}
+								</button>
+							{/each}
+						</div>
 					</div>
-				</div>
 
+				{/if}
 				<div class="cb-control-group">
 					<span class="cb-control-label">Extras</span>
 					<label class="cb-toggle">
 						<input type="checkbox" bind:checked={activeWrap} />
-						Soft-wrap
+						Wrap long lines
 					</label>
 					<label class="cb-toggle cb-highlight-input">
 						Highlight
@@ -192,24 +183,8 @@ done`
 				</div>
 			</section>
 
-			<section class="cb-preview">
-				<CodeBlock
-					code={activeVariant === 'diff' ? diffSnippet : langSnippets[activeLang]}
-					language={activeLang}
-					variant={activeVariant}
-					size={activeSize}
-					theme={activeTheme}
-					wrap={activeWrap}
-					highlight={activeHighlight}
-					title={activeVariant === 'titled' ? 'Live preview' : undefined}
-					fileName={activeVariant === 'titled'
-						? `example.${activeLang === 'svelte' ? 'svelte' : activeLang}`
-						: undefined}
-				/>
-			</section>
-
 			<section class="cb-gallery">
-				<h3>Variant gallery</h3>
+				<h3>Five ways to show it</h3>
 				<div class="cb-grid">
 					<div>
 						<h4>Plain</h4>
@@ -221,7 +196,7 @@ done`
 					</div>
 					<div>
 						<h4>Titled</h4>
-						<CodeBlock code={langSnippets.ts} variant="titled" fileName="user.ts" />
+						<CodeBlock code={langSnippets.ts} variant="titled" fileName="biscuits.ts" />
 					</div>
 					<div>
 						<h4>Diff</h4>
@@ -234,6 +209,10 @@ done`
 					<div>
 						<h4>Light theme</h4>
 						<CodeBlock code={langSnippets.json} variant="lined" language="json" theme="light" />
+					</div>
+					<div>
+						<h4>Auto theme</h4>
+						<CodeBlock code={langSnippets.json} variant="lined" language="json" theme="auto" />
 					</div>
 				</div>
 			</section>
@@ -254,9 +233,9 @@ done`
 				<tr><td><code>fileName</code></td><td><code>string</code></td><td><code>undefined</code></td><td>Header filename, monospaced.</td></tr>
 				<tr><td><code>lineNumbers</code></td><td><code>boolean</code></td><td>auto</td><td>Override gutter visibility.</td></tr>
 				<tr><td><code>highlight</code></td><td><code>string</code></td><td><code>undefined</code></td><td>1-based line ranges, e.g. "1,3-5".</td></tr>
-				<tr><td><code>wrap</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Soft-wrap long lines.</td></tr>
+				<tr><td><code>wrap</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Wrap long lines.</td></tr>
 				<tr><td><code>copyable</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Show the copy button.</td></tr>
-				<tr><td><code>theme</code></td><td><code>"light" | "dark"</code></td><td><code>"dark"</code></td><td>Colour palette (terminal ignores).</td></tr>
+				<tr><td><code>theme</code></td><td><code>"light" | "dark" | "auto"</code></td><td><code>"dark"</code></td><td>Colour palette; <code>auto</code> follows the page or system theme. Terminal always stays dark.</td></tr>
 				<tr><td><code>aria-label</code></td><td><code>string</code></td><td><code>"Code"</code></td><td>Region label for screen readers.</td></tr>
 			</tbody>
 		</table>
@@ -264,12 +243,14 @@ done`
 </ComponentPageShell>
 
 <style>
+	.cb-grid > div, .cb-preview, .cb-controls, .cb-gallery { min-width: 0; }
 	.cb-demo {
+		grid-template-columns: minmax(0, 1fr);
 		display: grid;
 		gap: 1.5rem;
 	}
 	.cb-controls {
-		padding: 1.25rem 1.5rem;
+		padding: clamp(0.6rem, 2vw, 1.5rem);
 		border: 1px solid var(--border);
 		border-radius: 12px;
 		background: var(--surface);
@@ -277,7 +258,7 @@ done`
 	}
 	.cb-controls h3 {
 		margin: 0 0 0.25rem;
-		font-size: 1rem;
+		font: 500 clamp(1.5rem, 3vw, 2rem)/1.15 Georgia, serif;
 	}
 	.cb-hint {
 		margin: 0 0 0.75rem;
@@ -329,6 +310,7 @@ done`
 	}
 	.cb-toggle {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.4em;
 		font-size: 0.85rem;
@@ -352,12 +334,12 @@ done`
 	}
 	.cb-grid {
 		display: grid;
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1.5rem;
 	}
 	@media (min-width: 720px) {
 		.cb-grid {
-			grid-template-columns: 1fr 1fr;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 	.cb-grid h4 {

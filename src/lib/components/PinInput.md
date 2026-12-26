@@ -1,155 +1,135 @@
-# PinInput — Technical Logic Explainer
+# PinInput
 
 ## What Does It Do? (Plain English)
 
-A row of single-character inputs for entering verification codes — the SMS one-time password, the authenticator app's six-digit MFA code, a four-digit PIN, an alphanumeric invite. Each cell holds one character, focus auto-advances as the user types, Backspace at an empty cell jumps back to the previous one, and pasting a full code distributes the characters across every cell in a single action.
+It's for typing in a code from a text message, an email or an app. It looks like a row of squares, so people can see how many digits are left. Underneath, it's one ordinary text box.
 
-Think of it as a row of typewriter keys with one carriage that quietly moves itself: the user never has to aim, just type. The cells are real `<input>` elements, so iOS and Android offer the SMS-delivered code via `autocomplete="one-time-code"` for free.
+**Think of it like:** the squares on a paper form. They show you where to write, but you're still writing on one piece of paper.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  cells[]            = array of N strings, one per cell
-  inputs[]           = bound DOM refs for focus management
-  lastCompleteFired  = the value that last fired onComplete (dedupe guard)
+draw a row of empty squares
+put one see-through text box on top, with wide gaps between its letters
 
-derive value (joined string):
-  whenever cells[] changes, value = cells.join('')
-  if cells are all filled and value != lastCompleteFired:
-    fire onComplete(value)
-    lastCompleteFired = value
+when the text changes:
+  take out any spaces and dashes
+  does it fit?  keep it
+  if not:       put back what was there before
+  if that finishes the code: run onComplete
 
-events:
-  on input at cell i:
-    take the last character typed
-    if not allowed by `type` (numeric or alphanumeric): drop it, return
-    cells[i] = single character
-    if i < length - 1: focus cells[i + 1]
-
-  on Backspace at cell i:
-    if cells[i] is empty and i > 0:
-      preventDefault
-      cells[i - 1] = ''
-      focus cells[i - 1]
-    else: let the browser clear cells[i]
-
-  on ArrowLeft / ArrowRight / Home / End:
-    move focus, no value mutation
-
-  on paste at cell i:
-    preventDefault
-    filtered = clipboard text, only allowed chars
-    fill cells from i forwards, capped at length
-    focus the first empty cell, or the last cell
-
-  on prop value changes externally:
-    if joined cells != incoming value:
-      reshape cells from incoming, untracked so user keystrokes
-      don't trigger this branch in a feedback loop
+when somebody pastes:
+  a whole code?   it replaces whatever is there
+  not a code?     change nothing, and say why
 ```
 
-The two `$effect` blocks both wrap their reads in `untrack(...)`. Without that, typing into a cell would re-run the prop-sync effect, which would clobber `cells` back to the stale `value`, undoing the keystroke.
+## Why It's Only One Box
 
-## The Core Concept: Cell-Backed Joined String
+Six real boxes look the same, but then you have to write all the typing yourself: moving on, moving back, pasting across, rubbing out in the middle. A phone may also put the whole code in the first box, where only one digit fits.
 
-The naïve approach is to keep one string and split it on render. That breaks two ways:
+With one box, the browser does all that. A screen reader hears one box with one name, and Tab goes past it in one press.
 
-1. **Per-cell focus.** With one string you have one input — the carriage doesn't visibly hop, and there's no obvious "you are here" cue between characters. Six segmented cells communicate the shape of the code at a glance.
-2. **Paste handling.** Pasting "123456" into a single text input is fine; pasting it into a six-cell row needs to fan the characters out, validate each, and land focus on the right cell. That's a per-cell operation by definition.
+## Keeping the Digits in Their Squares
 
-So the source of truth is `cells[]` (the array), and `value` (the joined string) is the *projected view* exposed to consumers. The `$effect` keeps them in sync in both directions: cells → value on every keystroke, value → cells when the parent resets the field.
+Every character in a fixed-width font is the same width, which CSS calls `1ch`. So the gap between letters is one square, plus the space between squares, less `1ch`:
 
-The `lastCompleteFired` guard is subtle but important. Once the cells are filled, `cells` no longer changes — but if the parent calls `onComplete` and triggers a re-render, the same `cells.join('')` would fire `onComplete` again. We dedupe by remembering the last value fired, and only fire again if the user clears a cell and refills it.
-
-## Focus & Auto-Advance Behaviour
-
-Auto-advance only happens **on a fresh, valid character**. Specifically:
-
-```
-if cells[i] === '': do nothing       (user cleared a cell — stay)
-if last char isAllowed: advance      (valid input — move on)
-otherwise: cells[i] = '' and stay    (rejected — user can retype)
+```css
+letter-spacing: calc(var(--each) - 1ch);
 ```
 
-The `select()` call on focus is the polish move — when the user lands on a filled cell, the existing character is selected, so typing replaces rather than concatenates. This matches OTP cell behaviour on iOS Settings and 1Password.
+Each digit then lands in the middle of its own square, whatever size the squares are.
 
-Backspace has two modes by deliberate design. If the cell has content, default behaviour clears it (one Backspace press = empty cell, focus stays). If it's already empty, we intercept and jump back, also clearing the previous cell. So holding Backspace walks the carriage back through the code, clearing as it goes — the same model as the native iOS PIN entry.
+## Codes From a Text Message
 
-## XSS & Input Sanitization
+`autocomplete="one-time-code"` is what lets a phone offer the code above its keyboard. It's already set, and so is the number keyboard. With `letters`, people get the ordinary keyboard, with no auto-correct.
 
-The `isAllowedChar` filter is the security boundary. `numeric` mode allows `[0-9]` only; `alphanumeric` allows `[a-zA-Z0-9]`. Anything else (whitespace, emoji, control characters, an attacker-crafted paste) is rejected at the cell level and never reaches `value`.
+## When the Code Is Wrong
 
-This matters most for the paste path. A user pasting a styled OTP from an SMS preview ("Your code is 123 456") gets just `123456` — `Array.from(pasted).filter(isAllowedChar)` strips spaces and "Your code is" silently. Consumers downstream see only the eight allowed character classes; no need to re-sanitise on submit.
+Put the reason in `error`. It appears under the squares, and screen readers say it. The code stays where it is, so people can compare it with the message and change one digit.
+
+```svelte
+<script lang="ts">
+  import PinInput from '#lib/components/PinInput.svelte';
+
+  let code = $state('');
+  let error = $state('');
+
+  async function check(code: string) {
+    const { ok } = await fetch('/api/check-code', { method: 'POST', body: code });
+    error = ok ? '' : 'That isn’t the code we sent.';
+  }
+</script>
+
+<PinInput bind:value={code} label="The code we sent you" {error} onComplete={check} />
+```
+
+`onComplete` runs again when they change a digit, or paste the same code a second time. Always check the code on your server, and limit how many tries somebody gets.
+
+## Colours
+
+It follows the page's light or dark theme. The words, digits and squares are all one colour, so there's one thing to set. On a purple page, for example, put `--pin-ink: white` on something around it.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `length` was 4 if you left it out | It's 6, as most codes are |
+| `ariaLabel` | `label`, which everybody can see |
+| `type="alphanumeric"` | `letters` |
+| `autoFocus` | `autofocus`, which goes straight to the text box |
+| `size` | Gone. The squares shrink to fit a narrow space |
+| `mask` | Gone. For a secret PIN, use `<input type="password" inputmode="numeric">` |
+| `--pin-accent` and the other colours | `--pin-ink` |
+| `class` | Goes to the text box now. Style something around it instead |
 
 ## State Flow Diagram
 
 ```
-                ┌──────────────────────┐
-                │   EMPTY              │
-                │ cells = ['','','',...]│
-                └──────────┬───────────┘
-                           │ user types valid char in cell i
-                           ▼
-                ┌──────────────────────┐
-                │   PARTIAL            │
-                │ some cells filled    │◀──── Backspace at empty cell:
-                │ focus auto-advances  │       clear previous, jump back
-                └──────────┬───────────┘
-                           │ last cell filled
-                           ▼
-                ┌──────────────────────┐
-                │   COMPLETE           │
-                │ cells.every(filled)  │
-                │ → onComplete(value)  │
-                │   fires once         │
-                └──────────┬───────────┘
-                           │ user clears any cell
-                           ▼
-                  back to PARTIAL
-
-  paste at any state:
-    preventDefault → filter → fill cells from cursor → focus next empty
+ empty ── type or paste ──► part of a code ── the last character ──► finished: onComplete runs
+                                 ▲                                       │
+                                 └────────── rub one out ────────────────┘
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `value` | `string` | `''` | Joined value across all cells. Bindable via `bind:value`. |
-| `length` | `number` | `4` | Number of cells. Common values: `4`, `6`, `8`. |
-| `type` | `'numeric' \| 'alphanumeric'` | `'numeric'` | Allowed character class. Numeric also sets `inputmode=numeric` for the mobile digit pad. |
-| `mask` | `boolean` | `false` | Render cells as `<input type="password">` so the browser draws bullets. Underlying value preserved. |
-| `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Cell footprint and font size. |
-| `disabled` | `boolean` | `false` | Block input + focus at the platform level. |
-| `autoFocus` | `boolean` | `false` | Focus the first cell on mount. |
-| `onComplete` | `(value: string) => void` | `undefined` | Fires once when every cell is filled; deduped against the last-fired value. |
-| `ariaLabel` | `string` | `'Verification code'` | Forwarded to the wrapper `role="group"`. |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `label` | `string` | — | What to type. Everybody sees it. |
+| `value` | `string` | `''` | The code so far. Use `bind:value`. |
+| `length` | `number` | `6` | How many characters are in the code. |
+| `letters` | `boolean` | `false` | Set this for codes with letters in them too. |
+| `error` | `string` | `''` | What's wrong with the code. |
+| `onComplete` | `(code: string) => void` | — | Runs each time somebody finishes a code. |
+| anything else | | | Goes to the text box, such as `name`, `required` or `disabled`. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| User pastes a 10-character code into a 6-cell field starting at cell 0 | First six characters fill cells 0–5; the rest are dropped. Focus lands on the last cell. |
-| User pastes "abc 123" into a numeric PinInput | The space and letters are filtered out by `isAllowedChar`; cells fill with `1`, `2`, `3`. |
-| User types into the last cell, completing the code | `onComplete` fires once. If the parent re-renders without changing `value`, it does not fire again. |
-| Parent programmatically sets `value = ''` after a failed verification | `$effect` detects the prop ≠ joined cells, reshapes `cells` to all-empty in `untrack`, and the field clears. `lastCompleteFired` resets. |
-| User holds Backspace on a fully-filled field | Each press clears the current cell and walks focus back; the field empties left-to-right. |
-| `length` prop changes from 4 to 6 after mount | The second `$effect` extends `cells[]` to length 6, preserving the first four characters. |
-| User has `prefers-reduced-motion: reduce` | The 120 ms border/box-shadow transition is removed; focus changes are instant. |
-| Browser denies clipboard read on paste | The native paste path doesn't run; nothing breaks — the user can still type. |
+| Situation | What happens |
+|---|---|
+| Somebody pastes `482 913` or `482-913` | The space or dash goes, and it's `482913`. |
+| Somebody pastes the whole message, or too many digits | Nothing changes, and it says "That isn't a code with 6 digits". The message may have other numbers in it, and a wrong guess would be worse. The words are near the end of the script, if you'd like them in another language. |
+| They undo after pasting a code with a space in it | Nothing happens, because the space was taken out for them. Undo works after ordinary typing. |
+| They type a letter, or one digit too many | It isn't added, and the code stays as it was. |
+| They type on a Japanese keyboard | Wide digits (４８２) become ordinary ones. |
+| Capital letters matter in your codes | They're kept as they were typed. |
+| The text is at 200%, on a very small phone | Six digits fit. Eight letters can be wider than their squares, and the last one may be cut off. |
+| `value` is set to something too long | It goes past the squares, but people can still rub it out. |
+| It's in a form, and only half filled in | With `required`, the browser asks for the rest. |
+| A form is reset | It goes back to the code it started with. |
+| The page reads right to left | The squares move to the right, but the code still reads from left to right. |
+| Eight characters on a 320px phone | The squares are about 25px wide. It's still one big box to press. |
+| High-contrast mode | The squares are borders, so they stay. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$bindable`, `$derived`, `$effect`, and `untrack`. The two-way `cells ↔ value` projection leans on `untrack` to break the feedback loop.
-- Zero external dependencies. Pure native `<input>` elements, scoped CSS, no icon library, no clipboard library.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/PinInput.svelte    # implementation
-src/lib/components/PinInput.md        # this file (rendered inside ComponentPageShell)
-src/lib/components/PinInput.test.ts   # vitest unit tests
-src/routes/pininput/+page.svelte      # demo page
+src/lib/components/PinInput.svelte     the component
+src/lib/components/PinInput.md         this guide
+src/lib/components/PinInput.test.ts    quick tests
+src/routes/pininput/+page.svelte       the demo
+tests/pininput.spec.ts                 tests in real browsers
 ```

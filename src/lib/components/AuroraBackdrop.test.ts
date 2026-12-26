@@ -37,18 +37,18 @@ describe('AuroraBackdrop helpers — pickPalette', () => {
 		expect(p.base).toMatch(/^#/);
 	});
 
-	it('returns the "dawn" palette with rose/amber stops', () => {
+	it('returns the "dawn" palette with gold and rose stops', () => {
 		const p = pickPalette('dawn');
 		expect(p.name).toBe('dawn');
-		expect(p.stops).toContain('#f472b6');
-		expect(p.stops).toContain('#fbbf24');
+		expect(p.stops).toContain('#a87530');
+		expect(p.stops).toContain('#94473f');
 	});
 
-	it('returns the "deep" palette with slate/cyan stops', () => {
+	it('returns the "deep" palette with sea blue stops', () => {
 		const p = pickPalette('deep');
 		expect(p.name).toBe('deep');
-		expect(p.stops).toContain('#0ea5e9');
-		expect(p.stops).toContain('#312e81');
+		expect(p.stops).toContain('#2a6f93');
+		expect(p.stops).toContain('#1d3f6b');
 	});
 
 	it('falls back to classic for unknown names (never throws)', () => {

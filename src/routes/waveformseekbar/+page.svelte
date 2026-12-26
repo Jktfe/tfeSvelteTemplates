@@ -6,10 +6,33 @@
 	const shell = catalogShellPropsForSlug('/waveformseekbar')!;
 
 	let audioEl = $state<HTMLAudioElement>();
-	let mode = $state<'waveform' | 'bars'>('waveform');
+	let playNote = $state('');
+
+	function togglePlayback() {
+		if (!audioEl) return;
+		playNote = '';
+		if (audioEl.paused) {
+			// play() is refused if the file is missing or the browser blocks it; say so.
+			audioEl.play().catch(() => {
+				playNote = audioEl?.error
+					? 'The audio file could not be loaded, so it cannot play.'
+					: 'The browser blocked playback. Press Play again.';
+			});
+		} else audioEl.pause();
+	}
+
+	const sights = [
+		{ name: 'The good bit', at: 0.25 },
+		{ name: 'The good bit again', at: 0.5 },
+		{ name: 'Everyone claps on the wrong beat', at: 0.75 }
+	];
+
+	function jumpTo(share: number) {
+		if (audioEl?.duration) audioEl.currentTime = audioEl.duration * share;
+	}
 
 	const codeExplanation =
-		'WaveformSeekBar pipes the audio element through an AnalyserNode and paints live bars to canvas — time-domain (waveform) or frequency-domain (bars). Click/drag seeks via pointer capture; the played region tints from currentTime/duration. Keyboard: arrows ±5s, PageUp/Down ±30s, Home/End to bounds. No Web Audio (or reduced-motion) degrades gracefully: the seek bar and role=slider keyboard model keep working. rAF runs only while playing.';
+		'WaveformSeekBar reads the whole audio file once, keeps the loudest moment in each of 80 slices, and draws them as bars, so you see the shape of the song before pressing play. An invisible range input sits on top: the browser handles clicking, dragging and screen readers. If the file cannot be read, the bars stay flat and seeking still works.';
 </script>
 
 <svelte:head>
@@ -19,28 +42,26 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'Zero-deps', 'Web Audio', 'Canvas', 'A11y']}
+	tags={['Svelte 5', 'Zero-deps', 'Audio', 'A11y']}
 	{codeExplanation}
 >
 	{#snippet demo()}
 		<section class="wfsb-section">
-			<h4>Playground — press play, then click/drag the waveform to seek</h4>
-			<div class="wfsb-controls">
-				<div class="wfsb-row" role="group" aria-label="Render mode">
-					{#each ['waveform', 'bars'] as const as m}
-						<button class="wfsb-chip" class:active={mode === m} onclick={() => (mode = m)}>{m}</button>
-					{/each}
-				</div>
-				<button class="wfsb-chip" onclick={() => { if (audioEl) { audioEl.paused ? audioEl.play() : audioEl.pause(); } }}>
-					Play / Pause
-				</button>
-			</div>
+			<h4>One very short tune</h4>
+			<p class="wfsb-hint">Tall bars are the loud bits. Click or drag anywhere to jump there.</p>
+			<button class="wfsb-chip" onclick={togglePlayback}>Play / Pause</button>
 
-			<audio bind:this={audioEl} src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3" preload="metadata"></audio>
-			{#if audioEl}
-				<WaveformSeekBar audio={audioEl} {mode} height={80} />
+			<audio bind:this={audioEl} src="/audio/sample-tune.mp3" preload="metadata"></audio>
+			{#if playNote}
+				<p class="wfsb-hint" role="status">{playNote}</p>
 			{/if}
-			<p class="wfsb-hint">Keyboard: Tab to the waveform, then ←/→ ±5s · PgUp/PgDn ±30s · Home/End. The first click also resumes the suspended AudioContext (browser autoplay policy).</p>
+			<WaveformSeekBar audio={audioEl} height={96} />
+			<div class="wfsb-sights" role="group" aria-label="Places to visit">
+				{#each sights as { name, at } (name)}
+					<button class="wfsb-chip" onclick={() => jumpTo(at)}>{name}</button>
+				{/each}
+			</div>
+			<p class="wfsb-hint">Keyboard: Tab to the bars, then ←/→ 5s · PgUp/PgDn 30s · Home/End.</p>
 		</section>
 	{/snippet}
 </ComponentPageShell>
@@ -48,37 +69,35 @@
 <style>
 	.wfsb-section {
 		margin-block: 1.5rem;
+		width: 100%;
 		max-width: 680px;
 	}
 	.wfsb-section h4 {
 		margin-block-end: 0.5rem;
 	}
-	.wfsb-controls {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		margin-block-end: 0.75rem;
-	}
-	.wfsb-row {
-		display: flex;
-		gap: 0.25rem;
-	}
 	.wfsb-chip {
-		padding: 0.3rem 0.8rem;
+		margin-block: 0.5rem 1.25rem;
+		padding: 0.5rem 1.2rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
 		background: transparent;
+		color: inherit;
 		cursor: pointer;
-		font-size: 0.85rem;
-		opacity: 0.75;
+		font-weight: 600;
 	}
-	.wfsb-chip.active {
-		opacity: 1;
-		background: color-mix(in srgb, currentColor 12%, transparent);
+	.wfsb-sights {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-block-start: 1rem;
+	}
+	.wfsb-sights .wfsb-chip {
+		margin: 0;
+		font-size: 0.85rem;
 	}
 	.wfsb-hint {
 		font-size: 0.85rem;
-		opacity: 0.7;
+		opacity: 0.75;
 		margin-block-start: 0.5rem;
 	}
 </style>

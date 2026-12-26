@@ -5,20 +5,13 @@
 
 	const shell = catalogShellPropsForSlug('/gesturegate')!;
 
-	// Replay keys — remounting resets the gate so the demo can be re-run
-	let replayA = $state(0);
-	let replayB = $state(0);
-	let replayC = $state(0);
+	let windowOpen = $state(false);
+	let listOpen = $state(false);
 
-	// Playground state
-	let playShape = $state<'circle' | 'check' | 'line'>('circle');
-	let playTolerance = $state(0.35);
-	let playEffect = $state<'frost' | 'fade' | 'shatter'>('frost');
-	let playReplay = $state(0);
-	let lastOutcome = $state('—');
+	const snow = Array.from({ length: 40 }, (_, i) => ({ x: (i * 73) % 400, y: (i * 47) % 215, r: 1 + (i % 3) * 0.6 }));
 
 	const codeExplanation =
-		'GestureGate keeps the locked content mounted but veiled (CSS blur + inert), overlays a pointer-capturing canvas, and validates each stroke geometrically on pointerup — closure, winding angle, and roundness CV for circles; chord deviation for lines; direction change for checks. The canvas is a focusable role="button", so Enter/Space unlocks too — the gesture is the fun path, never the only one. Recognition maths are exported from the component module so they unit-test without a DOM.';
+		"CSS blurs the content, and a pale layer over it makes the frost. As you draw, the script notes where the pointer goes and joins the places with an SVG line. When you let go, a circle has to go most of the way round, at roughly the same distance from its middle. A tick has to go down, then back up. If it's right, a mask opens a hole in the frost, and CSS makes the hole grow. The button does the same for anyone who can't draw, and asks for a second press so it can't happen by accident.";
 </script>
 
 <svelte:head>
@@ -26,182 +19,191 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Zero-deps', 'Canvas', 'A11y', 'Interaction']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'SVG', 'Touch', 'Accessible']} {codeExplanation}>
 	{#snippet demo()}
-		<!-- Live state strip -->
-		<p class="gg-state">Last playground outcome: <code>{lastOutcome}</code></p>
+		<div class="gg-demo">
+			<section>
+				<h3>Look outside</h3>
+				<p>The window has frosted over. Draw a circle to see out.</p>
+				<div class="gg-frame">
+					<GestureGate bind:open={windowOpen} color="#0ea5e9">
+						<svg class="gg-view" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A small house in the snow at night, with its lights on">
+							<defs>
+								<linearGradient id="gg-sky" x2="0" y2="1">
+									<stop stop-color="#1e1b4b" />
+									<stop offset="1" stop-color="#7c3aed" />
+								</linearGradient>
+							</defs>
+							<rect width="400" height="300" fill="url(#gg-sky)" />
+							<circle cx="310" cy="62" r="26" fill="#fef3c7" />
+							<path d="M0 215q90-60 190-15t210-25v125H0z" fill="#a5b4fc" />
+							<path d="M75 225l25-60 25 60zM82 195l18-50 18 50zM290 220l20-48 20 48zM296 195l14-38 14 38z" fill="#14532d" />
+							<path d="M170 190h80v58h-80z" fill="#7f1d1d" />
+							<path d="M158 194l52-44 52 44z" fill="#f8fafc" />
+							<path d="M184 206h18v18h-18zM220 206h16v42h-16z" fill="#fcd34d" />
+							<path d="M0 255q120-30 220-8t180-7v60H0z" fill="#f8fafc" />
+							{#each snow as flake, i (i)}
+								<circle cx={flake.x} cy={flake.y} r={flake.r} fill="white" opacity="0.85" />
+							{/each}
+						</svg>
+					</GestureGate>
+				</div>
+				<button type="button" onclick={() => (windowOpen = false)}>Let it frost over</button>
+			</section>
 
-		<!-- Interactive playground -->
-		<section class="gg-section">
-			<h4>Playground — pick a shape, tune the tolerance</h4>
-			<div class="gg-controls">
-				<div class="gg-row" role="group" aria-label="Gesture shape">
-					{#each ['circle', 'check', 'line'] as const as s}
-						<button
-							class="gg-chip"
-							class:active={playShape === s}
-							onclick={() => { playShape = s; playReplay += 1; }}
-						>{s}</button>
-					{/each}
-				</div>
-				<div class="gg-row" role="group" aria-label="Reveal effect">
-					{#each ['frost', 'fade', 'shatter'] as const as fx}
-						<button
-							class="gg-chip"
-							class:active={playEffect === fx}
-							onclick={() => { playEffect = fx; playReplay += 1; }}
-						>{fx}</button>
-					{/each}
-				</div>
-				<label class="gg-slider">
-					Tolerance: <code>{playTolerance.toFixed(2)}</code>
-					<input
-						type="range"
-						min="0.1"
-						max="0.6"
-						step="0.05"
-						bind:value={playTolerance}
-					/>
-				</label>
-				<button class="gg-chip replay" onclick={() => (playReplay += 1)}>↺ Replay</button>
-			</div>
-			{#key playReplay}
-				<div class="gg-stage">
-					<GestureGate
-						shape={playShape}
-						tolerance={playTolerance}
-						revealEffect={playEffect}
-						onAttempt={(ok) => (lastOutcome = ok ? `✅ ${playShape} accepted` : `❌ ${playShape} rejected — try again`)}
-						onUnlock={() => (lastOutcome = `🔓 unlocked (${playShape} / ${playEffect})`)}
-					>
-						<div class="gg-secret">
-							<h5>The vault opens</h5>
-							<p>This panel was frosted and inert until your gesture passed the maths.</p>
+			<section>
+				<h3>Tick it off</h3>
+				<p>Done everything on today's list? Then tick it.</p>
+				<div class="gg-frame">
+					<GestureGate shape="tick" bind:open={listOpen} label="Draw a tick when you're done" buttonLabel="Tick it for me" confirmLabel="Press again if you're really done" color="#16a34a">
+						<div class="gg-done">
+							<strong>That's everything!</strong>
+							<p>You've earned a sit-down, a biscuit, and one whole evening of nothing at all.</p>
+							<a href="/">See what else we have</a>
 						</div>
 					</GestureGate>
 				</div>
-			{/key}
-		</section>
+				<button type="button" onclick={() => (listOpen = false)}>Start again</button>
+			</section>
 
-		<!-- Mounted variants -->
-		<section class="gg-section">
-			<h4>Variant — circle + frost (the classic)</h4>
-			{#key replayA}
-				<div class="gg-stage small">
-					<GestureGate shape="circle" revealEffect="frost">
-						<div class="gg-secret alt"><p>Members-only content, unlocked by a loop.</p></div>
-					</GestureGate>
-				</div>
-			{/key}
-			<button class="gg-chip replay" onclick={() => (replayA += 1)}>↺ Replay</button>
-		</section>
+			<p class="gg-note">
+				<strong>This isn't security.</strong> The frost only covers things on the screen. What's behind it is already in the page, and anyone can find it. To keep something private, check who's asking on your server before you send it.
+			</p>
+		</div>
+	{/snippet}
 
-		<section class="gg-section">
-			<h4>Variant — check mark + fade</h4>
-			{#key replayB}
-				<div class="gg-stage small">
-					<GestureGate shape="check" revealEffect="fade" strokeWidth={4}>
-						<div class="gg-secret alt"><p>Draw a ✓ to confirm you’re done.</p></div>
-					</GestureGate>
-				</div>
-			{/key}
-			<button class="gg-chip replay" onclick={() => (replayB += 1)}>↺ Replay</button>
-		</section>
-
-		<section class="gg-section">
-			<h4>Variant — line + shatter</h4>
-			{#key replayC}
-				<div class="gg-stage small">
-					<GestureGate shape="line" revealEffect="shatter" strokeColor="#6366f1">
-						<div class="gg-secret alt"><p>One confident swipe right (or any straight stroke).</p></div>
-					</GestureGate>
-				</div>
-			{/key}
-			<button class="gg-chip replay" onclick={() => (replayC += 1)}>↺ Replay</button>
-		</section>
-
-		<p class="gg-note">Keyboard users: Tab to the gate, press <kbd>Enter</kbd> — bypass is first-class.</p>
+	{#snippet api()}
+		<table>
+			<thead>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td><code>—</code></td>
+					<td>What's behind the frost.</td>
+				</tr>
+				<tr>
+					<td><code>shape</code></td>
+					<td><code>'circle' | 'tick'</code></td>
+					<td><code>'circle'</code></td>
+					<td>What to draw.</td>
+				</tr>
+				<tr>
+					<td><code>open</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>Whether the frost has cleared. Use bind:open to follow it, or to close it again.</td>
+				</tr>
+				<tr>
+					<td><code>label</code></td>
+					<td><code>string</code></td>
+					<td><code>'Draw a circle to open'</code></td>
+					<td>The words above the pad. They match the shape.</td>
+				</tr>
+				<tr>
+					<td><code>againLabel</code></td>
+					<td><code>string</code></td>
+					<td><code>'Not quite. Follow the dotted line.'</code></td>
+					<td>Shown when the drawing isn't close enough.</td>
+				</tr>
+				<tr>
+					<td><code>buttonLabel</code></td>
+					<td><code>string</code></td>
+					<td><code>'Open without drawing'</code></td>
+					<td>The button for people who can't draw, or would rather not.</td>
+				</tr>
+				<tr>
+					<td><code>confirmLabel</code></td>
+					<td><code>string</code></td>
+					<td><code>'Press the button again to open'</code></td>
+					<td>Shown after the button's first press.</td>
+				</tr>
+				<tr>
+					<td><code>color</code></td>
+					<td><code>string</code></td>
+					<td><code>'currentColor'</code></td>
+					<td>Colour of the line you draw. Any CSS colour.</td>
+				</tr>
+			</tbody>
+		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.gg-state {
-		font-size: 0.9rem;
-		opacity: 0.85;
+	.gg-demo {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+		gap: 2.5rem 1.5rem;
 	}
-	.gg-section {
-		margin-block: 1.5rem;
+
+	section {
+		display: grid;
+		grid-row: span 4;
+		grid-template-rows: subgrid; /* Lines the two gates up. */
+		row-gap: 0.75rem;
 	}
-	.gg-section h4 {
-		margin-block-end: 0.5rem;
+
+	h3 {
+		margin: 0;
+		font-family: var(--font-display);
+		font-weight: 400;
+		font-size: 18px;
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
 	}
-	.gg-controls {
-		display: flex;
-		flex-wrap: wrap;
+
+	p {
+		margin: 0;
+		color: var(--fg-2);
+	}
+
+	.gg-frame {
+		display: grid;
+		border: 1px solid var(--border);
+		border-radius: var(--r-2);
+		background: var(--surface);
+	}
+
+	.gg-view {
+		display: block;
+		width: 100%;
+		height: 100%;
+		min-height: 20rem;
+		border-radius: var(--r-2);
+	}
+
+	.gg-done {
+		display: grid;
+		align-content: center;
+		justify-items: center;
 		gap: 0.75rem;
-		align-items: center;
-		margin-block-end: 0.75rem;
-	}
-	.gg-row {
-		display: flex;
-		gap: 0.25rem;
-	}
-	.gg-chip {
-		padding: 0.3rem 0.8rem;
-		border: 1px solid currentColor;
-		border-radius: 999px;
-		background: transparent;
-		cursor: pointer;
-		font-size: 0.85rem;
-		opacity: 0.75;
-	}
-	.gg-chip.active {
-		opacity: 1;
-		background: color-mix(in srgb, currentColor 12%, transparent);
-	}
-	.gg-chip.replay {
-		margin-block-start: 0.5rem;
-	}
-	.gg-slider {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.85rem;
-	}
-	.gg-stage {
-		position: relative;
-		border: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
-		border-radius: 12px;
-		min-height: 260px;
-	}
-	.gg-stage.small {
-		min-height: 180px;
-		max-width: 480px;
-	}
-	.gg-secret {
-		padding: 2.5rem 2rem;
+		height: 100%;
+		padding: 2rem;
 		text-align: center;
 	}
-	.gg-secret h5 {
-		margin: 0 0 0.5rem;
-		font-size: 1.3rem;
+
+	.gg-done strong {
+		font-size: 1.75rem;
+		line-height: 1.2;
 	}
-	.gg-secret.alt {
-		padding: 1.5rem;
+
+	button {
+		justify-self: start;
+		padding: 0.5rem 0.875rem;
+		border: 1px solid var(--border);
+		border-radius: var(--r-1);
+		background: var(--surface);
+		color: var(--fg-1);
+		font: inherit;
+		cursor: pointer;
 	}
+
 	.gg-note {
-		margin-block-start: 1rem;
-		font-size: 0.85rem;
-		opacity: 0.7;
-	}
-	kbd {
-		border: 1px solid currentColor;
-		border-radius: 4px;
-		padding: 0 0.35em;
-		font-size: 0.8em;
+		grid-column: 1 / -1;
+		padding: 1rem;
+		border: 1px solid var(--border);
+		border-radius: var(--r-2);
 	}
 </style>

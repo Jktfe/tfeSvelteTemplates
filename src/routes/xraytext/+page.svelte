@@ -5,130 +5,49 @@
 
 	const shell = catalogShellPropsForSlug('/xraytext')!;
 
-	let pattern = $state<'dots' | 'lines' | 'cross' | 'diagonal'>('dots');
-	let density = $state<'sparse' | 'normal' | 'dense'>('normal');
-	let revealOn = $state<'hover' | 'click' | 'always' | 'manual'>('hover');
-	let manualOpen = $state(false);
+	const bags = [
+		{ says: 'Just socks', has: '28 cheeses', color: '#b91c1c' },
+		{ says: 'My grandmother', has: '3 otters, 1 coat', color: '#1d4ed8' },
+		{ says: 'Travel pillow', has: 'A live goose', color: '#15803d' }
+	];
+
+	const claims = [
+		{ says: 'Fluent in Spanish', means: 'Can order a beer' },
+		{ says: 'Excellent references', means: "It's my mum" },
+		{ says: 'Great attention to detail', means: 'Graet attention to detial' }
+	];
 
 	const codeExplanation =
-		'XrayText renders a masked text layer (background-clip: text + -webkit-mask-image from an inline SVG data URI) and an optional reveal layer that becomes visible on hover, focus, click, or always. The visible text is aria-hidden with a sibling visually-hidden SR text span carrying the accessible label — keyboard users get the same triggers as pointer users, and click mode is a real <button> with Enter/Space toggling.';
+		'The secret sits right on top of the words, cut to a small circle with clip-path. A CSS animation moves the circle from side to side. When you point at it, a few lines of script tell the circle where you are. When you press, the circle grows until it shows everything.';
 </script>
 
 <svelte:head>
-	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<title>XrayText — TFE / Svelte Templates</title>
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Typography', 'Mask']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'clip-path', 'Text', 'Pointer']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="xt-demo">
-			<section class="xt-section">
-				<h4>Hover reveal — dots pattern</h4>
-				<p>
-					Hover or focus the text. The mask punches through to reveal "HELLO" beneath the
-					"CLASSIFIED" surface.
-				</p>
-				<div class="xt-stage">
-					<XrayText
-						text="CLASSIFIED"
-						revealText="HELLO"
-						pattern="dots"
-						density="normal"
-						revealOn="hover"
-					/>
-				</div>
-				<div class="xt-strip">
-					<span>Hover or focus to reveal. The SR text reads: "CLASSIFIED hidden, hover or focus to reveal".</span>
+		<div class="xtd">
+			<section>
+				<h3>Nothing to declare</h3>
+				<p>Point at a case to move the X-ray. Press it to look inside.</p>
+				<div class="belt">
+					{#each bags as bag (bag.says)}
+						<div class="bag" style:background={bag.color}>
+							<XrayText text={bag.says} revealText={bag.has} />
+						</div>
+					{/each}
 				</div>
 			</section>
 
-			<section class="xt-section">
-				<h4>Click reveal — lines pattern</h4>
-				<p>
-					Click the text (or press Enter / Space when focused) to toggle the reveal. Useful
-					for interactive labels.
-				</p>
-				<div class="xt-stage">
-					<XrayText
-						text="BEFORE"
-						revealText="AFTER"
-						pattern="lines"
-						density="normal"
-						revealOn="click"
-					/>
-				</div>
-				<div class="xt-strip">
-					<span>Click to toggle. Real &lt;button&gt; with Enter / Space support.</span>
-				</div>
-			</section>
-
-			<section class="xt-section">
-				<h4>Always-open decorative — cross pattern, dense</h4>
-				<p>
-					Static decorative use. No trigger needed; the pattern is always visible. Useful for
-					masthead-style typographic effects.
-				</p>
-				<div class="xt-stage">
-					<XrayText
-						text="TFE / SVELTE"
-						pattern="cross"
-						density="dense"
-						revealOn="always"
-					/>
-				</div>
-			</section>
-
-			<section class="xt-section">
-				<h4>Interactive playground</h4>
-				<p>Drive the same XrayText from controls to see how pattern, density, and reveal mode feel.</p>
-				<div class="xt-controls">
-					<label class="xt-control">
-						<span>pattern</span>
-						<select bind:value={pattern}>
-							<option value="dots">dots</option>
-							<option value="lines">lines</option>
-							<option value="cross">cross</option>
-							<option value="diagonal">diagonal</option>
-						</select>
-					</label>
-					<label class="xt-control">
-						<span>density</span>
-						<select bind:value={density}>
-							<option value="sparse">sparse</option>
-							<option value="normal">normal</option>
-							<option value="dense">dense</option>
-						</select>
-					</label>
-					<label class="xt-control">
-						<span>revealOn</span>
-						<select bind:value={revealOn}>
-							<option value="hover">hover</option>
-							<option value="click">click</option>
-							<option value="always">always</option>
-							<option value="manual">manual</option>
-						</select>
-					</label>
-					{#if revealOn === 'manual'}
-						<label class="xt-control xt-control--inline">
-							<input type="checkbox" bind:checked={manualOpen} />
-							<span>manualOpen</span>
-						</label>
-					{/if}
-				</div>
-				<div class="xt-stage">
-					<XrayText
-						text="PLAYGROUND"
-						revealText="WELCOME"
-						{pattern}
-						{density}
-						{revealOn}
-						bind:manualOpen
-					/>
-				</div>
+			<section>
+				<h3>An honest CV</h3>
+				<ul>
+					{#each claims as claim (claim.says)}
+						<li><XrayText text={claim.says} revealText={claim.means} /></li>
+					{/each}
+				</ul>
 			</section>
 		</div>
 	{/snippet}
@@ -136,135 +55,84 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>text</code></td>
-					<td><code>string</code></td>
-					<td>required</td>
-					<td>The visible (masked) text.</td>
-				</tr>
-				<tr>
-					<td><code>revealText</code></td>
-					<td><code>string</code></td>
-					<td><code>undefined</code></td>
-					<td>Optional second text layer revealed on trigger.</td>
-				</tr>
-				<tr>
-					<td><code>pattern</code></td>
-					<td><code>'dots' | 'lines' | 'cross' | 'diagonal'</code></td>
-					<td><code>'dots'</code></td>
-					<td>Mask pattern shape.</td>
-				</tr>
-				<tr>
-					<td><code>density</code></td>
-					<td><code>'sparse' | 'normal' | 'dense'</code></td>
-					<td><code>'normal'</code></td>
-					<td>Mask density (smaller tile = denser).</td>
-				</tr>
-				<tr>
-					<td><code>revealOn</code></td>
-					<td><code>'hover' | 'click' | 'always' | 'manual'</code></td>
-					<td><code>'hover'</code></td>
-					<td>Trigger mode.</td>
-				</tr>
-				<tr>
-					<td><code>manualOpen</code></td>
-					<td><code>boolean</code> (bindable)</td>
-					<td><code>false</code></td>
-					<td>When <code>revealOn='manual'</code>, externally controls open state.</td>
-				</tr>
-				<tr>
-					<td><code>revealColor</code></td>
-					<td><code>string</code></td>
-					<td><code>'rgba(15, 23, 42, 0.92)'</code></td>
-					<td>Reveal layer colour.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>undefined</code></td>
-					<td>Accessible name override. Default composes from <code>text</code> + <code>revealText</code>.</td>
-				</tr>
-				<tr>
-					<td><code>class</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Extra CSS class on the host element.</td>
-				</tr>
+				<tr><td><code>text</code></td><td><code>string</code></td><td>required</td><td>What everyone can see.</td></tr>
+				<tr><td><code>revealText</code></td><td><code>string</code></td><td>required</td><td>What the X-ray finds.</td></tr>
+				<tr><td><code>--lens</code></td><td>CSS</td><td><code>1.1em</code></td><td>How far the X-ray reaches from its middle. Set it on whatever the words are inside.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.xt-demo {
-		display: grid;
-		gap: 26px;
+	.xtd {
+		color: var(--fg-1);
 	}
-	.xt-section h4 {
-		margin: 0 0 6px;
+
+	.xtd,
+	.belt {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
+	}
+
+	h3 {
+		margin: 0;
 		font-family: var(--font-display);
 		font-weight: 400;
 		font-size: 18px;
 		text-transform: uppercase;
 		letter-spacing: 0.02em;
-		color: var(--fg-1);
 	}
-	.xt-section p {
-		margin: 0 0 10px;
-		font-size: 13px;
-		line-height: 1.5;
+
+	p {
+		margin: 0.25rem 0 0;
 		color: var(--fg-2);
 	}
-	.xt-stage {
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		padding: 32px 24px;
-		background: var(--surface);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-size: 36px;
-		min-height: 120px;
+
+	.belt {
+		margin-top: 2.5rem;
+		justify-items: center;
 	}
-	.xt-stage :global(.xray) {
-		font-size: 36px;
-		font-family: var(--font-display);
-	}
-	.xt-strip {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-		align-items: center;
-		font-size: 13px;
-		color: var(--fg-2);
-	}
-	.xt-controls {
+
+	/* A suitcase, with a handle on top. */
+	.bag {
+		position: relative;
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-		gap: 12px;
-		margin: 0 0 12px;
+		width: min(100%, 26rem);
+		border-radius: 1rem;
+		color: white;
+		font-size: clamp(1.75rem, 9vw, 2.75rem);
+		font-weight: 800;
+		line-height: 1.1;
+		box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 0.25);
 	}
-	.xt-control {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		font-size: 12px;
-		color: var(--fg-2);
+
+	.bag::before {
+		content: '';
+		position: absolute;
+		bottom: 100%;
+		left: calc(50% - 2.5rem);
+		width: 5rem;
+		height: 1.1rem;
+		border: 0.4rem solid #78716c;
+		border-bottom: 0;
+		border-radius: 0.6rem 0.6rem 0 0;
 	}
-	.xt-control--inline {
-		flex-direction: row;
-		align-items: center;
-		gap: 8px;
+
+	.bag > :global(button) {
+		min-height: 7.5rem;
+		border-radius: inherit;
 	}
-	.xt-control select {
-		width: 100%;
+
+	ul {
+		display: grid;
+		justify-items: center;
+		margin: 1rem 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: clamp(1.25rem, 6vw, 1.75rem);
 	}
 </style>

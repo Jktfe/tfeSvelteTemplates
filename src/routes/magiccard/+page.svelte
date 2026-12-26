@@ -1,14 +1,3 @@
-<!--
-	============================================================
-	MagicCard Demo Page (TFE shell)
-	============================================================
-
-	Reference adoption of ComponentPageShell. Other component
-	demo pages can follow this template — header / live demo /
-	implementation / API on the left; install / deps / agent /
-	resources / tags on the right.
--->
-
 <script lang="ts">
 	import MagicCard from '$lib/components/MagicCard.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
@@ -16,83 +5,63 @@
 
 	const shell = catalogShellPropsForSlug('/magiccard')!;
 
-	const features = [
-		{
-			icon: '⚡',
-			title: 'Lightning fast',
-			description: 'Pointer events drive a single radial gradient — no rerenders, no jank.'
-		},
-		{
-			icon: '🎨',
-			title: 'Theme aware',
-			description: 'Inherits surface and border tokens, so light and dark modes both look right.'
-		},
-		{
-			icon: '🧩',
-			title: 'Zero deps',
-			description: 'Pure Svelte 5 + scoped CSS. Lift the file, drop it in, ship.'
-		}
+	const photographs = [
+		{ file: 'duck', title: 'Duck, Looking Away', words: 'It heard what you said.' },
+		{ file: 'food-pie', title: 'The Last Slice', words: 'Painted quickly.' },
+		{ file: 'sheep', title: 'Horse, From Memory', words: 'The artist had never seen one.' },
+		{ file: 'umbrella', title: 'Summer Holiday', words: 'We took this one with us.' },
+		{ file: 'goose', title: 'Portrait of My Boss', words: 'They loved it.' },
+		{ file: 'kettle', title: 'Watched Pot', words: 'Still not boiled.' }
 	];
 
-	const usageSnippet = `<script>
-  import MagicCard from '$lib/components/MagicCard.svelte';
-</${'script'}>
-
-<MagicCard gradientColor="#146ef5" gradientOpacity={0.15}>
-  <article class="card">
-    <h3>Lightning fast</h3>
-    <p>Pointer events drive a single radial gradient.</p>
-  </article>
-</MagicCard>`;
-
-	const codeExplanation =
-		'MagicCard tracks the pointer relative to its bounding box and writes the position into a CSS custom property. A radial gradient overlay uses that property as its centre, creating the spotlight. On pointer leave the gradient fades via a CSS transition. Everything is scoped — no globals leak.';
+	const rooms = [
+		{ name: 'Bed', price: '£40', words: 'A bed.', color: '#4f7cac' },
+		{ name: 'Bed Plus', price: '£60', words: 'A bed, and a pillow.', color: '#b4783c' },
+		{ name: 'Bed Deluxe', price: '£900', words: 'Someone asks how your day was.', color: '#3f8f6a' }
+	];
+	let booked = $state('');
 </script>
 
 <svelte:head>
-	<title>MagicCard — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Interactive Svelte 5 cards with mouse-tracking spotlight and border glow. Light and dark mode support."
-	/>
+	<title>MagicCard — TFE Svelte Templates</title>
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
-	{codeExplanation}
+	tags={['Svelte 5', 'Pointer', 'Light', 'Zero dependencies']}
+	codeExplanation="Each card works out how far away the pointer is, and CSS draws a round light there. Cards next to each other each draw their own part of it, so it looks like one lamp."
 >
 	{#snippet demo()}
-		<div class="mc-demo-grid">
-			{#each features as feature (feature.title)}
-				<MagicCard gradientColor="#004695" gradientOpacity={0.18}>
-					<article class="mc-feature">
-						<span class="mc-feature__icon" aria-hidden="true">{feature.icon}</span>
-						<h3>{feature.title}</h3>
-						<p>{feature.description}</p>
-					</article>
-				</MagicCard>
-			{/each}
-		</div>
-		<div class="mc-demo-row">
-			<MagicCard gradientColor="#b3502c" gradientOpacity={0.2}>
-				<article class="mc-feature mc-feature--alt">
-					<h3>Rust accent</h3>
-					<p>gradientColor="#b3502c"</p>
-				</article>
-			</MagicCard>
-			<MagicCard gradientColor="#6e7d4e" gradientOpacity={0.2}>
-				<article class="mc-feature mc-feature--alt">
-					<h3>Moss accent</h3>
-					<p>gradientColor="#6e7d4e"</p>
-				</article>
-			</MagicCard>
-			<MagicCard gradientColor="#5b82c4" gradientOpacity={0.25}>
-				<article class="mc-feature mc-feature--alt">
-					<h3>Sky accent</h3>
-					<p>gradientColor="#5b82c4"</p>
-				</article>
-			</MagicCard>
+		<div class="mcd">
+			<section class="museum" data-theme="dark">
+				<h3>The museum is closed</h3>
+				<p>Bring your lamp.</p>
+				<div class="cards">
+					{#each photographs as photograph (photograph.file)}
+						<MagicCard color="#d9b45b">
+							<div class="frame"><img src="/img/photos/{photograph.file}.webp" alt="" width="800" height="600" /></div>
+							<h4>{photograph.title}</h4>
+							<p>{photograph.words}</p>
+						</MagicCard>
+					{/each}
+				</div>
+			</section>
+
+			<section>
+				<h3>A place to stay</h3>
+				<p>Each card has its own colour. The light follows the Tab key too.</p>
+				<div class="cards">
+					{#each rooms as room (room.name)}
+						<MagicCard color={room.color}>
+							<h4>{room.name}</h4>
+							<p class="price">{room.price}</p>
+							<p>{room.words}</p>
+							<button type="button" onclick={() => (booked = room.name)}>Book {room.name}</button>
+						</MagicCard>
+					{/each}
+				</div>
+				<p role="status">{booked && `${booked} is yours. Breakfast is a rumour.`}</p>
+			</section>
 		</div>
 	{/snippet}
 
@@ -108,22 +77,28 @@
 			</thead>
 			<tbody>
 				<tr>
-					<td><code>gradientColor</code></td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td>—</td>
+					<td>What goes in the card.</td>
+				</tr>
+				<tr>
+					<td><code>color</code></td>
 					<td><code>string</code></td>
-					<td><code>"#146ef5"</code></td>
-					<td>Hex colour of the spotlight gradient. Six-digit RGB or eight-digit RGBA.</td>
+					<td><code>'#f97316'</code></td>
+					<td>The colour of the light.</td>
 				</tr>
 				<tr>
-					<td><code>gradientOpacity</code></td>
+					<td><code>size</code></td>
 					<td><code>number</code></td>
-					<td><code>0.15</code></td>
-					<td>0 – 1. Strength of the overlay at the spotlight centre.</td>
+					<td><code>320</code></td>
+					<td>How far the light reaches, in pixels.</td>
 				</tr>
 				<tr>
-					<td><code>gradientSize</code></td>
-					<td><code>number</code></td>
-					<td><code>200</code></td>
-					<td>Radius of the radial gradient in pixels.</td>
+					<td><code>…rest</code></td>
+					<td><code>HTMLAttributes</code></td>
+					<td>—</td>
+					<td>Anything else you'd put on a <code>&lt;div&gt;</code>, such as <code>class</code> or <code>id</code>.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -131,50 +106,91 @@
 </ComponentPageShell>
 
 <style>
-	.mc-demo-grid {
+	.mcd {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 16px;
-		margin-bottom: 16px;
-	}
-	.mc-demo-row {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-		gap: 12px;
+		gap: 2.5rem;
 	}
 
-	/* No background here — MagicCard's outer container provides its own
-	   surface, and an opaque background on the slotted article would sit
-	   above the spotlight overlay and hide the entire effect. */
-	.mc-feature {
+	h3 {
+		margin: 0;
+		font-size: 1.4rem;
+	}
+
+	h4,
+	p {
+		margin: 0.25rem 0;
+	}
+
+	h4 {
+		font-size: 1.1rem;
+		font-weight: 700;
+	}
+
+	.museum {
+		padding: min(1.5rem, 4vw);
+		border-radius: 0.75rem;
+		background: #0c0a09;
+		color: #fafaf9;
+	}
+
+	.cards {
 		display: grid;
-		gap: 8px;
-		padding: 24px;
-		min-height: 180px;
-		color: var(--fg-1);
+		grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+		gap: 0.75rem;
+		margin-top: 1rem;
+	}
+
+	.frame {
+		position: relative;
+		margin-bottom: 0.75rem;
+		--x: inherit;
+		--y: inherit;
+	}
+
+	.frame img {
+		display: block;
 		width: 100%;
+		height: auto;
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
 	}
-	.mc-feature--alt {
-		min-height: 120px;
-		padding: 18px 20px;
+
+	/* The dark over each photograph, with a hole where the lamp is. The card knows where that is,
+	   measured from its own corner, so take off its border and padding. */
+	@media (hover: hover) {
+		.frame::after {
+			--x: inherit;
+			--y: inherit;
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: radial-gradient(
+				circle 340px at calc(var(--x, 80%) - 2px - min(1.5rem, 6vw)) calc(var(--y, 0%) - 2px - min(1.5rem, 6vw)),
+				transparent 10%,
+				rgb(12 10 9 / 0.78)
+			);
+			pointer-events: none;
+		}
 	}
-	.mc-feature__icon {
-		font-size: 24px;
-		line-height: 1;
+
+	.price {
+		font-size: 2rem;
+		font-weight: 700;
 	}
-	.mc-feature h3 {
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 22px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		margin: 0;
-		line-height: 1;
+
+	button {
+		margin-top: 1rem;
+		padding: 0.6rem 1rem;
+		border: 1px solid;
+		border-radius: 0.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
-	.mc-feature p {
-		margin: 0;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--fg-2);
+
+	button:focus-visible {
+		outline: 3px solid;
+		outline-offset: 2px;
 	}
 </style>

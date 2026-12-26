@@ -1,575 +1,299 @@
-<!--
-  ============================================================
-  MapMarkers.svelte - Map with Database Markers and Category Filtering
-  ============================================================
-
-  [CR] WHAT IT DOES
-  Interactive map displaying markers from database with popups and category filtering.
-  Extends MapBasic with marker data layer, popup templates, and filter UI.
-  All marker content is XSS-sanitized using escapeHtml() before rendering.
-
-  [NTL] THE SIMPLE VERSION
-  This is your "show me stuff on a map" component! Give it a list of places
-  (like restaurants, shops, or landmarks) and it'll put pins on the map for
-  each one. Click a pin to see details. Filter by category with the pill buttons!
-
-  FEATURES
-  • Display markers from database/array
-  • Category filter pills for easy filtering
-  • Rich popup content with metadata (address, phone, hours, rating)
-  • Auto-fit bounds to show all markers
-  • Marker count indicator ("Showing 5 of 12 locations")
-  • XSS protection - all user content escaped
-  • Accessible filter interface (ARIA labels, keyboard nav)
-  • SSR safe
-
-  USAGE
-  ```svelte
-  <script>
-    import MapMarkers from '$lib/components/MapMarkers.svelte';
-    let { data } = $props();
-  </script>
-
-  <MapMarkers
-    markers={data.markers}
-    height={500}
-    showCategories={true}
-    onMarkerClick={(marker) => console.log('Clicked:', marker)}
-  />
-  ```
-
-  DEPENDENCIES
-  • leaflet - Industry-standard map library (too complex to build natively)
-  • Leaflet CSS (add to app.html or import globally)
-
-  ============================================================
-  @component
--->
-<script lang="ts">
-	import { SvelteMap } from 'svelte/reactivity';
-	import type { MapMarkersProps, MapMarker, LatLng } from '$lib/types';
-	import { DEFAULT_MAP_CENTER } from '$lib/constants';
-	import { escapeHtml } from '$lib/htmlUtils';
-	import type { Map as LeafletMap, Marker as LeafletMarker, LayerGroup } from 'leaflet';
-
-	// ==================================================
-	// PROPS - Component configuration
-	// ==================================================
-
-	let {
-		/** Array of marker data to display */
-		markers = [],
-		/** Initial map center (auto-calculated from markers if not provided) */
-		center,
-		/** Initial zoom level (auto-calculated if not provided) */
-		zoom,
-		/** Map container height in pixels (default: 500) */
-		height = 500,
-		/** Group nearby markers into clusters (default: false) - NOT YET IMPLEMENTED */
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		enableClustering: _enableClustering = false,
-		/** Show category filter UI (default: true) */
-		showCategories = true,
-		/** Callback when marker is clicked */
-		onMarkerClick
-	}: MapMarkersProps = $props();
-
-	// ==================================================
-	// STATE - Reactive component state
-	// ==================================================
-
-	/** Reference to the map container DOM element */
-	let mapContainer: HTMLDivElement | undefined = $state();
-
-	/** Leaflet map instance */
-	let map: LeafletMap | undefined = $state();
-
-	/** Layer group for markers */
-	let markerLayer: LayerGroup | undefined = $state();
-
-	/** Active category filter (null = show all) */
-	let activeCategory = $state<string | null>(null);
-
-	/** Map of marker IDs to Leaflet markers */
-	let markerMap: SvelteMap<number, LeafletMarker> = new SvelteMap();
-
-	// ==================================================
-	// DERIVED STATE
-	// ==================================================
-
-	/** Check if we're in a browser environment (for SSR safety) */
-	const isBrowser = typeof window !== 'undefined';
-
-	/** Get unique categories from markers */
-	let categories = $derived(() => {
-		const cats = new Set(markers.map((m) => m.category).filter(Boolean));
-		return Array.from(cats).sort() as string[];
-	});
-
-	/** Filter markers by active category */
-	let filteredMarkers = $derived(() => {
-		if (!activeCategory) return markers;
-		return markers.filter((m) => m.category === activeCategory);
-	});
-
-	/** Calculate bounds for all visible markers */
-	let markerBounds = $derived(() => {
-		const visible = filteredMarkers();
-		if (visible.length === 0) {
-			return { center: DEFAULT_MAP_CENTER, zoom: 13 };
-		}
-		if (visible.length === 1) {
-			return { center: visible[0].position, zoom: 15 };
-		}
-
-		const lats = visible.map((m) => m.position.lat);
-		const lngs = visible.map((m) => m.position.lng);
-
-		const calcCenter: LatLng = {
-			lat: (Math.min(...lats) + Math.max(...lats)) / 2,
-			lng: (Math.min(...lngs) + Math.max(...lngs)) / 2
-		};
-
-		const latSpread = Math.max(...lats) - Math.min(...lats);
-		const lngSpread = Math.max(...lngs) - Math.min(...lngs);
-		const maxSpread = Math.max(latSpread, lngSpread);
-
-		let calcZoom = 13;
-		if (maxSpread > 5) calcZoom = 6;
-		else if (maxSpread > 2) calcZoom = 8;
-		else if (maxSpread > 0.5) calcZoom = 10;
-		else if (maxSpread > 0.1) calcZoom = 12;
-		else if (maxSpread > 0.01) calcZoom = 14;
-		else calcZoom = 15;
-
-		return { center: calcCenter, zoom: calcZoom };
-	});
-
-	// ==================================================
-	// EFFECTS - Lifecycle and reactive updates
-	// ==================================================
-
-	/**
-	 * Initialize Leaflet map on mount
-	 */
-	$effect(() => {
-		if (!isBrowser || !mapContainer) return;
-
-		let mapInstance: LeafletMap | undefined;
-
-		(async () => {
-			const L = await import('leaflet');
-
-			const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-			// Use provided center/zoom or calculate from markers
-			const initialBounds = markerBounds();
-			const initialCenter = center ?? initialBounds.center;
-			const initialZoom = zoom ?? initialBounds.zoom;
-
-			mapInstance = L.map(mapContainer, {
-				center: [initialCenter.lat, initialCenter.lng],
-				zoom: initialZoom,
-				scrollWheelZoom: true,
-				zoomControl: false,
-				attributionControl: true,
-				zoomAnimation: !prefersReducedMotion,
-				fadeAnimation: !prefersReducedMotion
-			});
-
-			// Add zoom control to bottom-right to avoid overlapping UI elements
-			L.control.zoom({ position: 'bottomright' }).addTo(mapInstance);
-
-			L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-				attribution:
-					'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-				maxZoom: 19
-			}).addTo(mapInstance);
-
-			// Create marker layer group
-			markerLayer = L.layerGroup().addTo(mapInstance);
-
-			map = mapInstance;
-
-			// Add initial markers
-			addMarkersToMap(filteredMarkers());
-		})();
-
-		return () => {
-			if (mapInstance) {
-				mapInstance.remove();
-				mapInstance = undefined;
-				map = undefined;
-				markerLayer = undefined;
-				markerMap = new SvelteMap();
-			}
-		};
-	});
-
-	/**
-	 * Update markers when filtered markers change
-	 */
-	$effect(() => {
-		if (map && markerLayer) {
-			addMarkersToMap(filteredMarkers());
-		}
-	});
-
-	// ==================================================
-	// FUNCTIONS - Marker management
-	// ==================================================
-
-	/**
-	 * Add markers to the map
-	 */
-	async function addMarkersToMap(markersToAdd: MapMarker[]): Promise<void> {
-		if (!map || !markerLayer) return;
-
-		const L = await import('leaflet');
-
-		// Clear existing markers
-		markerLayer.clearLayers();
-		markerMap = new SvelteMap();
-
-		// Add new markers
-		for (const markerData of markersToAdd) {
-			const leafletMarker = L.marker([markerData.position.lat, markerData.position.lng]);
-
-			// Create popup content with autoPan to ensure popup is fully visible
-			const popupContent = createPopupContent(markerData);
-			leafletMarker.bindPopup(popupContent, {
-				autoPan: true,
-				autoPanPaddingTopLeft: L.point(50, 80),
-				autoPanPaddingBottomRight: L.point(50, 50)
-			});
-
-			// Add click handler
-			leafletMarker.on('click', () => {
-				onMarkerClick?.(markerData);
-			});
-
-			// Add to layer group
-			markerLayer.addLayer(leafletMarker);
-
-			// Store reference
-			markerMap.set(markerData.id, leafletMarker);
-		}
-
-		// Fit bounds to show all markers
-		if (markersToAdd.length > 0) {
-			const bounds = L.latLngBounds(markersToAdd.map((m) => [m.position.lat, m.position.lng]));
-			map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
-		}
+<!-- Filter places or edit your own pins. Install Leaflet and copy MapBasic beside this file. -->
+<script module lang="ts">
+	export interface MapMarker {
+		id: number;
+		position: LatLng;
+		title: string;
+		description?: string;
+		category?: string;
+		/** Kept so that places saved in a database keep it. It doesn't change the pin. */
+		iconType?: 'default' | 'pin' | 'circle' | 'custom';
+		imageUrl?: string;
+		metadata?: MapMarkerMetadata;
+	}
+	export interface LatLng {
+		lat: number;
+		lng: number;
+	}
+	export interface MapMarkerMetadata {
+		address?: string;
+		phone?: string;
+		website?: string;
+		hours?: string;
+		rating?: number;
+		tags?: string[];
 	}
 
-	/**
-	 * Create popup HTML content for a marker
-	 * All user data is escaped to prevent XSS attacks
-	 */
-	function createPopupContent(markerData: MapMarker): string {
-		let content = '<div class="marker-popup">';
-
-		// Image if available - escape URL and alt text
-		if (markerData.imageUrl) {
-			content += `<img src="${escapeHtml(markerData.imageUrl)}" alt="${escapeHtml(markerData.title)}" class="popup-image" />`;
-		}
-
-		// Title - escaped
-		content += `<h3 class="popup-title">${escapeHtml(markerData.title)}</h3>`;
-
-		// Description - escaped
-		if (markerData.description) {
-			content += `<p class="popup-description">${escapeHtml(markerData.description)}</p>`;
-		}
-
-		// Metadata - all values escaped
-		if (markerData.metadata) {
-			content += '<div class="popup-metadata">';
-
-			if (markerData.metadata.address) {
-				content += `<div class="popup-meta-item"><strong>Address:</strong> ${escapeHtml(markerData.metadata.address)}</div>`;
-			}
-			if (markerData.metadata.phone) {
-				const safePhone = escapeHtml(markerData.metadata.phone);
-				content += `<div class="popup-meta-item"><strong>Phone:</strong> <a href="tel:${safePhone}">${safePhone}</a></div>`;
-			}
-			if (markerData.metadata.website) {
-				content += `<div class="popup-meta-item"><strong>Website:</strong> <a href="${escapeHtml(markerData.metadata.website)}" target="_blank" rel="noopener">Visit</a></div>`;
-			}
-			if (markerData.metadata.hours) {
-				content += `<div class="popup-meta-item"><strong>Hours:</strong> ${escapeHtml(markerData.metadata.hours)}</div>`;
-			}
-			if (markerData.metadata.rating) {
-				content += `<div class="popup-meta-item"><strong>Rating:</strong> ${Number(markerData.metadata.rating)}/5</div>`;
-			}
-
-			content += '</div>';
-		}
-
-		// Category badge - escaped
-		if (markerData.category) {
-			content += `<span class="popup-category">${escapeHtml(markerData.category)}</span>`;
-		}
-
-		content += '</div>';
-		return content;
-	}
-
-	/**
-	 * Set active category filter
-	 */
-	function setCategory(category: string | null): void {
-		activeCategory = category;
-	}
-
-	/**
-	 * Get category display label
-	 */
-	function getCategoryLabel(category: string): string {
-		return category.charAt(0).toUpperCase() + category.slice(1);
+	export interface MapMarkersProps {
+		markers?: MapMarker[];
+		center?: LatLng;
+		zoom?: number;
+		height?: number;
+		editable?: boolean;
+		showCategories?: boolean;
+		onMarkerClick?: (marker: MapMarker) => void;
 	}
 </script>
 
-<!--
-  Map Markers Container
--->
-<div class="map-markers-container" style="--map-height: {height}px">
-	<!-- Category Filter Bar -->
-	{#if showCategories && categories().length > 1}
-		<div class="filter-bar" role="group" aria-label="Filter markers by category">
-			<button
-				type="button"
-				class="filter-pill"
-				class:active={activeCategory === null}
-				onclick={() => setCategory(null)}
-				aria-pressed={activeCategory === null}
-			>
-				All ({markers.length})
-			</button>
+<script lang="ts">
+	import { SvelteMap } from 'svelte/reactivity';
+	import type { LeafletMouseEvent } from 'leaflet';
+	import MapBasic, { type MapReady } from './MapBasic.svelte';
 
-			{#each categories() as category (category)}
-				<button
-					type="button"
-					class="filter-pill"
-					class:active={activeCategory === category}
-					onclick={() => setCategory(category)}
-					aria-pressed={activeCategory === category}
-				>
-					{getCategoryLabel(category)}
-					({markers.filter((m) => m.category === category).length})
+	let {
+		markers = $bindable([]), center, zoom, height = 500,
+		editable = false, showCategories = true, onMarkerClick
+	}: MapMarkersProps = $props();
+
+	let basic = $state<MapBasic>();
+	let filter = $state('');
+	const counts = $derived.by(() => {
+		const totals = new SvelteMap<string, number>();
+		for (const { category } of markers) {
+			if (category) totals.set(category, (totals.get(category) ?? 0) + 1);
+		}
+		return totals;
+	});
+	const filters = $derived(showCategories && counts.size > 1);
+	const active = $derived(filters && counts.has(filter) ? filter : '');
+	const visible = $derived(active ? markers.filter(m => m.category === active) : markers);
+
+	// Pass Leaflet a DOM node. Place names and notes are text, even if they contain markup.
+	function popup(place: MapMarker) {
+		const box = document.createElement('div');
+		const { address, hours, rating, phone, website } = place.metadata ?? {};
+		function add(tag: string, text: string, href?: string) {
+			const row = document.createElement(tag);
+			row.textContent = text;
+			if (href) row.setAttribute('href', href);
+			box.append(row);
+		}
+		if (place.imageUrl && /^(https?:\/\/|\/(?!\/))/i.test(place.imageUrl)) {
+			const photo = document.createElement('img');
+			photo.src = place.imageUrl;
+			photo.alt = '';
+			box.append(photo);
+		}
+		add('strong', place.title);
+		if (place.description) add('p', place.description);
+		if (address) add('div', address);
+		if (hours) add('div', hours);
+		if (rating !== undefined) add('div', 'Rating: ' + rating + '/5');
+		if (phone) add('a', phone, 'tel:' + phone);
+		if (website && /^https?:\/\//i.test(website.trim())) add('a', 'Visit website', website.trim());
+		if (place.category) add('small', place.category);
+		return box;
+	}
+
+	const attach: MapReady = (map, L) => {
+		const layer = L.layerGroup().addTo(map);
+		const choose = ({ latlng }: LeafletMouseEvent) => {
+			if (editable) openForm(latlng);
+		};
+		map.on('click', choose);
+
+		// Keep the view still while editing. Fit when first shown or choosing another category.
+		let previous: string | undefined;
+		$effect(() => {
+			layer.clearLayers();
+			for (const place of visible) {
+				const pin = L.marker(place.position, {
+					title: place.title, alt: place.title, draggable: editable
+				}).addTo(layer);
+				if (!editable) pin.bindPopup(popup(place), { maxWidth: 200, maxHeight: 220 });
+				pin.on('click', () => {
+					onMarkerClick?.(place);
+					if (editable) openForm(place.position, place);
+				});
+				if (editable) {
+					pin.on('dragend', () => move(place.id, pin.getLatLng()));
+					pin.getElement()?.addEventListener('keydown', event => {
+						if (event.key === 'Enter' || event.key === ' ') {
+							event.preventDefault();
+							pin.fire('click');
+						}
+					});
+				}
+			}
+			if (visible.length && (!editable || previous !== active)) {
+				const bounds = L.latLngBounds(visible.map(m => m.position));
+				map.fitBounds(bounds, {
+					padding: [50, 50], maxZoom: 15,
+					animate: !matchMedia('(prefers-reduced-motion: reduce)').matches
+				});
+			}
+			previous = active;
+		});
+
+		return () => {
+			map.off('click', choose);
+			layer.clearLayers();
+			layer.remove();
+		};
+	};
+
+	let dialog = $state<HTMLDialogElement>();
+	let editing = $state<number>();
+	let title = $state('');
+	let description = $state('');
+	let category = $state('');
+	let position: LatLng;
+	let reposition = $state(false);
+	let addButton = $state<HTMLButtonElement>();
+	let choices = $state<HTMLSelectElement>();
+
+	function openForm({ lat, lng }: LatLng, place?: MapMarker) {
+		reposition = false;
+		position = { lat, lng };
+		editing = place?.id;
+		title = place?.title ?? '';
+		description = place?.description ?? '';
+		category = place?.category ?? active;
+		dialog?.showModal();
+	}
+
+	function move(id: number, { lat, lng }: LatLng) {
+		markers = markers.map(m => m.id === id ? { ...m, position: { lat, lng } } : m);
+	}
+
+	function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (!title.trim()) return;
+		const fields = { title: title.trim(), description: description.trim(), category: category.trim() };
+		if (editing === undefined) {
+			const id = markers.reduce((max, m) => Math.max(max, m.id), 0) + 1;
+			markers = [...markers, { id, position, ...fields }];
+		} else {
+			const target = reposition ? centre() : undefined;
+			markers = markers.map(m => m.id === editing
+				? { ...m, ...fields, position: target ? { lat: target.lat, lng: target.lng } : m.position }
+				: m);
+		}
+		if (fields.category !== active) filter = '';
+		dialog?.close();
+	}
+
+	// Arrow keys start a short pan. Freeze it before sampling the cross.
+	function centre() {
+		return basic?.getMap()?.stop().getCenter();
+	}
+
+	function useCentre() {
+		const point = centre();
+		if (!point) return;
+		openForm(point);
+	}
+
+	// A rendered pin may have been replaced while the dialog was open.
+	function returnFocus() {
+		if (document.activeElement === document.body) addButton?.focus();
+	}
+</script>
+
+<div class="map-markers-container">
+	{#if filters}
+		<div class="controls" role="group" aria-label="Filter markers by category">
+			<button type="button" aria-pressed={!active} onclick={() => filter = ''}>All ({markers.length})</button>
+			{#each [...counts.keys()].sort() as name (name)}
+				<button type="button" aria-pressed={active === name} onclick={() => filter = name}>
+					{name[0].toUpperCase() + name.slice(1)} ({counts.get(name)})
 				</button>
 			{/each}
 		</div>
 	{/if}
-
-	<!-- Marker Count Indicator -->
-	<div class="marker-count" aria-live="polite">
-		Showing {filteredMarkers().length} of {markers.length} locations
+	<p role="status">Showing {visible.length} of {markers.length} locations</p>
+	<div class="surface">
+		<MapBasic bind:this={basic} {center} {zoom} {height} onReady={attach} />
+		{#if editable}<span aria-hidden="true">+</span>{/if}
 	</div>
-
-	<!-- Map Element -->
-	<div bind:this={mapContainer} class="map-element" role="application" aria-label="Map showing locations"></div>
+	{#if editable}
+		<div class="controls">
+			<button bind:this={addButton} type="button" onclick={useCentre} disabled={!basic?.getMap()}>Add at centre</button>
+			{#if visible.length}
+				<select aria-label="Choose a pin" bind:this={choices}>
+					{#each visible as place (place.id)}<option value={place.id}>{place.title}</option>{/each}
+				</select>
+				<button type="button" onclick={() => {
+					const place = visible[choices?.selectedIndex ?? 0];
+					if (place) openForm(place.position, place);
+				}}>Edit pin</button>
+			{/if}
+		</div>
+		<dialog bind:this={dialog} aria-label="Pin details" onclose={returnFocus}>
+			<form onsubmit={save}>
+				<label>Name <input required bind:value={title} /></label>
+				<label>Notes <textarea bind:value={description}></textarea></label>
+				<label>Category <input bind:value={category} /></label>
+				{#if editing !== undefined}
+					<label><input type="checkbox" bind:checked={reposition} /> Move to map centre</label>
+				{/if}
+				<div class="controls">
+					<button type="submit" disabled={!title.trim()}>Save</button>
+					<button type="button" onclick={() => dialog?.close()}>Cancel</button>
+					{#if editing !== undefined}
+						<button type="button" onclick={() => {
+							markers = markers.filter(m => m.id !== editing);
+							dialog?.close();
+						}}>Delete pin</button>
+					{/if}
+				</div>
+			</form>
+		</dialog>
+	{/if}
 </div>
 
 <style>
-	/* ==================================================
-     Container Styles
-     ================================================== */
 	.map-markers-container {
-		position: relative;
-		width: 100%;
-		height: var(--map-height, 500px);
-		border-radius: 8px;
-		overflow: hidden;
-		background-color: #f0f0f0;
+		color-scheme: light dark;
+		--surface-pin: light-dark(#fff, #182331);
+		--edge: light-dark(#687381, #98a6bc);
+		background: var(--surface-pin);
+		color: light-dark(#17202a, #f6faff);
+		overflow-wrap: anywhere;
 	}
-
-	.map-element {
-		width: 100%;
-		height: 100%;
-	}
-
-	/* ==================================================
-     Filter Bar Styles
-     ================================================== */
-	.filter-bar {
+	:global([data-theme='light']) .map-markers-container { color-scheme: light; }
+	:global([data-theme='dark']) .map-markers-container { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .map-markers-container { color-scheme: light; }
+	.surface { position: relative; }
+	.surface span {
 		position: absolute;
-		top: 12px;
-		left: 12px;
-		right: 12px;
-		z-index: 1000;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		padding: 8px;
-		background: rgba(255, 255, 255, 0.95);
-		border-radius: 8px;
-		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+		inset: 50% auto auto 50%;
+		transform: translate(-50%, -50%);
+		font: bold 24px/1 system-ui;
+		color: #182331;
+		text-shadow: 0 0 2px white, 0 0 4px white;
+		pointer-events: none;
 	}
-
-	.filter-pill {
-		display: inline-flex;
-		align-items: center;
-		padding: 6px 12px;
-		font-size: 13px;
-		font-weight: 500;
-		color: #555;
-		background: #f0f0f0;
-		border: none;
-		border-radius: 20px;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		white-space: nowrap;
+	.surface :global(.leaflet-popup-content img) { width: 100%; max-height: 100px; object-fit: cover; }
+	.surface :global(.leaflet-popup-content a) { display: block; }
+	p { margin: 0; padding: .5rem; }
+	.controls { display: flex; flex-wrap: wrap; gap: .5rem; padding: .5rem; }
+	input, textarea, button, select {
+		font: inherit;
+		border: 1px solid var(--edge);
+		border-radius: .5rem;
+		min-height: 44px;
+		padding: .5rem;
+		max-width: 100%;
+		box-sizing: border-box;
+		color: inherit;
+		background: var(--surface-pin);
 	}
-
-	.filter-pill:hover {
-		background: #e0e0e0;
+	button, select { cursor: pointer; }
+	button[aria-pressed='true'], button[type='submit'] { background: #174fb8; color: #fff; }
+	button:disabled { opacity: .6; cursor: default; }
+	dialog {
+		background: var(--surface-pin);
+		color: inherit;
+		border: 1px solid var(--edge);
+		border-radius: .75rem;
+		margin: auto;
+		padding: 1rem;
+		width: min(22rem, 90vw);
+		box-sizing: border-box;
 	}
-
-	.filter-pill.active {
-		color: white;
-		background: #146ef5;
-	}
-
-	.filter-pill:focus {
-		outline: 2px solid #146ef5;
-		outline-offset: 2px;
-	}
-
-	/* ==================================================
-     Marker Count Indicator
-     ================================================== */
-	.marker-count {
-		position: absolute;
-		bottom: 12px;
-		left: 12px;
-		z-index: 1000;
-		padding: 6px 12px;
-		font-size: 12px;
-		color: #333;
-		background: rgba(255, 255, 255, 0.95);
-		border-radius: 4px;
-		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-	}
-
-	/* ==================================================
-     Leaflet Overrides (scoped)
-     ================================================== */
-	.map-markers-container :global(.leaflet-control-zoom) {
-		border: none !important;
-		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-		border-radius: 8px;
-		overflow: hidden;
-	}
-
-	.map-markers-container :global(.leaflet-control-zoom a) {
-		width: 36px !important;
-		height: 36px !important;
-		line-height: 36px !important;
-		font-size: 18px;
-		color: #333;
-		background: white;
-		border: none !important;
-	}
-
-	.map-markers-container :global(.leaflet-control-zoom a:hover) {
-		background: #f5f5f5;
-	}
-
-	/* Popup Styling */
-	.map-markers-container :global(.leaflet-popup-content-wrapper) {
-		border-radius: 8px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-		padding: 0;
-		overflow: hidden;
-	}
-
-	.map-markers-container :global(.leaflet-popup-content) {
-		margin: 0;
-		min-width: 200px;
-		max-width: 300px;
-	}
-
-	.map-markers-container :global(.marker-popup) {
-		padding: 0;
-	}
-
-	.map-markers-container :global(.popup-image) {
-		width: 100%;
-		height: 120px;
-		object-fit: cover;
-		display: block;
-	}
-
-	.map-markers-container :global(.popup-title) {
-		margin: 12px 16px 8px;
-		font-size: 16px;
-		font-weight: 600;
-		color: #333;
-	}
-
-	.map-markers-container :global(.popup-description) {
-		margin: 0 16px 8px;
-		font-size: 13px;
-		color: #666;
-		line-height: 1.4;
-	}
-
-	.map-markers-container :global(.popup-metadata) {
-		margin: 8px 16px;
-		padding-top: 8px;
-		border-top: 1px solid #eee;
-	}
-
-	.map-markers-container :global(.popup-meta-item) {
-		font-size: 12px;
-		color: #666;
-		margin-bottom: 4px;
-	}
-
-	.map-markers-container :global(.popup-meta-item a) {
-		color: #146ef5;
-		text-decoration: none;
-	}
-
-	.map-markers-container :global(.popup-meta-item a:hover) {
-		text-decoration: underline;
-	}
-
-	.map-markers-container :global(.popup-category) {
-		display: inline-block;
-		margin: 8px 16px 12px;
-		padding: 2px 8px;
-		font-size: 11px;
-		font-weight: 500;
-		color: #146ef5;
-		background: rgba(20, 110, 245, 0.1);
-		border-radius: 4px;
-		text-transform: capitalize;
-	}
-
-	/* ==================================================
-     Responsive Adjustments
-     ================================================== */
-	@media (max-width: 600px) {
-		.filter-bar {
-			padding: 6px;
-			gap: 6px;
-		}
-
-		.filter-pill {
-			padding: 4px 10px;
-			font-size: 12px;
-		}
-	}
-
-	/* ==================================================
-     Reduced Motion Support
-     ================================================== */
-	@media (prefers-reduced-motion: reduce) {
-		.filter-pill {
-			transition: none;
-		}
-	}
+	dialog::backdrop { background: #07162c88; }
+	dialog .controls { padding: 0; }
+	input[type="checkbox"] { vertical-align: middle; margin: 0; }
+	input:not([type="checkbox"]), textarea { width: 100%; display: block; margin-bottom: .75rem; }
 </style>
-

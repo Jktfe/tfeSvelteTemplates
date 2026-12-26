@@ -1,159 +1,93 @@
-# Tooltip — Technical Logic Explainer
+# Tooltip
 
 ## What Does It Do? (Plain English)
 
-Wraps any trigger element — a button, link, or icon — and shows a small floating panel of helpful text when the user hovers over it or focuses it with the keyboard. The panel has an arrow pointing back at the trigger, so the connection is unambiguous even when several tooltips are visible. Press Escape (or move the pointer away) and it disappears.
-
-Think of it as a labelled sticky note that appears just long enough to answer "what does this do?" then steps out of the way. Crucially, it works for keyboard users too — focus alone triggers it, not just mouse hover.
+Shows a short hint next to a button, link or field when someone hovers over it or reaches it with the Tab key. Use it for extra detail, such as a keyboard shortcut. Do not put anything essential in it, because people can miss it.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  visible    = false
-  showTimer  = null
-  hideTimer  = null
-  tooltipId  = id ?? auto-generated
-
-events:
-  on pointer enter trigger:
-    cancel hideTimer
-    schedule showTimer = after showDelay → visible = true
-
-  on pointer leave trigger:
-    cancel showTimer
-    schedule hideTimer = after hideDelay → visible = false
-
-  on focus trigger:                      // keyboard / programmatic
-    visible = true (immediate, no delay)
-
-  on blur trigger:
-    visible = false (immediate)
-
-  on keydown Escape (anywhere on trigger or tooltip):
-    visible = false
-    cancel both timers
-
-derived markup:
-  trigger gets   aria-describedby = tooltipId   (only when visible)
-  tooltip body   role="tooltip" id=tooltipId    (only mounted when visible)
-                                                 positioned by placement prop
+on hover or keyboard focus, open the tip
+when both have gone, or on Escape, close it
+CSS waits for the delay, then fades the tip in
+CSS places it beside the button, and flips it if there is no room
 ```
 
-The trigger is wrapped in a positioned wrapper; the tooltip is an absolutely-positioned sibling, so it floats out of normal flow without affecting layout. The CSS arrow is a triangle drawn with `border` tricks on a pseudo-element — no SVG, no extra DOM.
+## The Core Concept: The browser does the hard parts
 
-## Positioning Algorithm
+Tooltips used to need a lot of JavaScript: timers for the delay, measuring to find a position, and more measuring to stay on screen. Three newer browser features replace all of it.
 
-Placement is purely declarative — the `placement` prop selects one of four pre-baked CSS rules. Each sets the tooltip's `top`/`bottom`/`left`/`right` relative to the wrapper, plus a `transform` to centre on the cross-axis:
+- **`popover`** lifts the tip into the "top layer", above everything else on the page. A parent with `overflow: hidden` cannot cut it off, and you never need a big `z-index`.
+- **Anchor positioning** ties the tip to its button. `position-area: top` means "sit above it". `position-try-fallbacks: flip-block` means "if that does not fit, try the other side".
+- **CSS transitions** wait before they start. The show delay is a `transition-delay`, so there are no timers to start, cancel or clean up. The popover closes once the fade has finished, so the tip stays in place while it fades.
 
+## Recipes
+
+A keyboard shortcut:
+
+```svelte
+<Tooltip>
+	{#snippet tip()}Save <kbd>Ctrl S</kbd>{/snippet}
+	<button>Save</button>
+</Tooltip>
 ```
-placement = 'top'     bottom: 100%; left: 50%;  transform: translate(-50%, -8px);
-placement = 'bottom'  top: 100%;    left: 50%;  transform: translate(-50%,  8px);
-placement = 'left'    right: 100%;  top: 50%;   transform: translate(-8px, -50%);
-placement = 'right'   left: 100%;   top: 50%;   transform: translate( 8px, -50%);
-```
 
-The `8px` offset gives the arrow room between trigger and body. The arrow itself is a `::after` pseudo-element on `.tooltip-body`; its `border-color` is set so three sides are transparent and the fourth points back at the trigger.
-
-This is deliberately *static positioning* — no Floating UI, no popper, no auto-flip on viewport edges. Trade-off: at the screen's literal corners, a tooltip can clip. We accept this for a 2KB component; pages where edge-clipping matters should use a Floating UI integration or `MorphingDialog` instead.
-
-## Accessibility Deep-Dive
-
-Three architectural choices make this work for screen-reader and keyboard users:
-
-1. **`aria-describedby`, not `aria-labelledby`.** The trigger keeps its own accessible name (its visible label or `aria-label`). The tooltip is supplemental — answering "any extra detail?" — which is exactly what `describedby` semantics carry.
-
-2. **Focus triggers, not just hover.** The same handlers that fire on `pointerenter` / `pointerleave` also fire on `focus` / `blur`. A keyboard user tabbing to the trigger sees the tooltip; a mouse user hovering sees the same thing.
-
-3. **Escape closes everywhere.** Even if focus is *inside* the tooltip body (rich `tip` snippet with a link), Escape clears `visible` immediately and cancels any pending show timer. Matches modal-dismissal expectations.
-
-The tooltip element is **only mounted** when `visible === true` — it doesn't sit in the DOM with `display: none`. That keeps the screen-reader tree small and avoids stale `aria-describedby` references when the tooltip isn't being shown.
-
-## CSS Animation Strategy
-
-A short `transform` + `opacity` fade frames the appearance. Pure CSS — no JS animation library:
+Your own colours, for every tooltip inside an element:
 
 ```css
-.tooltip-body {
-  opacity: 0;
-  transform: translate(...) scale(0.96);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-.tooltip-body[data-visible='true'] {
-  opacity: 1;
-  transform: translate(...) scale(1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tooltip-body { transition: none; }
+.toolbar {
+	--tooltip-bg: #1e3a8a;
+	--tooltip-fg: white;
 }
 ```
 
-`scale(0.96) → scale(1)` is too small to read as motion but lifts the body subtly off the trigger — the eye reads it as "popping forward". `transform` + `opacity` are compositor-only, so the animation can't trigger layout.
+## Browser Support
+
+Anchor positioning reached the last of the main browsers in December 2026. Older browsers still show every tip, more simply:
+
+- **With `popover` but no anchor positioning:** a caption at the bottom of the screen.
+- **With neither:** just above the button. A parent with `overflow: hidden` can cut it off.
 
 ## State Flow Diagram
 
-```
-                ┌────────────────┐
-                │     hidden     │  ← initial
-                │  visible=false │
-                └──┬───────────┬─┘
-                   │           │
-      hover / focus│           │ (hideTimer fires)
-                   ▼           │
-              ┌──────────┐     │
-              │ pending  │     │
-              │ showTimer│     │
-              └────┬─────┘     │
-                   │ delay     │
-                   ▼           │
-              ┌─────────────┐  │
-              │   visible   │──┘
-              │ aria-       │
-              │ describedby │
-              └─────┬───────┘
-                    │ leave / blur / Esc
-                    ▼
-                hideTimer  →  hidden
+```mermaid
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Waiting : hover or focus
+    Waiting --> Closed : leave before the delay ends
+    Waiting --> Open : delay ends
+    Open --> Closed : neither hovered nor focused, or Escape
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `text` | `string` | `''` | Plain-text tooltip body. Ignored if `tip` snippet is supplied. |
-| `placement` | `'top' \| 'right' \| 'bottom' \| 'left'` | `'top'` | Side of the trigger the tooltip sits on. |
-| `showDelay` | `number` | `200` | Milliseconds before showing on hover. Focus is always immediate. |
-| `hideDelay` | `number` | `0` | Milliseconds before hiding after leave. Useful when the tooltip body is interactive. |
-| `id` | `string` | auto | Custom id for the tooltip element (auto-generated otherwise — used for `aria-describedby`). |
-| `class` | `string` | `''` | Extra classes appended to the wrapper. |
-| `children` | `Snippet` | required | The trigger element to wrap. |
-| `tip` | `Snippet` | — | Rich-content body (overrides `text`). Use for inline `<strong>`, `<kbd>`, etc. |
+| --- | --- | --- | --- |
+| `text` | `string` | `''` | The hint, as plain text. |
+| `tip` | `Snippet` | None | The hint as markup. Used instead of `text`. |
+| `placement` | `'top' \| 'right' \| 'bottom' \| 'left'` | `'top'` | Preferred side. It flips if there is no room. |
+| `showDelay` | `number` | `200` | Wait before showing, in milliseconds. |
+| `hideDelay` | `number` | `0` | Wait before hiding, in milliseconds. |
+| `id` | `string` | Generated | The tip's `id`. |
+| `class` | `string` | None | Extra classes on the wrapper. |
+| `children` | `Snippet` | None | The button, link or field to describe. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| Trigger sits at the right or bottom edge of the viewport | Tooltip may clip outside the viewport. Use a different `placement` or wrap in a container with `overflow: visible` — this component does not auto-flip. |
-| User has `prefers-reduced-motion: reduce` | The fade/scale transition is dropped; show/hide becomes an instant swap. |
-| User hovers the trigger and quickly tabs away | Hover handler cleared on blur; tooltip never appears. No flash. |
-| User focuses the trigger and immediately presses Escape | `visible` flips to `false`, both timers cancelled. Trigger keeps focus. |
-| Tooltip body itself contains a focusable element (rich `tip`) | Tab moves into the body. Blur on the trigger doesn't fire while focus is inside, so `hideDelay > 0` is required to let the user move there. |
-| Multiple Tooltips on one page | Each gets its own auto-generated `id`. `aria-describedby` references are unique. |
-| Trigger removed from DOM while tooltip is visible | Tooltip unmounts with the wrapper; no orphaned panel. |
-| Page navigates while a tooltip is open | SvelteKit unmounts the route; the tooltip goes with it. |
+- **Icon-only buttons** still need their own `aria-label`. The tooltip adds a description; it does not name the button.
+- **Disabled buttons** cannot be reached with Tab, so keyboard users will not see their tooltip.
+- **Touch screens** have no hover, so a quick tap does not show the tip. This is why it must never hold anything essential.
+- **Clicking with a mouse** does not pin the tip open. Only keyboard focus keeps it there after the pointer leaves.
+- **Moving onto the tip** keeps it open, so people using screen magnifiers can read all of it.
+- **Reduced motion** removes the fade and keeps the delay.
+- **No little arrow.** An arrow would point the wrong way whenever the tip flips.
 
 ## Dependencies
 
-- **Svelte 5.x** — runes (`$state`, `$derived`) and snippets are core to the implementation.
-- Zero external dependencies — pure CSS for panel, arrow, and animation.
+None beyond Svelte 5.
 
 ## File Structure
 
-```
-src/lib/components/Tooltip.svelte         # implementation
-src/lib/components/Tooltip.md             # this file (rendered inside ComponentPageShell)
-src/lib/components/Tooltip.test.ts        # unit tests
-src/routes/tooltip/+page.svelte           # demo page
-docs/THEMING.md                           # the (0,2,0) specificity override mechanism
-```
+- `src/lib/components/Tooltip.svelte` is the component. Copy this one file.
+- `src/lib/components/Tooltip.test.ts` checks the wiring.
+- `tests/tooltip.spec.ts` checks placement in a real browser.

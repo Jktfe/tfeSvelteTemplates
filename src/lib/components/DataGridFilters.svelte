@@ -1,558 +1,315 @@
 <!--
-/**
- * DataGridFilters Component - Advanced filtering interface for DataGrid
- *
- * Provides a comprehensive filtering UI with:
- * - Department multi-select
- * - Status multi-select
- * - Salary range slider
- * - Hire date range picker
- * - Active filter count badge
- * - Clear all filters button
- * - Collapsible panel
- *
- * This component demonstrates:
- * - Complex state management with Svelte 5 runes
- * - Derived reactive computations
- * - Form control accessibility
- * - Responsive design patterns
- *
- * @component DataGridFilters
- * @example
- * ```svelte
- * <DataGridFilters
- *   departments={['Engineering', 'Sales', 'Marketing']}
- *   statuses={['active', 'on-leave', 'inactive']}
- *   salaryRange={{ min: 30000, max: 150000 }}
- *   onFiltersChange={(filters) => console.log(filters)}
- * />
- * ```
- */
+  DataGridFilters — a panel of filters for a table of staff.
+
+  It doesn't filter anything itself. It tells your page what people asked for,
+  and your page decides which rows to show.
+
+  It has ticks for departments and statuses, a range of salaries, and a range of
+  hire dates. For another kind of table, change those four to suit it.
+
+  No dependencies beyond Svelte 5.
+  Start with:
+    <DataGridFilters departments={['Kitchen', 'Reception']} onFiltersChange={(filters) => …} />
 -->
-
-<script lang="ts">
-	import type { DataGridFilterValues } from '$lib/types';
-
-	/**
-	 * Component Props
-	 */
-	interface Props {
-		/** Available department options */
-		departments?: string[];
-		/** Available status options */
-		statuses?: string[];
-		/** Salary range boundaries */
-		salaryRange?: { min: number; max: number };
-		/** Initial expanded state */
-		initiallyExpanded?: boolean;
-		/** Callback when filters change */
-		onFiltersChange?: (filters: DataGridFilterValues) => void;
+<script lang="ts" module>
+	export interface DataGridFilterValues {
+		/** The ones that are ticked. An empty list means any of them will do. */
+		departments: string[];
+		statuses: string[];
+		/** With no limit, these are -Infinity and Infinity, so "more than" and "less than" still work. */
+		salaryMin: number;
+		salaryMax: number;
+		/** Such as '2026-06-15', or '' for any day. */
+		hireDateFrom: string;
+		hireDateTo: string;
 	}
 
+	export interface DataGridFiltersProps {
+		departments?: string[];
+		statuses?: string[];
+		/** The lowest and highest salaries that the sliders reach. */
+		salaryRange?: { min: number; max: number };
+		/** How far one step of a slider goes. */
+		salaryStep?: number;
+		/** Whether the panel is open. */
+		open?: boolean;
+		/** Gets the filters when the page loads, and each time they change. */
+		onFiltersChange?: (filters: DataGridFilterValues) => void;
+	}
+</script>
+
+<script lang="ts">
 	let {
 		departments = [],
 		statuses = [],
 		salaryRange = { min: 30000, max: 150000 },
-		initiallyExpanded = false,
+		salaryStep = 5000,
+		open = $bindable(false),
 		onFiltersChange
-	}: Props = $props();
+	}: DataGridFiltersProps = $props();
 
-	/**
-	 * Filter state
-	 * Tracks all active filter values
-	 */
-	/* svelte-ignore state_referenced_locally */
-	let filters = $state<DataGridFilterValues>({
+	const everyone = (): DataGridFilterValues => ({
 		departments: [],
 		statuses: [],
-		salaryMin: salaryRange.min,
-		salaryMax: salaryRange.max,
+		salaryMin: -Infinity,
+		salaryMax: Infinity,
 		hireDateFrom: '',
 		hireDateTo: ''
 	});
 
-	/**
-	 * UI state
-	 */
-	/* svelte-ignore state_referenced_locally */
-	let isExpanded = $state(initiallyExpanded);
+	let filters = $state(everyone());
 
-	/**
-	 * Count active filters for badge display
-	 * A filter is "active" if it differs from the default/empty state
-	 */
-	let activeFilterCount = $derived(() => {
-		let count = 0;
-		if (filters.departments.length > 0) count++;
-		if (filters.statuses.length > 0) count++;
-		if (filters.salaryMin !== salaryRange.min || filters.salaryMax !== salaryRange.max) count++;
-		if (filters.hireDateFrom || filters.hireDateTo) count++;
-		return count;
+	/** How many of the four filters are in use. */
+	const inUse = $derived(
+		[
+			filters.departments.length,
+			filters.statuses.length,
+			filters.salaryMin > -Infinity || filters.salaryMax < Infinity,
+			filters.hireDateFrom || filters.hireDateTo
+		].filter(Boolean).length
+	);
+
+	// A snapshot is a plain copy, so your page can't change our filters by accident.
+	$effect(() => onFiltersChange?.($state.snapshot(filters)));
+
+	let summary: HTMLElement;
+	function clearAll() {
+		filters = everyone();
+		summary.focus(); // The button is about to go, and the keyboard needs somewhere to be.
+	}
+
+	// A slider at its end means "no limit". The two can't cross, as each pushes the other along.
+	function setLowest(salary: number) {
+		filters.salaryMin = salary <= salaryRange.min ? -Infinity : salary;
+		if (salary > filters.salaryMax) setHighest(salary);
+	}
+	function setHighest(salary: number) {
+		// If the steps don't fit the range exactly, the last one stops a little short of the end.
+		filters.salaryMax = salary > salaryRange.max - salaryStep ? Infinity : salary;
+		if (salary < filters.salaryMin) setLowest(salary);
+	}
+
+	// Dates push each other too, but only once you leave the box. While someone types 2026,
+	// the year is 0002 for a moment.
+	const wrongWayRound = () => filters.hireDateFrom && filters.hireDateTo && filters.hireDateFrom > filters.hireDateTo;
+
+	// A finger moves a slider as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put both sliders back where they were.
+	let before = { salaryMin: 0, salaryMax: 0 };
+	const remember = () => (before = { salaryMin: filters.salaryMin, salaryMax: filters.salaryMax });
+	const putBack = () => Object.assign(filters, before);
+
+	const money = (amount: number) => (Number.isFinite(amount) ? `£${amount.toLocaleString('en-GB')}` : 'no limit');
+
+	const salaries = $derived.by(() => {
+		const { salaryMin, salaryMax } = filters;
+		if (salaryMin === -Infinity && salaryMax === Infinity) return 'Any salary';
+		if (salaryMax === Infinity) return `${money(salaryMin)} or more`;
+		if (salaryMin === -Infinity) return `Up to ${money(salaryMax)}`;
+		return `${money(salaryMin)} to ${money(salaryMax)}`;
 	});
-
-	/**
-	 * Notify parent component when filters change
-	 */
-	$effect(() => {
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const _ = JSON.stringify(filters);
-		if (onFiltersChange) {
-			onFiltersChange(filters);
-		}
-	});
-
-	/**
-	 * Toggle department filter
-	 * @param dept - Department to toggle
-	 */
-	function toggleDepartment(dept: string) {
-		const index = filters.departments.indexOf(dept);
-		if (index === -1) {
-			filters.departments = [...filters.departments, dept];
-		} else {
-			filters.departments = filters.departments.filter((d) => d !== dept);
-		}
-	}
-
-	/**
-	 * Toggle status filter
-	 * @param status - Status to toggle
-	 */
-	function toggleStatus(status: string) {
-		const index = filters.statuses.indexOf(status);
-		if (index === -1) {
-			filters.statuses = [...filters.statuses, status];
-		} else {
-			filters.statuses = filters.statuses.filter((s) => s !== status);
-		}
-	}
-
-	/**
-	 * Clear all filters and reset to defaults
-	 */
-	function clearAllFilters() {
-		filters = {
-			departments: [],
-			statuses: [],
-			salaryMin: salaryRange.min,
-			salaryMax: salaryRange.max,
-			hireDateFrom: '',
-			hireDateTo: ''
-		};
-	}
-
-	/**
-	 * Format salary for display (with commas and £)
-	 */
-	function formatSalary(value: number): string {
-		return `£${value.toLocaleString('en-GB')}`;
-	}
 </script>
 
-<div class="filters-container">
-	<!-- Filter Header -->
-	<div class="filters-header">
-		<button
-			class="expand-button"
-			onclick={() => isExpanded = !isExpanded}
-			aria-expanded={isExpanded}
-			aria-controls="filter-panel"
-		>
-			<span class="expand-icon" aria-hidden="true">
-				{isExpanded ? '▼' : '▶'}
-			</span>
-			<span class="filter-title">
-				Filters
-				{#if activeFilterCount() > 0}
-					<span class="filter-badge" aria-label="{activeFilterCount()} active filters">
-						{activeFilterCount()}
-					</span>
-				{/if}
-			</span>
-		</button>
+<div class="data-filters">
+	<details bind:open>
+		<summary bind:this={summary}>
+			Filters
+			{#if inUse}<span class="in-use">{inUse} in use</span>{/if}
+		</summary>
 
-		{#if activeFilterCount() > 0}
-			<button
-				class="clear-button"
-				onclick={clearAllFilters}
-				aria-label="Clear all filters"
-			>
-				Clear All
-			</button>
-		{/if}
-	</div>
-
-	<!-- Filter Panel (Collapsible) -->
-	{#if isExpanded}
-		<div class="filters-panel" id="filter-panel">
-			<!-- Department Filter -->
-			{#if departments.length > 0}
-				<div class="filter-group">
-					<!-- This label is a group heading, not associated with a single control. ARIA labels on children provide accessibility. -->
-					<!-- svelte-ignore a11y_label_has_associated_control -->
-					<label class="filter-label">Department</label>
-					<div class="checkbox-group" role="group" aria-label="Department filters">
-						{#each departments as dept (dept)}
-							<label class="checkbox-label">
-								<input
-									type="checkbox"
-									checked={filters.departments.includes(dept)}
-									onchange={() => toggleDepartment(dept)}
-								/>
-								<span>{dept}</span>
-							</label>
-						{/each}
-					</div>
-				</div>
+		<div class="panel">
+			{#if departments.length}
+				<fieldset>
+					<legend>Department</legend>
+					{#each departments as choice (choice)}
+						<label><input type="checkbox" value={choice} bind:group={filters.departments} /> {choice}</label>
+					{/each}
+				</fieldset>
 			{/if}
 
-			<!-- Status Filter -->
-			{#if statuses.length > 0}
-				<div class="filter-group">
-					<!-- This label is a group heading, not associated with a single control. ARIA labels on children provide accessibility. -->
-					<!-- svelte-ignore a11y_label_has_associated_control -->
-					<label class="filter-label">Status</label>
-					<div class="checkbox-group" role="group" aria-label="Status filters">
-						{#each statuses as status (status)}
-							<label class="checkbox-label">
-								<input
-									type="checkbox"
-									checked={filters.statuses.includes(status)}
-									onchange={() => toggleStatus(status)}
-								/>
-								<span class="status-text">{status}</span>
-							</label>
-						{/each}
-					</div>
-				</div>
+			{#if statuses.length}
+				<fieldset>
+					<legend>Status</legend>
+					{#each statuses as choice (choice)}
+						<label><input type="checkbox" value={choice} bind:group={filters.statuses} /> {choice}</label>
+					{/each}
+				</fieldset>
 			{/if}
 
-			<!-- Salary Range Filter -->
-			<div class="filter-group">
-				<!-- This label is a group heading for salary range inputs. Individual controls have their own labels. -->
-				<!-- svelte-ignore a11y_label_has_associated_control -->
-				<label class="filter-label">
-					Salary Range: {formatSalary(filters.salaryMin)} - {formatSalary(filters.salaryMax)}
+			<fieldset>
+				<legend>{salaries}</legend>
+				<label>
+					Lowest salary
+					<input
+						type="range"
+						min={salaryRange.min}
+						max={salaryRange.max}
+						step={salaryStep}
+						aria-valuetext={money(filters.salaryMin)}
+						value={Math.max(filters.salaryMin, salaryRange.min)}
+						oninput={(event) => setLowest(event.currentTarget.valueAsNumber)}
+						onpointerdown={remember}
+						onpointercancel={putBack}
+					/>
 				</label>
-				<div class="range-inputs">
-					<div class="range-input-wrapper">
-						<label for="salary-min" class="range-label">Min</label>
-						<input
-							id="salary-min"
-							type="range"
-							min={salaryRange.min}
-							max={salaryRange.max}
-							step="5000"
-							bind:value={filters.salaryMin}
-							aria-label="Minimum salary"
-						/>
-						<span class="range-value">{formatSalary(filters.salaryMin)}</span>
-					</div>
-					<div class="range-input-wrapper">
-						<label for="salary-max" class="range-label">Max</label>
-						<input
-							id="salary-max"
-							type="range"
-							min={salaryRange.min}
-							max={salaryRange.max}
-							step="5000"
-							bind:value={filters.salaryMax}
-							aria-label="Maximum salary"
-						/>
-						<span class="range-value">{formatSalary(filters.salaryMax)}</span>
-					</div>
-				</div>
-			</div>
+				<label>
+					Highest salary
+					<input
+						type="range"
+						min={salaryRange.min}
+						max={salaryRange.max}
+						step={salaryStep}
+						aria-valuetext={money(filters.salaryMax)}
+						value={Math.min(filters.salaryMax, salaryRange.max)}
+						oninput={(event) => setHighest(event.currentTarget.valueAsNumber)}
+						onpointerdown={remember}
+						onpointercancel={putBack}
+					/>
+				</label>
+			</fieldset>
 
-			<!-- Hire Date Range Filter -->
-			<div class="filter-group">
-				<!-- This label is a group heading for date range inputs. Individual controls have their own labels. -->
-				<!-- svelte-ignore a11y_label_has_associated_control -->
-				<label class="filter-label">Hire Date Range</label>
-				<div class="date-inputs">
-					<div class="date-input-wrapper">
-						<label for="date-from" class="date-label">From</label>
-						<input
-							id="date-from"
-							type="date"
-							bind:value={filters.hireDateFrom}
-							aria-label="Hire date from"
-						/>
-					</div>
-					<div class="date-input-wrapper">
-						<label for="date-to" class="date-label">To</label>
-						<input
-							id="date-to"
-							type="date"
-							bind:value={filters.hireDateTo}
-							aria-label="Hire date to"
-						/>
-					</div>
-				</div>
-			</div>
+			<fieldset>
+				<legend>Hired</legend>
+				<label>
+					From
+					<input
+						type="date"
+						max={filters.hireDateTo}
+						bind:value={filters.hireDateFrom}
+						onblur={() => wrongWayRound() && (filters.hireDateTo = filters.hireDateFrom)}
+					/>
+				</label>
+				<label>
+					To
+					<input
+						type="date"
+						min={filters.hireDateFrom}
+						bind:value={filters.hireDateTo}
+						onblur={() => wrongWayRound() && (filters.hireDateFrom = filters.hireDateTo)}
+					/>
+				</label>
+			</fieldset>
 		</div>
+	</details>
+
+	{#if inUse}
+		<button type="button" onclick={clearAll}>Clear all</button>
 	{/if}
 </div>
 
 <style>
-	/**
-	 * Filter Container Styles
-	 */
-	.filters-container {
-		background: white;
-		border: 1px solid #e5e7eb;
-		border-radius: 8px;
-		margin-bottom: 1.5rem;
-		overflow: hidden;
-	}
-
-	/* Filter Header */
-	.filters-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding: 1rem 1.25rem;
-		border-bottom: 1px solid #e5e7eb;
-	}
-
-	.expand-button {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		background: none;
-		border: none;
-		font-size: 1rem;
-		font-weight: 600;
-		color: #1f2937;
-		cursor: pointer;
-		padding: 0;
-		transition: color 0.2s;
-	}
-
-	.expand-button:hover {
-		color: #146ef5;
-	}
-
-	.expand-icon {
-		font-size: 0.75rem;
-		transition: transform 0.2s;
-	}
-
-	.filter-title {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.filter-badge {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 1.5rem;
-		height: 1.5rem;
-		padding: 0 0.5rem;
-		background: #146ef5;
-		color: white;
-		border-radius: 12px;
-		font-size: 0.75rem;
-		font-weight: 600;
-	}
-
-	.clear-button {
-		padding: 0.5rem 1rem;
-		background: #f3f4f6;
-		border: 1px solid #d1d5db;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		font-weight: 500;
-		color: #374151;
-		cursor: pointer;
-		transition: all 0.2s;
-	}
-
-	.clear-button:hover {
-		background: #e5e7eb;
-		border-color: #9ca3af;
-	}
-
-	/* Filter Panel */
-	.filters-panel {
-		padding: 1.5rem 1.25rem;
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-		gap: 1.5rem;
-		animation: slideDown 0.2s ease-out;
-	}
-
-	@keyframes slideDown {
-		from {
-			opacity: 0;
-			transform: translateY(-10px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
-	}
-
-	/* Filter Group */
-	.filter-group {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-
-	.filter-label {
-		font-size: 0.875rem;
-		font-weight: 600;
-		color: #374151;
-		margin-bottom: 0.25rem;
-	}
-
-	/* Checkbox Group */
-	.checkbox-group {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.checkbox-label {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.875rem;
-		color: #4b5563;
-		cursor: pointer;
-		transition: color 0.2s;
-	}
-
-	.checkbox-label:hover {
-		color: #1f2937;
-	}
-
-	.checkbox-label input[type='checkbox'] {
-		width: 1rem;
-		height: 1rem;
-		border: 2px solid #d1d5db;
-		border-radius: 4px;
-		cursor: pointer;
-	}
-
-	.checkbox-label input[type='checkbox']:checked {
-		accent-color: #146ef5;
-	}
-
-	.status-text {
-		text-transform: capitalize;
-	}
-
-	/* Range Inputs */
-	.range-inputs {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.range-input-wrapper {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.range-label {
-		font-size: 0.8125rem;
-		font-weight: 500;
-		color: #6b7280;
-	}
-
-	input[type='range'] {
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.data-filters {
+		color-scheme: light dark;
+		--accent: var(--filters-color, light-dark(#175dcc, #80b8ff));
+		--paper: light-dark(white, #1f2937);
+		--line: light-dark(#8a8a99, #77778c);
+		position: relative;
+		container-type: inline-size; /* For the small-space rule further down. */
+		box-sizing: border-box;
 		width: 100%;
-		height: 6px;
-		background: #e5e7eb;
-		border-radius: 3px;
-		outline: none;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		background: var(--paper);
+		color: light-dark(#1f2937, #f9fafb);
+		overflow-wrap: anywhere; /* Long words break when the text is large. */
+		accent-color: var(--accent); /* Colours the ticks and the sliders. */
+	}
+	:global([data-theme='light']) .data-filters {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .data-filters {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .data-filters {
+		color-scheme: light;
+	}
+
+	summary {
+		padding: 1rem;
+		padding-inline-end: 7rem; /* Room for "Clear all". */
+		border-radius: inherit;
+		font-weight: 700;
 		cursor: pointer;
 	}
+	.in-use {
+		display: inline-block;
+		margin-inline-start: 0.25rem;
+		padding: 0.1rem 0.6rem;
+		border-radius: 1rem;
+		background: var(--accent);
+		color: var(--paper);
+		font-size: 0.8rem;
+	}
 
-	input[type='range']::-webkit-slider-thumb {
-		appearance: none;
-		width: 18px;
-		height: 18px;
-		background: #146ef5;
-		border-radius: 50%;
+	/* This sits next to the summary, not inside it, as a button in a button confuses screen readers. */
+	button {
+		position: absolute;
+		top: 0.6rem;
+		inset-inline-end: 0.75rem;
+		padding: 0.35rem 0.75rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-size: 0.9rem;
 		cursor: pointer;
-		transition: background 0.2s;
 	}
-
-	input[type='range']::-webkit-slider-thumb:hover {
-		background: #0f5fd4;
+	button:hover {
+		background: color-mix(in srgb, var(--accent) 20%, transparent);
 	}
-
-	input[type='range']::-moz-range-thumb {
-		width: 18px;
-		height: 18px;
-		background: #146ef5;
-		border: none;
-		border-radius: 50%;
-		cursor: pointer;
-		transition: background 0.2s;
-	}
-
-	input[type='range']::-moz-range-thumb:hover {
-		background: #0f5fd4;
-	}
-
-	.range-value {
-		font-size: 0.875rem;
-		font-weight: 600;
-		color: #146ef5;
-	}
-
-	/* Date Inputs */
-	.date-inputs {
-		display: flex;
-		gap: 1rem;
-	}
-
-	.date-input-wrapper {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.date-label {
-		font-size: 0.8125rem;
-		font-weight: 500;
-		color: #6b7280;
-	}
-
-	input[type='date'] {
-		padding: 0.5rem;
-		border: 1px solid #d1d5db;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		color: #374151;
-		transition: border-color 0.2s;
-	}
-
-	input[type='date']:focus {
-		outline: none;
-		border-color: #146ef5;
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.1);
-	}
-
-	/* Responsive Design */
-	@media (max-width: 768px) {
-		.filters-panel {
-			grid-template-columns: 1fr;
+	/* With no room beside the title, "Clear all" goes underneath. */
+	@container (width < 14em) {
+		summary {
+			padding-inline-end: 1rem;
 		}
-
-		.date-inputs {
-			flex-direction: column;
+		button {
+			position: static;
+			margin: 0 1rem 1rem;
 		}
+	}
+	:is(summary, button, input):focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.panel {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+		gap: 1.25rem;
+		padding: 0.5rem 1rem 1.25rem;
+	}
+	fieldset {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+	legend {
+		margin-bottom: 0.5rem;
+		padding: 0;
+		font-weight: 700;
+	}
+	label {
+		display: block;
+		margin-bottom: 0.5rem;
+	}
+
+	[type='range'],
+	[type='date'] {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		margin: 0.25rem 0 0;
+	}
+	[type='date'] {
+		min-width: 0;
+		padding: 0.35rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
 	}
 </style>
-
-<!-- Claude is happy that this file is mint. Signed off 19.11.25. -->
-

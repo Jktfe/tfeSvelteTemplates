@@ -4,238 +4,111 @@
 	import DatabaseStatus from '$lib/components/DatabaseStatus.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import type { PageData } from './$types';
-	import type { Card } from '$lib/types';
 
 	let { data }: { data: PageData } = $props();
-
 	const shell = catalogShellPropsForSlug('/cardstack')!;
-
-	// A trimmed three-card subset for the narrow stack — keeps the layout
-	// readable in a 600px container without overflow.
-	const trio: Card[] = $derived((data.cards ?? []).slice(0, 3));
-
-	// A single card to verify the component degrades gracefully when the
-	// caller only has one item to show (no fan, just the centred card).
-	const solo: Card[] = $derived((data.cards ?? []).slice(0, 1));
-
-	// Portrait sample: tall, narrow cards with hand-picked photography that
-	// flatters a 240×420 frame. We pull from the loaded cards so titles match
-	// whatever data source is active (DB or fallback).
-	const portrait: Card[] = $derived(
-		(data.cards ?? []).slice(0, 4).map((c) => ({
-			...c
-		}))
-	);
-
-	const usageSnippet = `<script>
-  import CardStack from '$lib/components/CardStack.svelte';
-
-  const cards = [
-    { image: '/path/to/image.jpg', title: 'Card Title', content: 'Card description' },
-    // ...more cards
-  ];
-</${'script'}>
-
-<CardStack {cards} cardWidth={350} cardHeight={450} />
-
-<!-- Keyboard: Arrow keys navigate, Escape deselects -->
-<!-- Mobile: swipe left/right to navigate -->`;
-
+	const trio = $derived(data.cards.slice(0, 3));
 	const codeExplanation =
-		'CardStack arranges cards in a horizontal overlapping row. Hover detects entry direction and lifts each card outward; click selects and reveals it fully. Arrow keys, swipe gestures and prefers-reduced-motion are all wired in scoped CSS — no animation library required.';
+		'Each print gets a slot in the fan. Selecting a print gives it the front slot and reveals its caption. CSS fits the pile to its container and removes the transitions when reduced motion is on.';
 </script>
 
 <svelte:head>
 	<title>CardStack — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Interactive horizontal card stack for Svelte 5 with hover, swipe and keyboard support."
-	/>
+	<meta name="description" content="A fan of photo prints with hover, touch and keyboard controls." />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	{usageSnippet}
-	{codeExplanation}
-	tags={['Svelte 5', 'Hover', 'Swipe', 'Keyboard', 'Theme-aware']}
->
-	{#snippet demo()}
-		<div class="cs-status">
-			<DatabaseStatus
-				usingDatabase={data.usingDatabase}
-				source={data.dataSource}
-				message={data.dataSourceMessage}
-			/>
-		</div>
-
-		<section class="cs-section">
-			<header class="cs-section__header">
-				<h3>Default — full width, right reveal</h3>
-				<p>The flagship configuration: cards splay rightward as you hover left to right.</p>
-			</header>
-			<div class="cs-stage">
+<div class="cardstack-showcase">
+	<ComponentPageShell
+		{...shell.props}
+		{codeExplanation}
+		tags={['Svelte 5', 'Touch', 'Keyboard']}
+	>
+		{#snippet demo()}
+			<section class="prints">
 				<CardStack cards={data.cards} />
-			</div>
-		</section>
+				<!-- The caption sits under the prints so the first screen shows a complete title. -->
+				<p class="edition">Field notes <span aria-hidden="true">/</span> 01</p>
+				<h3>Postcards from outside</h3>
+			</section>
 
-		<section class="cs-section">
-			<header class="cs-section__header">
-				<h3>Three-card narrow stack</h3>
-				<p>
-					Constrained to a 600px container with a smaller card footprint (240×340) — useful inside
-					side-bars or split-pane layouts.
-				</p>
-			</header>
-			<div class="cs-stage cs-stage--narrow">
-				<div class="cs-narrow">
-					<CardStack cards={trio} cardWidth={240} cardHeight={340} />
-				</div>
+			<div class="variants">
+				<section>
+					<h3>Stack to the left</h3>
+					<p>Mirror the fan with <code>stackDirection="rtl"</code>.</p>
+					<CardStack cards={trio} cardWidth={195} cardHeight={230} stackDirection="rtl" />
+				</section>
+				<section>
+					<h3>One print, landscape</h3>
+					<p>A single item still opens to show its caption.</p>
+					<CardStack cards={trio.slice(0, 1)} cardWidth={260} cardHeight={170} />
+				</section>
 			</div>
-		</section>
 
-		<section class="cs-section">
-			<header class="cs-section__header">
-				<h3>Reverse partial reveal — <code>partialRevealSide="left"</code></h3>
-				<p>
-					Mirrors the entrance direction. Handy for right-to-left readers or when the stack lives
-					on the right edge of a layout.
-				</p>
-			</header>
-			<div class="cs-stage">
-				<CardStack cards={trio} partialRevealSide="left" />
-			</div>
-		</section>
+			<DatabaseStatus usingDatabase={data.usingDatabase} source={data.dataSource} message={data.dataSourceMessage} />
+		{/snippet}
 
-		<section class="cs-section">
-			<header class="cs-section__header">
-				<h3>Portrait orientation — 240×420</h3>
-				<p>
-					Tall, narrow proportions for poster / cover art use cases. The component
-					recalculates spacing and hover-shift to suit the new aspect ratio.
-				</p>
-			</header>
-			<div class="cs-stage cs-stage--tall">
-				<CardStack cards={portrait} cardWidth={240} cardHeight={420} />
-			</div>
-		</section>
-
-		<section class="cs-section">
-			<header class="cs-section__header">
-				<h3>Single-card edge case</h3>
-				<p>
-					When only one card is supplied, there is no fan to hover through — the card simply
-					sits centred. This verifies the layout maths handles <code>cards.length === 1</code>
-					without divide-by-zero or overflow glitches.
-				</p>
-			</header>
-			<div class="cs-stage cs-stage--solo">
-				{#if solo.length > 0}
-					<CardStack cards={solo} cardWidth={300} cardHeight={400} />
-				{:else}
-					<p class="cs-empty">No cards available to render the edge-case demo.</p>
-				{/if}
-			</div>
-		</section>
-	{/snippet}
-
-	{#snippet api()}
-		<table>
-			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr>
-					<td><code>cards</code></td>
-					<td><code>Card[]</code></td>
-					<td><code>[]</code></td>
-					<td>Array of card objects with <code>image</code>, <code>title</code> and <code>content</code>.</td>
-				</tr>
-				<tr>
-					<td><code>cardWidth</code></td>
-					<td><code>number</code></td>
-					<td><code>300</code></td>
-					<td>Card width in pixels.</td>
-				</tr>
-				<tr>
-					<td><code>cardHeight</code></td>
-					<td><code>number</code></td>
-					<td><code>400</code></td>
-					<td>Card height in pixels.</td>
-				</tr>
-				<tr>
-					<td><code>partialRevealSide</code></td>
-					<td><code>'left' | 'right'</code></td>
-					<td><code>'right'</code></td>
-					<td>Side of the stack the unselected cards peek out from.</td>
-				</tr>
-			</tbody>
-		</table>
-	{/snippet}
-</ComponentPageShell>
+		{#snippet api()}
+			<table>
+				<thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+				<tbody>
+					<tr><td><code>cards</code></td><td><code>PrintCard[]</code></td><td><code>[]</code></td><td>Objects with optional <code>image</code> (URL), <code>title</code> and <code>content</code> (plain-text caption).</td></tr>
+					<tr><td><code>cardWidth</code></td><td><code>number</code></td><td><code>300</code></td><td>Maximum print width in pixels.</td></tr>
+					<tr><td><code>cardHeight</code></td><td><code>number</code></td><td><code>400</code></td><td>Height at the requested width. The print usually shrinks proportionally in narrower containers.</td></tr>
+					<tr><td><code>stackDirection</code></td><td><code>'ltr' | 'rtl'</code></td><td><code>'ltr'</code></td><td>Side the prints fan towards. Keyboard arrows and swipes follow the fan.</td></tr>
+				</tbody>
+			</table>
+		{/snippet}
+	</ComponentPageShell>
+</div>
 
 <style>
-	.cs-status {
-		margin-bottom: 16px;
+	.prints {
+		/* No top padding: the shell's own padding already leaves room for the fan to peek upward. */
+		padding: 0;
+		border-radius: var(--r-2);
+		background: radial-gradient(ellipse at 42% 14%, var(--surface-1), transparent 78%);
+		text-align: center;
 	}
-	.cs-section {
-		display: grid;
-		gap: 12px;
+
+	.cardstack-showcase :global(.cp-demo__shell) { padding: clamp(.5rem, 2vw, 1.25rem); }
+	.prints :global(.readout) { text-align: start; }
+
+	@media (max-width: 720px) {
+		.cardstack-showcase :global(.cp-head) { padding-bottom: 1rem; margin-bottom: 1.25rem; }
+		.cardstack-showcase :global(.cp-demo) { padding: .8rem; }
 	}
-	.cs-section + .cs-section {
-		margin-top: 28px;
-	}
-	.cs-section__header h3 {
-		margin: 0 0 4px;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
+
+	.edition {
+		margin: 1.5rem 0 .25rem;
+		color: var(--fg-2);
+		font: 600 .68rem / 1.2 var(--font-mono);
+		letter-spacing: .16em;
 		text-transform: uppercase;
-		letter-spacing: 0.02em;
+	}
+
+	.edition span { margin-inline: .35em; }
+
+	h3 {
+		margin: 0;
+		font: 700 clamp(1.05rem, 3vw, 1.75rem) / 1.15 Georgia, serif;
 		color: var(--fg-1);
 	}
-	.cs-section__header p {
-		margin: 0;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--fg-2);
-	}
-	.cs-section__header code {
-		font-family: var(--font-mono);
-		font-size: 12px;
-		background: var(--surface-2);
-		padding: 1px 6px;
-		border-radius: var(--r-1);
-	}
-	.cs-stage {
+
+	.variants {
 		display: grid;
-		place-items: center;
-		min-height: 460px;
-		padding: 24px;
-		border-radius: var(--r-2);
-		background: var(--surface-2);
-		border: 1px solid var(--border);
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+		gap: 1.25rem;
+		margin-block: 1.25rem;
 	}
-	.cs-stage--narrow {
-		min-height: 400px;
+
+	.variants section {
+		border-block-start: 1px solid var(--border);
+		padding-block-start: .85rem;
 	}
-	.cs-narrow {
-		width: 100%;
-		max-width: 600px;
-	}
-	.cs-stage--tall {
-		min-height: 500px;
-	}
-	.cs-stage--solo {
-		min-height: 460px;
-	}
-	.cs-empty {
-		margin: 0;
-		font-size: 13px;
-		color: var(--fg-3);
+
+	.variants p {
+		margin: .3em 0 .5em;
+		color: var(--fg-2);
+		font-size: .85rem;
 	}
 </style>

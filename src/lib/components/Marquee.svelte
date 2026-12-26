@@ -1,187 +1,238 @@
 <!--
-	============================================================
-	Marquee - Infinite Scrolling Content Carousel
-	============================================================
-
-	[CR] WHAT IT DOES
-	Pure CSS infinite scroll component that continuously loops content.
-	Uses CSS animations with content duplication to create seamless effect.
-	Performance-optimised with GPU-accelerated transforms.
-
-	[NTL] THE SIMPLE VERSION
-	Imagine a news ticker at the bottom of a TV screen - content scrolls
-	endlessly across the screen! This component does exactly that, but you
-	can put anything inside: logos, testimonials, product cards, whatever!
-
-	============================================================
-
-	FEATURES:
-	- Seamless infinite loop (content duplicated for smooth wrap)
-	- Pause on hover (optional)
-	- Horizontal or vertical scrolling
-	- Configurable speed and repeat count
-	- Reverse direction support
-	- Zero external dependencies
-
-	PERFECT FOR:
-	- Partner logos and brand showcases
-	- Testimonials and reviews
-	- News tickers and announcements
-	- Social media feeds
-
-	DEPENDENCIES:
-	- $lib/utils (cn helper)
-	- TailwindCSS for utility classes
-	- Requires animate-marquee keyframes in tailwind.config.js
-
-	ACCESSIBILITY:
-	- role="region" with aria-label
-	- Respects prefers-reduced-motion (via Tailwind)
-
-	WARNINGS: None expected
-
-	============================================================
+  Marquee — loop a short row of logos, photos, quotes or headlines.
+  Start with <Marquee><span>First</span><span>Second</span></Marquee>.
+  Add draggable, and people can pull the row along or fling it.
+  Copies are visual only. Keep the content presentational and avoid element IDs.
+  With reduced motion or while browsing by keyboard, the original row scrolls like a normal list.
 -->
-<script lang="ts">
-	// [CR] Utility for combining Tailwind classes conditionally
-	import { cn } from '$lib/utils';
-	import { onMount } from 'svelte';
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
 
-	// [CR] Props interface - defines all customisation options
-	// [NTL] These are the "knobs and dials" you can tweak!
-	interface Props {
-		pauseOnHover?: boolean;              // [NTL] Stop scrolling when mouse hovers?
-		vertical?: boolean;                   // [NTL] Scroll up/down instead of left/right?
-		repeat?: number;                      // [NTL] Minimum copies (default 4, auto-calculated if more needed)
-		reverse?: boolean;                    // [NTL] Scroll the opposite direction?
-		duration?: number;                    // [NTL] Seconds for one complete cycle (lower = faster)
-		class?: string;                       // [NTL] Extra CSS classes to add
-		children?: import('svelte').Snippet;  // [NTL] The content to scroll
+	export interface MarqueeProps {
+		children?: Snippet;
+		pauseOnHover?: boolean;
+		vertical?: boolean;
+		/** Let people pull the row along with a mouse or a finger. */
+		draggable?: boolean;
+		repeat?: number;
+		reverse?: boolean;
+		duration?: number;
+		label?: string;
+		class?: string;
 	}
-
-	// [CR] Destructure props with sensible defaults
-	// [NTL] If you don't specify a value, these defaults kick in
-	let {
-		pauseOnHover = false,   // [CR] Default: keep scrolling on hover
-		vertical = false,       // [CR] Default: horizontal scroll
-		repeat = 4,             // [CR] Default: minimum 4 copies (safety floor for seamless loop)
-		reverse = false,        // [CR] Default: normal direction (left for horizontal)
-		duration = 40,          // [CR] Default: 40 seconds per cycle (nice and slow)
-		class: className = '',
-		children
-	}: Props = $props();
-
-	// [CR] ============================================================
-	// [CR] DYNAMIC REPEAT CALCULATION
-	// [NTL] We calculate how many copies are needed to always fill the screen
-	// [NTL] This ensures the "seam" (where it loops) is always off-screen!
-	// [CR] ============================================================
-
-	// [CR] DOM references for measurement
-	let containerEl = $state<HTMLDivElement>();
-	let contentEl = $state<HTMLDivElement>();
-
-	// [CR] Actual number of copies to render (calculated from measurements)
-	// [NTL] This will be at least `repeat`, but more if the content is short
-	// [CR] Initial value set to repeat prop - svelte-ignore for intentional prop initialization
-	/* svelte-ignore state_referenced_locally */
-	let actualRepeat = $state(repeat);
-
-	// [CR] Calculate how many copies needed to fill container + extra for seamless loop
-	function calculateRepeat() {
-		if (!containerEl || !contentEl) return;
-
-		// [CR] Measure container and content dimensions
-		const containerSize = vertical ? containerEl.offsetHeight : containerEl.offsetWidth;
-		const contentSize = vertical ? contentEl.offsetHeight : contentEl.offsetWidth;
-
-		if (contentSize <= 0) return;
-
-		// [CR] Need enough copies to fill the container THREE times over
-		// [NTL] Why 3x? Because we need extra buffer for:
-		// [NTL] 1. Content scrolling OUT on one side
-		// [NTL] 2. Content visible in the middle
-		// [NTL] 3. Content scrolling IN from the other side
-		// [NTL] Plus the gap between copies adds extra space we need to cover!
-		const minCopies = Math.ceil((containerSize * 3) / contentSize) + 1;
-
-		// [CR] Ensure minimum of 4 copies for short content, or calculated amount
-		// [NTL] 4 copies is our "safety floor" - better to have too many than see the seam!
-		actualRepeat = Math.max(4, minCopies, repeat);
-	}
-
-	onMount(() => {
-		// [CR] Calculate on mount after DOM is ready
-		requestAnimationFrame(() => {
-			calculateRepeat();
-		});
-
-		// [CR] Recalculate on resize (container might grow on larger screens)
-		const resizeObserver = new ResizeObserver(() => {
-			calculateRepeat();
-		});
-
-		if (containerEl) {
-			resizeObserver.observe(containerEl);
-		}
-
-		return () => {
-			resizeObserver.disconnect();
-		};
-	});
 </script>
 
-<div
-	bind:this={containerEl}
-	class={cn(
-		'group flex overflow-hidden p-2 [--gap:1rem] [gap:var(--gap)]',
-		{
-			'flex-row': !vertical,
-			'flex-col': vertical
-		},
-		className
-	)}
-	style="--duration: {duration}s; --delay: -{duration / 2}s"
-	role="region"
-	aria-label="Scrolling content"
->
-	<!-- [CR] First copy is used for measurement, bound to contentEl -->
-	<div
-		bind:this={contentEl}
-		class={cn('flex shrink-0 justify-around [gap:var(--gap)]', {
-			'animate-marquee flex-row': !vertical,
-			'animate-marquee-vertical flex-col': vertical,
-			'group-hover:[animation-play-state:paused]': pauseOnHover,
-			'[animation-direction:reverse]': reverse
-		})}
-		style="animation-delay: var(--delay)"
-	>
-		{#if children}
-			{@render children()}
-		{/if}
-	</div>
-	<!-- [CR] Additional copies for seamless infinite loop. Array.from() is
-	     required: Svelte 5 expects an iterable here, and passing the bare
-	     `{ length: N }` array-like silently produced duplicate undefined
-	     keys and an `each_key_duplicate` page error at runtime. -->
-	<!-- eslint-disable-next-line @typescript-eslint/no-unused-vars -->
-	{#each Array.from({ length: actualRepeat - 1 }) as _, i (i)}
+<script lang="ts">
+	let { children, pauseOnHover = true, vertical = false, draggable = false, repeat = 4,
+		reverse = false, duration = 40, label = 'Scrolling content', class: className = '' }: MarqueeProps = $props();
+	let paused = $state(false);
+	let windowWidth = $state(0);
+	let windowHeight = $state(0);
+	let groupWidth = $state(0);
+	let groupHeight = $state(0);
+	const windowSize = $derived(vertical ? windowHeight : windowWidth);
+	const groupSize = $derived(vertical ? groupHeight : groupWidth);
+	const seconds = $derived(Number.isFinite(duration) ? Math.max(.5, duration) : 40);
+
+	// One copy moves out while the others cover the viewport. Keep one spare at the seam.
+	const copies = $derived(groupSize > 0
+		? Math.max(2, Number.isFinite(repeat) ? Math.min(100, Math.floor(repeat)) : 4, Math.ceil(windowSize / groupSize) + 1)
+		: 1);
+
+	let track = $state<HTMLElement>();
+	/** The finger or mouse button that's holding the row. */
+	let holding = $state<number>();
+	let dragged = false;
+	let at = 0;
+	let time = 0;
+	/** How fast the hand is going, in pixels a millisecond. */
+	let speed = 0;
+	let coasting = 0;
+
+	/** Moves the row by hand. CSS is already moving it, so this winds that same animation on or back. */
+	function wind(pixels: number) {
+		const animation = track?.getAnimations()[0];
+		if (!animation || !groupSize) return false; // It's a still list now, which scrolls by itself.
+		const lap = seconds * 1000;
+		const now = Number(animation.currentTime) + (reverse ? pixels : -pixels) / groupSize * lap;
+		animation.currentTime = (now % lap + lap) % lap;
+		return true;
+	}
+
+	const place = (event: PointerEvent) => (vertical ? event.clientY : event.clientX);
+
+	function grab(event: PointerEvent) {
+		dragged = false;
+		if (!draggable || holding !== undefined || event.button !== 0 || !wind(0)) return;
+		cancelAnimationFrame(coasting);
+		holding = event.pointerId;
+		at = place(event);
+		time = event.timeStamp;
+		speed = 0;
+	}
+
+	function pull(event: PointerEvent & { currentTarget: HTMLElement }) {
+		if (event.pointerId !== holding) return;
+		const moved = place(event) - at;
+		if (!dragged && Math.abs(moved) < 5) return; // A click is never perfectly still.
+		dragged = true;
+		event.currentTarget.setPointerCapture(event.pointerId); // Keep hold, even outside the row. It also means a drag never opens a link.
+		wind(moved);
+		speed = moved / Math.max(1, event.timeStamp - time);
+		at += moved;
+		time = event.timeStamp;
+	}
+
+	function letGo(event: PointerEvent) {
+		if (event.pointerId !== holding) return;
+		holding = undefined;
+		// Only a fling carries on. If the hand had stopped first, so does the row.
+		if (event.type !== 'pointerup' || event.timeStamp - time > 80) return;
+		speed = Math.max(-2, Math.min(2, speed));
+		let before = performance.now();
+		coasting = requestAnimationFrame(function coast(now) {
+			const passed = Math.max(0, now - before);
+			before = now;
+			speed *= Math.exp(-passed / 250);
+			if (Math.abs(speed) > .02 && wind(speed * passed)) coasting = requestAnimationFrame(coast);
+		});
+	}
+
+	$effect(() => () => cancelAnimationFrame(coasting));
+</script>
+
+<!-- They might slip off the row before they let go, so listen everywhere. -->
+<svelte:window onpointerup={letGo} onpointercancel={letGo} />
+
+{#if children}
+	<div class={['tfe-marquee', className]} data-vertical={vertical} data-hover={pauseOnHover} data-paused={paused}
+		data-draggable={draggable} data-held={holding !== undefined}>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex  -->
 		<div
-			class={cn('flex shrink-0 justify-around [gap:var(--gap)]', {
-				'animate-marquee flex-row': !vertical,
-				'animate-marquee-vertical flex-col': vertical,
-				'group-hover:[animation-play-state:paused]': pauseOnHover,
-				'[animation-direction:reverse]': reverse
-			})}
-			style="animation-delay: var(--delay)"
+			class="tfe-marquee-window"
+			role="region"
+			aria-label={label}
+			tabindex="0"
+			bind:clientWidth={windowWidth}
+			bind:clientHeight={windowHeight}
+			style:--duration={`${seconds}s`}
+			style:--copies={copies}
+			style:--direction={reverse ? 'reverse' : 'normal'}
+			data-ready={copies > 1}
+			data-still={paused}
+			onpointerdown={grab}
+			onpointermove={pull}
+			ondragstart={(event) => draggable && event.preventDefault()}
 		>
-			{#if children}
-				{@render children()}
-			{/if}
+			<div class="tfe-marquee-track" dir="ltr" bind:this={track}>
+				<div class="tfe-marquee-group" bind:clientWidth={groupWidth} bind:clientHeight={groupHeight}>
+					{@render children()}
+				</div>
+				<!-- Inert copies fill the gap without duplicating keyboard stops or announcements. -->
+				{#each { length: copies - 1 }}
+					<div class="tfe-marquee-group tfe-marquee-copy" inert aria-hidden="true">{@render children()}</div>
+				{/each}
+			</div>
 		</div>
-	{/each}
-</div>
+		<button class="tfe-marquee-button" type="button" onclick={() => (paused = !paused)}>
+			{paused ? 'Resume' : 'Pause'} motion
+		</button>
+	</div>
+{/if}
 
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
+<style>
+	.tfe-marquee {
+		--gap: 1rem;
+		min-inline-size: 0;
+	}
 
+	.tfe-marquee-window {
+		overflow: clip;
+	}
+
+	.tfe-marquee-track, .tfe-marquee-group {
+		display: flex;
+		inline-size: max-content;
+	}
+
+	.tfe-marquee-group {
+		flex: none;
+		align-items: center;
+		gap: var(--gap);
+		/* The trailing gap travels with the contents so that the seam is evenly spaced. */
+		padding-inline-end: var(--gap);
+	}
+
+	.tfe-marquee-copy { pointer-events: none; }
+
+	[data-vertical='true'] .tfe-marquee-window { block-size: var(--marquee-height, 12rem); }
+	[data-vertical='true'] .tfe-marquee-track, [data-vertical='true'] .tfe-marquee-group {
+		flex-direction: column;
+		inline-size: 100%;
+	}
+	[data-vertical='true'] .tfe-marquee-group { padding: 0 0 var(--gap); }
+
+	/* Slide along by exactly one copy, then start again. It looks the same, so nobody sees the join. */
+	[data-ready='true'] .tfe-marquee-track { animation: slide-x var(--duration) linear infinite var(--direction); }
+	[data-vertical='true'] [data-ready='true'] .tfe-marquee-track { animation-name: slide-y; }
+
+	@keyframes slide-x { to { transform: translateX(calc(-100% / var(--copies))); } }
+	@keyframes slide-y { to { transform: translateY(calc(-100% / var(--copies))); } }
+
+	@media (prefers-reduced-motion: no-preference) {
+		/* A finger can still scroll the page the other way. */
+		[data-draggable='true'] .tfe-marquee-window { cursor: grab; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+		[data-draggable='true'][data-vertical='true'] .tfe-marquee-window { touch-action: pan-x pinch-zoom; }
+		[data-draggable='true'][data-held='true'] .tfe-marquee-window { cursor: grabbing; }
+		[data-held='true'] .tfe-marquee-track { animation-play-state: paused; }
+	}
+
+	@media (hover: hover) {
+		[data-hover='true'] .tfe-marquee-window:hover .tfe-marquee-track { animation-play-state: paused; }
+	}
+
+	/* In reading mode, make every original item reachable by normal scrolling.
+	   Only keyboard focus counts: a tap gives focus too, and would stop it for good. */
+	.tfe-marquee .tfe-marquee-window:is([data-still='true'], :focus-visible, :has(:focus-visible)) { overflow: auto; cursor: auto; touch-action: auto; -webkit-user-select: auto; user-select: auto; }
+	.tfe-marquee-window:is([data-still='true'], :focus-visible, :has(:focus-visible)) .tfe-marquee-track { animation: none; }
+	.tfe-marquee-window:is([data-still='true'], :focus-visible, :has(:focus-visible)) .tfe-marquee-copy { display: none; }
+
+	.tfe-marquee-button { color-scheme: light dark; }
+	:global([data-theme='light']) .tfe-marquee-button { color-scheme: light; }
+	:global([data-theme='dark']) .tfe-marquee-button { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .tfe-marquee-button { color-scheme: light; }
+
+	.tfe-marquee-button {
+		margin-block: .6rem .25rem;
+		padding: .28rem .65rem;
+		border: 1px solid currentColor;
+		border-radius: 999px;
+		background: var(--marquee-control-bg, light-dark(#fff, #202228));
+		color: var(--marquee-control-fg, light-dark(#28303b, #eff4f9));
+		font: inherit;
+		font-size: .75rem;
+		cursor: pointer;
+	}
+
+	/* Big enough for a thumb. */
+	@media (pointer: coarse) {
+		.tfe-marquee-button { min-block-size: 2.75rem; padding-inline: 1.1rem; }
+	}
+
+	.tfe-marquee-window:focus-visible, .tfe-marquee-button:focus-visible {
+		outline: 2px solid var(--marquee-focus, currentColor);
+		outline-offset: -2px;
+	}
+
+	/* Without JavaScript it can't move, so let people scroll it instead. */
+	@media (scripting: none) {
+		.tfe-marquee .tfe-marquee-window { overflow: auto; touch-action: auto; cursor: auto; }
+		.tfe-marquee .tfe-marquee-button { display: none; }
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tfe-marquee .tfe-marquee-window { overflow: auto; }
+		.tfe-marquee .tfe-marquee-window .tfe-marquee-track { animation: none; }
+		.tfe-marquee .tfe-marquee-copy, .tfe-marquee .tfe-marquee-button { display: none; }
+	}
+</style>

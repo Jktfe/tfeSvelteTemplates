@@ -22,11 +22,6 @@ derive tile style for each item:
   --col-span = item.colSpan ?? 1
   --row-span = item.rowSpan ?? 1
 
-events:
-  on keydown(item) Enter or Space (only if item.href is set):
-    preventDefault
-    window.location.href = item.href
-
 render:
   <div class="bento-grid" style={containerStyle}>
     for each item:
@@ -94,7 +89,7 @@ The mobile collapse is not a media query that overrides each tile's span — it'
 
 ## Image Layering & Hover Transforms
 
-Tiles can carry a background image without a separate slot. The image lives in an absolutely-positioned container behind the content, with `opacity: 0.3` so text stays readable, and a hover scale that triggers from the tile (not the image itself):
+Tiles can carry a background image without a separate slot. The image lives in an absolutely-positioned container behind the content, at full strength. The words sit at the bottom, in white, on a dark fade that's only as tall as they are. They can be read over any picture, even a white one, in light and dark. There's also a hover scale that triggers from the tile (not the image itself):
 
 ```css
 .bento-item {
@@ -142,8 +137,7 @@ The lift-and-zoom is two transforms on two elements driven by a single `:hover`.
                                               ▼
                               hover ──▶ transform: translateY + scale
                               focus ──▶ outline: 2px solid #3b82f6
-                              click on item.href ──▶ <a> navigates
-                              Enter/Space on item.href ──▶ window.location
+                              click or Enter on a tile with href ──▶ it's a link
 
    prefers-reduced-motion: reduce ──▶ all transforms disabled
 ```
@@ -152,7 +146,7 @@ The lift-and-zoom is two transforms on two elements driven by a single `:hover`.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `items` | `BentoItem[]` | `FALLBACK_BENTO_ITEMS` | Tiles to render. Each item carries `id`, `title`, optional `description`, `icon`, `image`, `href`, `colSpan`, `rowSpan`, and per-item `class`. |
+| `items` | `BentoItem[]` | four samples | Tiles to render. Each item carries `id`, `title`, optional `description`, `icon`, `image`, `href`, `colSpan`, `rowSpan`, and per-item `class`. |
 | `cols` | `number` | `3` | Maximum columns at desktop width (`>= 768 px`). Phones always use one column. |
 | `gap` | `number \| string` | `16` | Space between tiles. Numbers become pixels; strings (e.g. `'1rem'`) pass through verbatim. |
 | `class` | `string` | `''` | Extra classes appended to the grid container. |
@@ -165,12 +159,12 @@ interface BentoItem {
   id: string | number;
   title: string;
   description?: string;
-  icon?: string;     // emoji or character
+  icon?: string;     // a character or two, shown above the title
   image?: string;    // URL for background image
   colSpan?: number;
   rowSpan?: number;
   class?: string;
-  href?: string;     // when set, tile renders as <a> and is keyboard-activatable
+  href?: string;     // when set, the whole tile is an ordinary link
 }
 ```
 
@@ -179,11 +173,11 @@ interface BentoItem {
 | Situation | Behaviour |
 |-----------|-----------|
 | Tile has `colSpan` larger than `cols` | CSS Grid clamps the span to the available track count for that row. The tile fills the row instead of overflowing. |
-| Tile has both `image` and `icon` | Both render. The image sits behind at 30% opacity; the icon sits in the foreground content stack. |
+| Tile has both `image` and `icon` | Both render. The image fills the tile. The icon sits with the words, on the dark fade at the bottom. |
 | `gap` passed as a string like `'1.5rem'` | Forwarded verbatim into `--bento-gap`. Any valid CSS length works. |
 | Viewport narrower than 768 px | All tiles collapse to a single column in source order. `colSpan` and `rowSpan` are ignored entirely on mobile. |
-| Tile has `href` and the user presses Enter | `keydown` handler intercepts Enter and Space, calls `preventDefault()`, and navigates via `window.location.href` to keep behaviour identical to clicking. |
-| Tile has no `href` | Renders as a plain `<div>` with `tabindex="-1"`. It's no longer keyboard-focusable, which is correct — there's nothing to activate. |
+| Tile has `href` | It's an ordinary `<a>`, with no script. Enter opens it, Cmd or Ctrl+Enter opens a new tab, and Space scrolls the page. In SvelteKit, the page changes without a full reload. |
+| Tile has no `href` | It's a plain `<div>`. Tab skips it, as there's nothing to open. |
 | User has `prefers-reduced-motion: reduce` | All transforms (lift on hover, zoom on image) are disabled; the grid is fully static. |
 
 ## Dependencies
@@ -198,6 +192,9 @@ src/lib/components/BentoGrid.svelte         # implementation
 src/lib/components/BentoGrid.md             # this file
 src/lib/components/BentoGrid.test.ts        # vitest unit tests
 src/routes/bentogrid/+page.svelte           # demo page
-src/lib/types.ts                            # BentoGridProps + BentoItem
-src/lib/constants.ts                        # FALLBACK_BENTO_ITEMS sample data
+src/lib/components/BentoGrid.svelte          # the component, with BentoGridProps and BentoItem at its top and four sample tiles as the default
 ```
+
+## Theming
+
+The page or a surrounding section can set `data-theme="light"` or `data-theme="dark"`. Without a choice the component follows the system. See [Theming](../../../docs/THEMING.md). The tiles, borders, headings and descriptions adapt. Your images keep their original colours, and words on them are always white on a dark fade.

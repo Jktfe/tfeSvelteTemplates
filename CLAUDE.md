@@ -25,7 +25,7 @@ Additional reading:
 - `docs/THEMING.md` — project-wide theming convention (read before adding theme tokens)
 - `docs/DATAGRID_FORMATTING.md` — DataGrid cell formatter conventions
 - `docs/OVERNIGHT_COMPONENT_FACTORY.md` — bulk-component-generation workflow
-- `docs/motion package considerations.md` — when to reach for `@humanspeak/svelte-motion`
+- `docs/motion package considerations.md` — when a motion library is worth adding (we don't install one)
 - Each component has a sibling `[Name].md` next to its `.svelte` file describing props, usage, and gotchas. **Read it before modifying the component.**
 
 ## Tech stack
@@ -33,15 +33,13 @@ Additional reading:
 | Concern | Choice | Notes |
 |---|---|---|
 | Framework | SvelteKit + Svelte 5 | Runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`) |
-| Language | TypeScript | All props typed; shared interfaces in `src/lib/types.ts` |
+| Language | TypeScript | All props typed; prop interfaces declared inside the component file itself |
 | Styling | Scoped CSS + Tailwind + `tailwind-merge` | Component-level scoped CSS; Tailwind for layout/utilities |
-| Animation | `@humanspeak/svelte-motion`, `gsap`, `animejs` | Pick the lightest tool that does the job; many components are pure CSS |
-| 3D / charts | `three`, `layerchart`, `@unovis/svelte` | Only where genuinely required |
+| Animation | CSS first | Scroll timelines, transitions and `@property` cover nearly everything; `svelte/animate` moves things in lists |
+| Charts and maps | SVG and `d3-geo` | GeoMap uses D3 for map projection |
 | Database | Neon (Postgres) via `@neondatabase/serverless` | Optional — fallback constants always available |
 | Auth | **Better Auth** via `better-auth` + `better-auth/svelte` | Optional; graceful "Auth Offline" mode without env |
 | Sanitisation / markdown | `sanitize-html`, `marked`, `highlight.js` | `sanitize-html` is pure JS — no jsdom/parse5, runs cleanly on Vercel Node 22 |
-| Search | `fuse.js` | |
-| Interaction | `@panzoom/panzoom` | Pan/zoom for diagrams/maps |
 | Analytics | `@vercel/analytics` | |
 | Deployment | Vercel | `@sveltejs/adapter-vercel`, Node 20.x runtime (Neon driver requirement) |
 | Test | Vitest + `@testing-library/svelte`; Playwright for E2E | |
@@ -76,7 +74,7 @@ bun run seed:demo-user   # seed the local read-only demo user (requires DATABASE
 ### 1. Component self-containment
 Every file in `src/lib/components/` is designed to be copied to another project unmodified:
 - All styles in scoped `<style>` tags — no external CSS dependencies
-- Props fully typed via interfaces in `src/lib/types.ts`
+- Props fully typed by an `export interface <Name>Props` declared at the top of the component's own `<script>` — the file carries its own types, so a reader who copies it needs nothing else. `src/lib/types.ts` keeps only shapes the site itself shares across pages (database rows, auth, data that several pages pass around)
 - JSDoc comments explain non-obvious logic
 - Minimal external dependencies (or zero)
 
@@ -101,7 +99,12 @@ Helpers:
 | `isPlaceholderDatabaseUrl(url)` | Detects the `.env.example` template URL — treated as **unconfigured** |
 | `getConfiguredDatabaseUrl()` | Returns the real `DATABASE_URL`, or `undefined` if missing/placeholder |
 | `isDatabaseConfigured()` | Boolean shortcut |
-| `fromDatabase(data)` / `fromFallback(data, msg?)` / `fromDatabaseError(data, err)` | Build a `DataSourceResult<T>` with the right status |
+| `fromDatabase(data)` / `fromFallback(data, msg?)` / `fromDatabaseError(data)` | Build a `DataSourceResult<T>` with the right status |
+| `loadWithFallback(fallback, query, { label, schemaFile? })` | The whole read path in one call: fallback when unconfigured, `fromMissingTable` hint when the schema isn't provisioned, `error` on failure |
+| `requireDatabaseUrl(action)` | For write paths: returns the URL or throws `Cannot <action>: DATABASE_URL not configured` (API routes map it to 503) |
+| `combineDataSources(...results)` | Merge several results into one page-level status |
+
+Page loads pass `usingDatabase` / `dataSource` / `dataSourceMessage` straight from the result — never recompute them from `process.env.DATABASE_URL`.
 
 Server utilities under `src/lib/server/` follow this shape:
 
@@ -116,7 +119,7 @@ export async function loadXFromDatabase(): Promise<DataSourceResult<X[]>> {
     return fromDatabase(rows.map(rowToCamelCase));   // snake_case → camelCase at boundary
   } catch (err) {
     console.error('Error loading X:', err);
-    return fromDatabaseError(FALLBACK_X, err);
+    return fromDatabaseError(FALLBACK_X);
   }
 }
 ```
@@ -130,7 +133,7 @@ export async function loadXFromDatabase(): Promise<DataSourceResult<X[]>> {
 - Server utilities transform snake_case → camelCase at the data-layer boundary.
 
 ### 4. Component variants demonstrate progressive enhancement
-Multiple implementations of the same idea show different trade-offs — e.g. `CardStack` (interactive selection) vs `CardStackMotionFlip` (FLIP + 3D + 4-direction swipe), `Marquee` (static) vs `MarqueeDraggable`, `DataGridBasic` (~10KB, zero-dep) vs `DataGridAdvanced` (SVAR Grid wrapper, ~155KB, virtual scrolling, inline edit).
+Multiple implementations of the same idea show different trade-offs — e.g. `CardStack` (interactive selection) vs `CardStackMotionFlip` (a deck: drag the top card away), `DataGridBasic` (~10KB, zero-dep) vs `DataGridAdvanced` (SVAR Grid wrapper, ~155KB, virtual scrolling, inline edit).
 
 ## Auth (Better Auth)
 
@@ -145,7 +148,7 @@ Auth replaced an earlier Clerk integration. **Do not reintroduce `svelte-clerk` 
 | `src/lib/auth-client.ts` | Browser client — exports `authClient` from `better-auth/svelte` |
 | `src/hooks.server.ts` | Populates `event.locals.session` / `event.locals.user`, calls `svelteKitHandler` |
 | `src/app.d.ts` | `App.Locals` declares `session: Session \| null`, `user: User \| null` from `better-auth` |
-| `src/routes/+layout.server.ts` | Returns `{ isAuthConfigured, authUser }` to every page |
+| `src/routes/+layout.server.ts` | Returns `{ isAuthConfigured, authUser, componentDocs }` to every page |
 | `src/routes/(protected)/+layout.server.ts` | Calls `requireAuth` to gate the route group |
 | `database/schema_better_auth.sql` | Auth tables (regen via `bunx @better-auth/cli@latest generate --config src/lib/server/betterAuth.ts --output database/schema_better_auth.sql -y`) |
 
@@ -181,11 +184,9 @@ Auth replaced an earlier Clerk integration. **Do not reintroduce `svelte-clerk` 
 Every component demo page wraps content in `ComponentPageShell.svelte`, which renders the canonical layout (breadcrumbs / Anton title / Plex lede / Live Demo / Implementation / Installation / Dependencies / Agent Instructions / Resources / Tags). Pages opt into sections via Svelte snippets — anything you don't pass is omitted. The anatomy is defined in `tfeconcepts.pen` (a Pencil design file).
 
 Related files:
-- `src/lib/componentCatalog.ts` — typed catalog metadata (`ComponentCatalogItem` with name/href/icon/screenshot/themeSupport/source/docs/demo/dependencies/relatedFiles/usage/agentHint), grouped by `ComponentCatalogCategory`
-- `src/lib/components/ComponentDirectory.svelte` — listing/grid driven by the catalog
+- `src/lib/componentCatalog.ts` — typed catalog metadata (`ComponentCatalogItem` with name/href/icon/screenshot/themeSupport/source/docs/demo/dependencies/files/relatedFiles/usage/agentHint), grouped by `ComponentCatalogCategory`
 - `src/lib/components/AgentPromptCopy.svelte` — "copy prompt for your agent" UI block on each page
 - `src/lib/components/BadgeProvenance.svelte` — provenance/source markers
-- `src/lib/registry/gsap-suite.ts` — GSAP showcase registry
 
 When you add a new component, register it in `componentCatalog.ts` so it appears in directories and home-page shelves.
 
@@ -196,20 +197,15 @@ src/
 ├── lib/
 │   ├── components/         # ~188 .svelte files (incl. subfolders) + sibling .md docs + .test.ts (some *TestHarness.test.svelte)
 │   ├── server/             # auth, betterAuth, dataSource, cards, dataGrid, editorData,
-│   │                       # expandingCards, linkPreviews, testimonials, sankeyData,
+│   │                       # expandingCards, linkPreviews, testimonials,
 │   │                       # calendarData, folderFiles, maps
-│   ├── data/storyboards/   # ExplainerCanvas data per component
-│   ├── registry/           # Editorial registries (gsap-suite, ...)
-│   ├── gsap/               # GSAP utilities
 │   ├── styles/             # Shared tokens / theme CSS
 │   ├── auth-client.ts      # Better Auth browser client
 │   ├── componentCatalog.ts # Typed catalog metadata for the showcase
 │   ├── constants.ts        # FALLBACK_* data for every component
 │   ├── tokenize.ts         # highlight.js wrapper for code blocks
-│   ├── toast.svelte.ts     # Module-level $state toast bus (Svelte 5 module-state pattern)
 │   ├── dataGridFormatters.ts
 │   ├── formUtils.ts
-│   ├── gsapMotion.ts
 │   ├── htmlUtils.ts
 │   ├── mapUtils.ts
 │   ├── scrollLock.ts
@@ -220,7 +216,6 @@ src/
 │   ├── (protected)/        # Auth-required (dashboard, profile)
 │   ├── auth/               # sign-in, sign-up, account
 │   ├── api/                # REST endpoints
-│   ├── storyboard/[component]/  # Dynamic ExplainerCanvas per component
 │   ├── navbar/sandbox/     # Iframe sandbox for embedded preview (root layout suppresses chrome)
 │   └── <component>/        # Per-component demo (uses ComponentPageShell)
 ├── hooks.server.ts         # Better Auth middleware
@@ -240,30 +235,29 @@ docs/                       # THEMING.md, DATAGRID_FORMATTING.md,
 ## Adding a new component
 
 1. Create `src/lib/components/ComponentName.svelte` with the documentation header (see "Documentation header")
-2. Add prop interface to `src/lib/types.ts`
+2. Declare the prop interface (`export interface <Name>Props`) inside `ComponentName.svelte`, next to the props it describes; the catalogue snippet imports any type it needs from the component file (`import type { X } from '#lib/components/ComponentName.svelte'`). Only add to `src/lib/types.ts` when the shape is shared by the site itself
 3. Add fallback data to `src/lib/constants.ts` (if data-driven)
 4. Add server utility to `src/lib/server/` returning `DataSourceResult<T>` (if DB-backed)
 5. Add a schema file under `database/` (if needed) using the established conventions: `id SERIAL`, `display_order`, `is_active`, `created_at`/`updated_at` triggers
 6. Create `src/lib/components/ComponentName.md` (sibling docs — copy `docs/COMPONENT_DOC_TEMPLATE.md`)
 7. Create `src/lib/components/ComponentName.test.ts` (or a `ComponentNameTestHarness.test.svelte` if the component needs DOM mounting)
 8. Create demo at `src/routes/componentname/+page.svelte`, wrapping content in `<ComponentPageShell>` snippets, with a real Live Demo block (see "Demo conventions")
-9. Register in `src/lib/componentCatalog.ts` — **the `usage:` field must be real copy-pasteable Svelte 5 code** (script + sample data + the actual mount), not the `<Foo />` placeholder. Multi-line is fine; consumers paste this verbatim into a `+page.svelte`.
+9. Register in `src/lib/componentCatalog.ts`. List npm packages in `dependencies` and every other file the component imports in `files`; `installPrompts.test.ts` fails if one is missing. Also: **the `usage:` field must be real copy-pasteable Svelte 5 code** (script + sample data + the actual mount), not the `<Foo />` placeholder. Multi-line is fine; consumers paste this verbatim into a `+page.svelte`. Imports in it use `#lib/…` (a fresh SvelteKit 3 app has no `$lib`; the repo declares the `#lib/*` map in `package.json`). **Do not give the demo page its own `usageSnippet`** — pages show the catalogue's snippet through `shell.props`, so there is one copy to keep true. Prove it with `bun run paste:test <Name>`, which pastes the catalogue snippet and the component file into a fresh app verbatim; a run with `--lib-style` or `--pull-libs` is a diagnostic and never counts as a pass.
 10. Add the doc path to `GOLD_STANDARD_DOCS` in `src/lib/componentDocs.test.ts` so the structural test pins it (902 assertions enforce the 7 required H2 sections + no YAML)
-11. Add storyboard data at `src/lib/data/storyboards/componentname.ts` (used by `/storyboard/[component]`)
-12. Verify the API table in the demo page matches the actual `$props()` block — every documented prop must exist on the component, every common config prop should have a row (omit the universal `class` forwarding prop unless it does something special)
+11. Verify the API table in the demo page matches the actual `$props()` block — every documented prop must exist on the component, every common config prop should have a row (omit the universal `class` forwarding prop unless it does something special)
 
 ## Conventions
 
 ### Naming
 - Component files: PascalCase (`CardStack.svelte`)
 - Route folders: lowercase (`cardstack/`)
-- Variant suffixes describe the variant (`CardStackMotionFlip`, `MarqueeDraggable`)
+- Variant suffixes describe the variant (`CardStackMotionFlip`)
 
 ### Svelte 5
 - Runes only — `$state`, `$derived`, `$effect`, `$props`, `$bindable`
 - Snippets for render-prop / children patterns
 - Typed props using `interface Props` + `let { ... }: Props = $props()`
-- Module-level `$state` (e.g. `toast.svelte.ts`) is the canonical "global store" pattern — no Svelte stores
+- Module-level `$state` (e.g. in `ToastNotification.svelte`) is the canonical "global store" pattern — no Svelte stores
 
 ### Styling
 - Scoped `<style>` for components — keeps them portable
@@ -299,7 +293,7 @@ docs/                       # THEMING.md, DATAGRID_FORMATTING.md,
 
 ### Native vs external library
 - **Build native** unless: it would take >40h, requires ongoing security updates (auth, sanitisation), is a well-maintained industry standard <200KB, or has no native equivalent.
-- **Currently justified externals**: Leaflet (maps), Better Auth (auth), Unovis & layerchart (charts), SVAR Grid (DataGridAdvanced), `sanitize-html` (markdown sanitisation), GSAP/animejs/`@humanspeak/svelte-motion` (animation), Three (3D), `@panzoom/panzoom`, `marked` + `highlight.js`, `fuse.js`.
+- **Currently justified externals**: Leaflet (maps), Better Auth (auth), d3-geo (GeoMap), SVAR Grid (DataGridAdvanced), `sanitize-html` (markdown sanitisation), `marked` + `highlight.js`.
 
 ### Comment style — "clear and warm"
 Explain the *why*, not the *what*. Friendly tone over jargon. Comments should help a reader understand non-obvious decisions, not narrate the obvious.
@@ -343,12 +337,14 @@ Every component has a sibling `<Name>.md` that is **rendered live** inside `Comp
 
 ```
 src/lib/components/<Name>.md
-   ↓ import.meta.glob('?raw', eager)   src/lib/componentDocs.ts
-   ↓ getDocsHtmlForPath(item.docs)     src/lib/componentCatalog.ts → shellPropsFromCatalog
-   ↓ renderMarkdown(raw, { stripFirstH1: true })   src/lib/utils/markdown.ts
-   ↓ docsHtml prop                     ComponentPageShell.svelte
-   ↓ {@html} inside .cp-explainer
+   ↓ import.meta.glob('?raw', eager)   src/lib/server/componentDocs.ts (server-only)
+   ↓ getComponentDocsForRoute(route.id) src/routes/+layout.server.ts → page.data.componentDocs
+   ↓ renderMarkdown(raw, { stripFirstH1: true })   src/lib/utils/markdown.ts (highlight.js core + registered subset)
+   ↓ docsPath prop (from shellPropsFromCatalog) matched against page.data.componentDocs.path
+   ↓ {@html} inside .cp-explainer      ComponentPageShell.svelte
 ```
+
+Docs render on the server so the browser never downloads the doc corpus or the markdown pipeline — each page receives only its own HTML. **Do not import `$lib/server/componentDocs` or call `renderMarkdown` for docs from client code.** A new code-fence language needs registering in `src/lib/utils/markdown.ts` (unregistered languages fall back to auto-detection).
 
 Authoring a doc:
 
@@ -374,6 +370,7 @@ Authoring a doc:
    BETTER_AUTH_SECRET=<openssl rand -base64 32>
    BETTER_AUTH_URL=http://localhost:5173
    ```
+   New accounts are off by default. Add `ALLOW_SIGN_UP=true` to let people sign up.
 2. Run `database/schema_better_auth.sql` in your Neon SQL editor — or regenerate it with:
    ```
    bunx @better-auth/cli@latest generate --config src/lib/server/betterAuth.ts --output database/schema_better_auth.sql -y
@@ -383,17 +380,14 @@ Authoring a doc:
 
 ## Known safe-to-ignore warnings
 
-### `svelte-check` CSS unused selectors (most in `Editor.svelte`, some in `CardStackMotionFlip.svelte`)
+### `svelte-check` CSS unused selectors (`Editor.svelte`)
 These selectors target dynamically rendered or runtime-toggled elements that Svelte's static analysis can't see. The CSS is genuinely used at runtime. **Do not remove these styles to silence the warnings** — they're false positives.
 
 ### Runtime: `Avoid using history.pushState(...)` warning
-Emitted by third-party libraries (Leaflet, Unovis, SVAR Grid, GSAP/svelte-motion) using the History API for **internal state** (zoom, viewport, etc.), not routing. SvelteKit warns preventatively but no actual conflict occurs. The libraries are bundled, so this can't be fixed from our code. Routing works correctly.
+Emitted by third-party libraries (Leaflet, SVAR Grid) using the History API for **internal state** (zoom, viewport, etc.), not routing. SvelteKit warns preventatively but no actual conflict occurs. The libraries are bundled, so this can't be fixed from our code. Routing works correctly.
 
 ### `bun run check` route-file errors
 A handful of route-level type errors are false positives related to generated `$types`. Run `bun run check` to see; verify against `bun run build` (the source of truth — should be clean).
-
-### `bun run test` heavy-module timeouts (TopologyColorGrid, GeoViz)
-A small set of tests time out only when run as part of the full `vitest` parallel pool — the heavy module imports (gsap for TopologyColorGrid, Leaflet for GeoViz/GeoBubbleMap/GeoChoropleth/GeoSpikeMap) race the worker rpc and one or more workers report `Closing rpc while fetch was pending` or `Test timed out`. Each file passes 100% in isolation (`bun run vitest run src/lib/components/GeoViz.test.ts`). Treat as a worker-pool tuning issue, not a real test or component bug. Real fix when prioritised: add a vitest `poolOptions.forks` config splitting the heavy-module tests into their own pool, or set `isolate: true` for those file globs.
 
 ## Quality gates
 
@@ -413,10 +407,6 @@ A small set of tests time out only when run as part of the full `vitest` paralle
 - Use `@testing-library/svelte` + `userEvent` for interaction tests
 - `bun run test:ui` opens the visual debugger
 - E2E in `tests/`; `bun run test:e2e` for headless, `bun run test:e2e:ui` for interactive
-
-## Storyboards
-
-Each component has an interactive storyboard at `/storyboard/[component]`. Data lives in `src/lib/data/storyboards/[component].ts` and is loaded dynamically by the route. The standard sections (Overview / Visual Guide / Props / Code Examples / Accessibility / Tips) are followed across storyboards — copy an existing file when adding a new one.
 
 ## Troubleshooting
 

@@ -17,19 +17,17 @@ Interactive horizontal card displays with hover and swipe interactions. Perfect 
 
 **Variants:**
 - [`CardStack.svelte`](src/lib/components/CardStack.svelte) - Interactive selection with direction-detecting hover, keyboard nav, swipe gestures
-- [`CardStackMotionFlip.svelte`](src/lib/components/CardStackMotionFlip.svelte) - 3D roll effect with 4-directional swipe using FLIP animation
+- [`CardStackMotionFlip.svelte`](src/lib/components/CardStackMotionFlip.svelte) - a deck you deal through by dragging the top card left or right
 
-### 2. Marquee Component (2 variants)
+### 2. Marquee Component
 
 Infinite scrolling content displays for logos, testimonials, or featured content.
 
-**Variants:**
-- [`Marquee.svelte`](src/lib/components/Marquee.svelte) - Static scroll with pause-on-hover
-- [`MarqueeDraggable.svelte`](src/lib/components/MarqueeDraggable.svelte) - Interactive with drag-to-scroll and momentum
+- [`Marquee.svelte`](src/lib/components/Marquee.svelte) - An endless row that people can pull along, if you add `draggable`
 
 ### 3. MagicCard Component
 
-Cards with mouse-tracking spotlight effects and dynamic border glow. Perfect for feature highlights or premium content.
+Cards that catch the light. It follows the pointer like a lamp, and cards next to each other light up together. One small file, no dependencies.
 
 **File:** [`MagicCard.svelte`](src/lib/components/MagicCard.svelte)
 
@@ -41,7 +39,7 @@ Animated border wrapper with horizontal shine animation. Zero dependencies, pure
 
 ### 5. SwishButton Component
 
-Animated CTA button with text slide animation and background expansion. No icon library dependencies.
+A button with a small dot that grows to fill it with colour when you point at it. CSS does all of it.
 
 **File:** [`SwishButton.svelte`](src/lib/components/SwishButton.svelte)
 
@@ -59,7 +57,7 @@ Links with image preview on hover using blur transitions. Perfect for documentat
 
 ### 8. Navbar Component
 
-Responsive navigation with mobile hamburger menu and smooth panel animations.
+A bar for the top of your site. Links that don't fit move into a menu. Nothing to install.
 
 **File:** [`Navbar.svelte`](src/lib/components/Navbar.svelte)
 
@@ -217,7 +215,7 @@ Each component includes:
 | `cards` | `Card[]` | `[]` | Array of card objects with `image`, `title`, `content` |
 | `cardWidth` | `number` | `300` | Width of card container in pixels |
 | `cardHeight` | `number` | `400` | Height of card container in pixels |
-| `partialRevealSide` | `'left' \| 'right'` | `'right'` | Which side stays hidden on hover |
+| `stackDirection` | `'ltr' \| 'rtl'` | `'ltr'` | Which way the prints fan out |
 
 ### Card Object Structure
 
@@ -225,7 +223,7 @@ Each component includes:
 interface Card {
   image?: string;      // Optional image URL
   title?: string;      // Optional title text
-  content?: string;    // Optional HTML content
+  content?: string;    // Optional plain-text caption
 }
 ```
 
@@ -301,6 +299,9 @@ For issues or questions:
 - Vercel account for deployment
 
 ## 🐛 Troubleshooting
+
+### A Component Looks Wrong on Your Site
+One of your own styles may be landing on it. In your browser, right-click the part that looks wrong and choose Inspect. If you see a rule of yours for a name like `.error` or `.label`, rename that class in the component: in its HTML, in its `<style>`, and in its script if it's there too.
 
 ### Cards Not Displaying
 - Ensure `cards` array is passed to the component

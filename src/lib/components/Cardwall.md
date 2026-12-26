@@ -13,29 +13,24 @@ state:
   rows           = buildRows(density, tilesPerRow)    // pure function — deterministic
   trackEls       = bound DOM ref per row
   pinned         = null | tile palette
-  reducedMotion  = boolean
-  rafId          = pending RAF handle
-  startTime      = performance now at first tick
+  moving         = false, until we know they haven't asked for less motion
+  paused         = whether they've pressed the pause button
+  seconds        = how long the wall has been moving
 
 on mount:
-  reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
-  if not reducedMotion:
-    rafId = requestAnimationFrame(tick)
+  moving = not matchMedia('(prefers-reduced-motion: reduce)').matches
 
-tick(now):
-  t = (now − startTime) / 1000                        // seconds
+while moving, and not paused, on every frame:
+  seconds += the time since the last frame
   for each row in rows:
-    offset = rowOffset(t, period, row.speed, row.dir)
+    offset = rowOffset(seconds, period, row.speed, row.dir)
     trackEls[r].style.transform = `translate3d(${-offset}px, 0, 0)`
-  rafId = requestAnimationFrame(tick)
 
 events:
   on tile click / Enter / Space:
     if pinned matches this tile: pinned = null      // toggle off
     else:                         pinned = tile     // pin this one
-
-on destroy:
-  cancelAnimationFrame(rafId)
+  on the pause button: paused = not paused
 ```
 
 The maths is split into a pure-helpers module (`Cardwall/types.ts`) with no DOM dependencies, so the whole drift / wrap / perspective pipeline is unit-testable without rendering anything.
@@ -185,18 +180,20 @@ Two Halton bases (2 and 3 — co-prime — is the canonical choice) ensure palet
 
 | Situation | Behaviour |
 |-----------|-----------|
-| User has `prefers-reduced-motion: reduce` | The rAF loop never starts; tracks rest at `translate3d(0, 0, 0)`. The wall reads as a static composition. Pin interaction still works. |
+| Someone presses the pause button, in the bottom right corner | Every row stops. Press it again, and they carry on from where they were. |
+| User has `prefers-reduced-motion: reduce` | The rAF loop never starts; tracks rest at `translate3d(0, 0, 0)`. The wall reads as a static composition. Pin interaction still works, and the pause button goes, as there's nothing to pause. |
 | `tilesPerRow = 0` or negative | `period` becomes 0; `rowOffset` returns 0 unconditionally; the wall renders empty rows. The component does not throw. |
 | Window resized while drifting | The rAF loop keeps writing the same transform values; the rows reflow naturally because the tiles are inline-flex. No reset needed. |
 | Same tile palette appears twice in adjacent rows | Possible — Halton(2, 3) is quasi-random but not anti-aliased. The eye reads it as a coincidence rather than a bug. |
 | User pins a tile in copy A, then copy A drifts off-screen | The same palette appears in copy B; the pin "follows" because the comparison is by palette content (`from + label`), not by DOM identity. |
 | SSR with no `window` | `isReducedMotion()` returns `false` in non-DOM environments; `buildRows` is pure; the wall renders to HTML correctly during SSR and hydrates without mismatch. |
+| Somebody uses Tab | It stops once on each tile. Each row has a second copy of its tiles, so that it can loop, and Tab skips those. A mouse or a finger can still pin them. |
 | Very dense configuration (`density="dense"`, `tilesPerRow=20`) | DOM contains 7 × 20 × 2 = 280 tile elements. Acceptable on most hardware; lower `tilesPerRow` if the target device is constrained. |
 | `tileWidth` set to a tiny value (e.g. 40) | Period shrinks to ~448 px; the wrap interval becomes obvious because tile patterns repeat quickly. The component still works; the visual just looks less varied. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$derived`, `$props`, `bind:this` for the row track refs, and `onMount`/`onDestroy` for the rAF lifecycle.
+- **Svelte 5.x** — `$state`, `$derived`, `$props`, `bind:this` for the row track refs, and an `$effect` that starts and stops the movement.
 - Zero external dependencies — pure CSS gradients (no images, no SVG sprites), pure CSS perspective for tilt, single rAF loop for drift.
 
 ## File Structure

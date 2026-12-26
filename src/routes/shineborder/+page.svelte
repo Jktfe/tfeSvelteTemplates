@@ -1,130 +1,175 @@
-<!--
-	ShineBorder Demo Page (TFE shell)
--->
-
+<!-- ShineBorder demo: one real use, a playground, then the frame on different shapes. -->
 <script lang="ts">
+	import PauseButton from '../PauseButton.svelte';
 	import ShineBorder from '$lib/components/ShineBorder.svelte';
+	import CopyButton from '$lib/components/CopyButton.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/shineborder')!;
 
-	const palette = [
-		{ color: '#146ef5', label: 'Blue' },
-		{ color: '#10b981', label: 'Green' },
-		{ color: '#8b5cf6', label: 'Purple' },
-		{ color: '#f59e0b', label: 'Orange' }
+	const palettes = [
+		{ name: 'Electric', color: '#38bdf8', colorTo: '#6366f1' },
+		{ name: 'Sunset', color: '#fbbf24', colorTo: '#ec4899' },
+		{ name: 'Aurora', color: '#34d399', colorTo: '#8b5cf6' },
+		{ name: 'Ember', color: '#fb7185', colorTo: '#f97316' }
 	];
 
-	const usageSnippet = `<script>
-  import ShineBorder from '$lib/components/ShineBorder.svelte';
-</${'script'}>
+	// .raw keeps the original object, so `palette === option` works below.
+	let palette = $state.raw(palettes[0]);
+	let duration = $state(4);
+	let borderWidth = $state(2);
+	let borderRadius = $state(20);
 
-<ShineBorder color="#146ef5" duration={3} borderWidth={2} borderRadius={8}>
-  <div class="card">
-    Featured content
-  </div>
-</ShineBorder>`;
+	const playgroundCode = $derived(`<ShineBorder
+  color="${palette.color}"
+  colorTo="${palette.colorTo}"
+  duration={${duration}}
+  borderWidth={${borderWidth}}
+  borderRadius={${borderRadius}}
+>
+  <p style="padding: 1rem">Look at me!</p>
+</ShineBorder>`);
 
 	const codeExplanation =
-		'ShineBorder paints a conic-gradient sweep onto a pseudo-element that masks the wrapped content. The animation runs purely in CSS (no rAF, no JS state), so it stays cheap regardless of how many borders are on the page. Colour, duration, width, and radius are all standalone props — change one without touching the others.';
+		'A sweep of colour turns round the centre of the box, like a radar. A mask cuts out the middle, so all you see is a bright spot travelling round the edge. It is all CSS: no JavaScript runs after it renders.';
+
+	let paused = $state(false);
 </script>
 
 <svelte:head>
 	<title>ShineBorder — TFE / Svelte Templates</title>
 	<meta
 		name="description"
-		content="Animated border with a sweeping shine. Pure CSS, configurable colour, speed, width, and radius."
+		content="Send a light travelling round the edge of anything. One Svelte 5 file, no dependencies."
 	/>
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'CSS-only', 'Animated', 'Theme-aware']}
-	{usageSnippet}
+	tags={['Svelte 5', 'CSS-only', 'Animated', 'One file']}
 	{codeExplanation}
 >
 	{#snippet demo()}
-		<div class="sb-demo">
-			<ShineBorder color="#146ef5" duration={3} borderWidth={2} borderRadius={12}>
-				<div class="sb-card">
-					<h3>Featured content</h3>
-					<p>
-						The default ShineBorder draws attention with a slow, even sweep. Hover to inspect the
-						animation; it never pauses, so layout doesn't reflow.
-					</p>
-				</div>
-			</ShineBorder>
+		<PauseButton bind:paused />
+		<section class="sb-section">
+			<h4>Playground</h4>
+			<p>Pick a palette, move a slider, then copy the code underneath.</p>
 
-			<div class="sb-grid">
-				{#each palette as p (p.color)}
-					<ShineBorder color={p.color} duration={3} borderRadius={10}>
-						<div class="sb-swatch">
-							<span class="sb-swatch__chip" style:background={p.color} aria-hidden="true"></span>
-							<strong>{p.label}</strong>
-							<code>{p.color}</code>
+			<div class="sb-stage">
+				<div class="sb-hero">
+					<ShineBorder {paused}
+						color={palette.color}
+						colorTo={palette.colorTo}
+						{duration}
+						{borderWidth}
+						{borderRadius}
+					>
+						<div class="sb-plan" style:border-radius="{Math.max(0, borderRadius - borderWidth)}px">
+							<span class="sb-tag" style:color={palette.color}>Most popular</span>
+							<strong>£12 <small>a month</small></strong>
+							<p>The one you want people to notice first.</p>
 						</div>
 					</ShineBorder>
-				{/each}
+				</div>
 			</div>
 
-			<div class="sb-grid sb-grid--speed">
-				<ShineBorder color="#146ef5" duration={1.5} borderRadius={10}>
-					<div class="sb-swatch">
-						<strong>Fast</strong>
-						<code>duration=1.5</code>
-					</div>
+			<div class="sb-controls">
+				<div class="sb-palettes" role="group" aria-label="Palette">
+					{#each palettes as option (option.name)}
+						<button
+							type="button"
+							aria-pressed={palette === option}
+							onclick={() => (palette = option)}
+						>
+							<span
+								style:background="linear-gradient(135deg, {option.color}, {option.colorTo})"
+								aria-hidden="true"
+							></span>
+							{option.name}
+						</button>
+					{/each}
+				</div>
+				<label>
+					Seconds per lap: {duration}
+					<input type="range" min="1" max="10" step="0.5" bind:value={duration} />
+				</label>
+				<label>
+					Thickness: {borderWidth}px
+					<input type="range" min="1" max="8" bind:value={borderWidth} />
+				</label>
+				<label>
+					Roundness: {borderRadius}px
+					<input type="range" min="0" max="48" bind:value={borderRadius} />
+				</label>
+			</div>
+			<div class="sb-code">
+				<pre><code>{playgroundCode}</code></pre>
+				<div class="sb-copy">
+					<CopyButton value={playgroundCode} size="lg" ariaLabel="Copy this ShineBorder example" />
+				</div>
+			</div>
+		</section>
+
+		<section class="sb-section">
+			<h4>Any shape</h4>
+			<p>The frame follows whatever you put inside it. The middle is hollow, so your background shows.</p>
+
+			<div class="sb-stage sb-shapes">
+				<ShineBorder {paused} color="#34d399" colorTo="#38bdf8" borderRadius={999}>
+					<button type="button" class="sb-button">Start free</button>
 				</ShineBorder>
-				<ShineBorder color="#146ef5" duration={3} borderRadius={10}>
-					<div class="sb-swatch">
-						<strong>Medium</strong>
-						<code>duration=3</code>
-					</div>
+				<ShineBorder {paused} color="#fbbf24" colorTo="#ec4899" borderRadius={999} duration={5} borderWidth={3}>
+					<div class="sb-avatar" role="img" aria-label="Avatar with the initials AL">AL</div>
 				</ShineBorder>
-				<ShineBorder color="#146ef5" duration={6} borderRadius={10}>
-					<div class="sb-swatch">
-						<strong>Slow</strong>
-						<code>duration=6</code>
-					</div>
+				<ShineBorder {paused} color="#a78bfa" borderRadius={12} duration={6}>
+					<input class="sb-input" type="text" aria-label="Ask a question" placeholder="Ask anything…" />
 				</ShineBorder>
 			</div>
-		</div>
+		</section>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>What it changes</th></tr>
 			</thead>
 			<tbody>
 				<tr>
 					<td><code>color</code></td>
 					<td><code>string</code></td>
 					<td><code>'#146ef5'</code></td>
-					<td>Any CSS colour value. Drives the animated shine.</td>
+					<td>Colour of the light. Any CSS colour works.</td>
+				</tr>
+				<tr>
+					<td><code>colorTo</code></td>
+					<td><code>string</code></td>
+					<td>same as <code>color</code></td>
+					<td>Colour the tail fades into.</td>
 				</tr>
 				<tr>
 					<td><code>duration</code></td>
 					<td><code>number</code></td>
 					<td><code>3</code></td>
-					<td>Sweep duration in seconds. Lower is faster.</td>
+					<td>Seconds for one lap. Bigger is slower.</td>
 				</tr>
 				<tr>
 					<td><code>borderWidth</code></td>
 					<td><code>number</code></td>
 					<td><code>2</code></td>
-					<td>Border thickness in pixels.</td>
+					<td>Frame thickness, in pixels.</td>
 				</tr>
 				<tr>
 					<td><code>borderRadius</code></td>
 					<td><code>number</code></td>
 					<td><code>8</code></td>
-					<td>Corner radius in pixels.</td>
+					<td>Corner roundness, in pixels.</td>
+				</tr>
+				<tr>
+					<td><code>paused</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>Holds the light where it is.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -132,61 +177,170 @@
 </ComponentPageShell>
 
 <style>
-	.sb-demo {
-		display: grid;
-		gap: 24px;
+	.sb-section + .sb-section {
+		margin-top: 40px;
+	}
+	.sb-section > h4 {
+		margin: 0 0 4px;
+		font-size: 16px;
+	}
+	.sb-section > p {
+		margin: 0 0 16px;
+		color: var(--fg-2);
+		font-size: 14px;
 	}
 
-	.sb-card {
-		padding: 24px;
+	/* Always dark: a light shows up best in the dark. */
+	.sb-stage {
+		display: grid;
+		place-items: center;
+		padding: 56px 20px;
 		border-radius: 12px;
+		background: radial-gradient(circle at 50% 30%, #1b2334, #0a0d14 70%);
+		color: #f4f6fb;
+	}
+	.sb-shapes {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 40px;
+	}
+
+	.sb-hero {
+		width: min(320px, 100%);
+	}
+	.sb-plan {
+		display: grid;
+		gap: 10px;
+		padding: 32px;
+		background: rgb(255 255 255 / 0.04);
+	}
+	.sb-plan strong {
+		font-size: 44px;
+		line-height: 1;
+	}
+	.sb-plan small {
+		font-size: 15px;
+		font-weight: 400;
+		opacity: 0.7;
+	}
+	.sb-plan p {
+		margin: 0;
+		font-size: 15px;
+		line-height: 1.5;
+		opacity: 0.8;
+	}
+	.sb-tag {
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	.sb-controls {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+		gap: 16px 24px;
+		margin: 20px 0 16px;
+	}
+	.sb-palettes {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.sb-palettes button {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		padding: 0 16px 0 10px;
+		border: 1px solid var(--border-strong);
+		border-radius: 999px;
 		background: var(--surface);
 		color: var(--fg-1);
-		max-width: 540px;
-	}
-	.sb-card h3 {
-		margin: 0 0 8px;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 22px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-	}
-	.sb-card p {
-		margin: 0;
+		font: inherit;
 		font-size: 14px;
-		line-height: 1.55;
-		color: var(--fg-2);
+		cursor: pointer;
 	}
-
-	.sb-grid {
+	.sb-palettes button[aria-pressed='true'] {
+		border-color: var(--fg-1);
+		box-shadow: inset 0 0 0 1px var(--fg-1);
+	}
+	.sb-palettes span {
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+	}
+	.sb-controls label {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-		gap: 12px;
+		gap: 6px;
+		font-size: 14px;
 	}
-	.sb-grid--speed {
-		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	.sb-controls input {
+		width: 100%;
+		accent-color: var(--accent);
 	}
-	.sb-swatch {
-		display: grid;
-		gap: 8px;
-		padding: 18px;
-		border-radius: 10px;
-		background: var(--surface);
-		text-align: center;
+	.sb-code {
+		display: flex;
+		align-items: start;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 14px 16px;
+		border-radius: 8px;
+		background: var(--surface-2);
 		color: var(--fg-1);
 		font-size: 13px;
 	}
-	.sb-swatch__chip {
-		display: block;
-		width: 36px;
-		height: 36px;
-		margin: 0 auto;
-		border-radius: 8px;
-	}
-	.sb-swatch code {
+	.sb-code pre {
+		min-width: 0; /* lets long lines wrap instead of squashing the button */
+		margin: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
-		color: var(--fg-3);
+		line-height: 1.6;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.sb-copy {
+		flex: none;
+	}
+	.sb-copy :global(button) {
+		min-height: 44px; /* big enough for a thumb */
+	}
+
+	.sb-button,
+	.sb-input {
+		min-height: 48px;
+		padding: 0 28px;
+		border: 0;
+		border-radius: inherit;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+	}
+	.sb-button {
+		border-radius: 999px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.sb-input {
+		width: 220px;
+		border-radius: 10px;
+		padding: 0 16px;
+	}
+	.sb-input::placeholder {
+		color: #a9b2c5;
+	}
+	.sb-button:focus-visible,
+	.sb-input:focus-visible,
+	.sb-palettes button:focus-visible {
+		outline: 3px solid #7cc4ff;
+		outline-offset: 5px;
+	}
+	.sb-avatar {
+		display: grid;
+		place-items: center;
+		width: 72px;
+		height: 72px;
+		border-radius: 50%;
+		font-size: 22px;
+		font-weight: 600;
 	}
 </style>

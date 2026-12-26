@@ -44,6 +44,8 @@
 		break-inside: avoid;
 		margin-bottom: var(--masonry-gap, 1rem);
 		display: inline-block;
+		/* Count padding as part of the width, so items never spill into the next column. */
+		box-sizing: border-box;
 		width: 100%;
 	}
 </style>

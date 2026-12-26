@@ -1,180 +1,104 @@
-/**
- * ============================================================
- * Tooltip Tests
- * ============================================================
- *
- * Covers:
- *   ✓ Tooltip is hidden initially
- *   ✓ Hover (mouseenter) shows tooltip after showDelay
- *   ✓ Mouse leave hides immediately when hideDelay=0
- *   ✓ focusin shows the tooltip
- *   ✓ focusout hides the tooltip
- *   ✓ Escape closes a visible tooltip
- *   ✓ aria-describedby is linked when visible
- *   ✓ aria-describedby is absent when hidden
- *   ✓ Default placement is 'top' (.tooltip-top)
- *   ✓ Custom placement applies .tooltip-{placement}
- *   ✓ Custom showDelay is honoured
- *
- * Run:
- *   bun run test -- Tooltip
- * ============================================================
- */
-
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/svelte';
+// jsdom has no popover or layout, so these tests cover the wiring:
+// when the tip is asked to open or close, and what a screen reader is told.
+// Placement, delays and flipping are the browser's job: see tests/tooltip.spec.ts.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { createRawSnippet } from 'svelte';
 import Tooltip from './Tooltip.svelte';
 
+const button = createRawSnippet(() => ({ render: () => '<button>Save</button>' }));
+const toggle = vi.fn();
+
+beforeEach(() => {
+	toggle.mockClear();
+	HTMLElement.prototype.togglePopover = toggle;
+});
+afterEach(() => {
+	Reflect.deleteProperty(HTMLElement.prototype, 'togglePopover');
+});
+
+function setup(props = {}) {
+	const { container } = render(Tooltip, { text: 'Save your changes', children: button, ...props });
+	return {
+		wrapper: container.querySelector<HTMLElement>('.tfe-tooltip')!,
+		tip: container.querySelector<HTMLElement>('.tip')!,
+		trigger: screen.getByRole('button')
+	};
+}
+
 describe('Tooltip', () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
+	it('opens on hover and closes when the pointer leaves', async () => {
+		const { wrapper, tip } = setup();
+		await fireEvent.pointerEnter(wrapper);
+		expect(tip).toHaveClass('open');
+		expect(toggle).toHaveBeenLastCalledWith(true);
+		await fireEvent.pointerLeave(wrapper);
+		expect(tip).not.toHaveClass('open');
+		expect(toggle).toHaveBeenLastCalledWith(false);
 	});
 
-	afterEach(() => {
-		vi.useRealTimers();
+	it('stays open for keyboard focus after the pointer leaves', async () => {
+		const { wrapper, tip } = setup();
+		await userEvent.tab();
+		expect(tip).toHaveClass('open');
+		await fireEvent.pointerEnter(wrapper);
+		await fireEvent.pointerLeave(wrapper);
+		expect(tip).toHaveClass('open');
+		await userEvent.tab();
+		expect(tip).not.toHaveClass('open');
 	});
 
-	it('is hidden initially', () => {
-		const { container } = render(Tooltip, { props: { text: 'Hi' } });
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
+	it('closes on Escape, whether hovered, focused or both', async () => {
+		const { wrapper, tip } = setup();
+		await userEvent.tab();
+		await fireEvent.pointerEnter(wrapper);
+		await fireEvent.keyDown(document.body, { key: 'a' });
+		expect(tip).toHaveClass('open');
+		await fireEvent.keyDown(document.body, { key: 'Escape' });
+		expect(tip).not.toHaveClass('open');
 	});
 
-	it('shows after showDelay on mouseenter', async () => {
-		const { container } = render(Tooltip, { props: { text: 'Hi', showDelay: 100 } });
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
-
-		vi.advanceTimersByTime(100);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe('Hi');
+	it('still opens in a browser without popovers', async () => {
+		Reflect.deleteProperty(HTMLElement.prototype, 'togglePopover');
+		const { wrapper, tip } = setup();
+		await fireEvent.pointerEnter(wrapper);
+		expect(tip).toHaveClass('open');
 	});
 
-	it('hides immediately on mouseleave when hideDelay is 0', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', showDelay: 0, hideDelay: 0 }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeTruthy();
-
-		await fireEvent.mouseLeave(wrap);
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
+	it('describes the button itself, so a screen reader reads the hint', () => {
+		const { tip, trigger } = setup();
+		expect(tip).toHaveAttribute('role', 'tooltip');
+		expect(trigger).toHaveAttribute('aria-describedby', tip.id);
+		expect(trigger).toHaveAccessibleDescription('Save your changes');
 	});
 
-	it('shows on focusin', async () => {
-		const { container } = render(Tooltip, { props: { text: 'Hi', showDelay: 0 } });
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.focusIn(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeTruthy();
+	it('keeps a description the button already had', () => {
+		const described = createRawSnippet(() => ({
+			render: () => '<button aria-describedby="price">Buy</button>'
+		}));
+		const { trigger } = setup({ children: described, id: 'hint' });
+		expect(trigger).toHaveAttribute('aria-describedby', 'price hint');
 	});
 
-	it('hides on focusout', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', showDelay: 0, hideDelay: 0 }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.focusIn(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeTruthy();
-
-		await fireEvent.focusOut(wrap);
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
+	it('passes the delays to CSS', () => {
+		const { tip } = setup({ showDelay: 800, hideDelay: 150 });
+		expect(tip.style.getPropertyValue('--show-delay')).toBe('800ms');
+		expect(tip.style.getPropertyValue('--hide-delay')).toBe('150ms');
 	});
 
-	it('hides when Escape is pressed while visible', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', showDelay: 0, hideDelay: 200 }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeTruthy();
-
-		await fireEvent.keyDown(wrap, { key: 'Escape' });
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
+	it('shows markup from the tip snippet instead of text', () => {
+		const rich = createRawSnippet(() => ({ render: () => '<strong>Pro tip</strong>' }));
+		const { tip } = setup({ tip: rich });
+		expect(tip.querySelector('strong')).toHaveTextContent('Pro tip');
+		expect(tip).not.toHaveTextContent('Save your changes');
 	});
 
-	it('links trigger to tooltip via aria-describedby when visible', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', showDelay: 0, id: 'fixed-id' }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-		const trigger = container.querySelector('.tooltip-trigger')!;
-
-		expect(trigger.getAttribute('aria-describedby')).toBeNull();
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-
-		expect(trigger.getAttribute('aria-describedby')).toBe('fixed-id');
-		expect(container.querySelector('#fixed-id')).toBeTruthy();
-	});
-
-	it('removes aria-describedby when hidden again', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', showDelay: 0, hideDelay: 0 }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-		const trigger = container.querySelector('.tooltip-trigger')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-		expect(trigger.getAttribute('aria-describedby')).toBeTruthy();
-
-		await fireEvent.mouseLeave(wrap);
-		expect(trigger.getAttribute('aria-describedby')).toBeNull();
-	});
-
-	it('applies the default placement class (.tooltip-top)', async () => {
-		const { container } = render(Tooltip, { props: { text: 'Hi', showDelay: 0 } });
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-
-		expect(container.querySelector('.tooltip-top')).toBeTruthy();
-	});
-
-	it('applies a custom placement class', async () => {
-		const { container } = render(Tooltip, {
-			props: { text: 'Hi', placement: 'right', showDelay: 0 }
-		});
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(0);
-		await Promise.resolve();
-
-		expect(container.querySelector('.tooltip-right')).toBeTruthy();
-		expect(container.querySelector('.tooltip-top')).toBeNull();
-	});
-
-	it('honours a custom showDelay', async () => {
-		const { container } = render(Tooltip, { props: { text: 'Hi', showDelay: 500 } });
-		const wrap = container.querySelector('.tooltip-wrap')!;
-
-		await fireEvent.mouseEnter(wrap);
-		vi.advanceTimersByTime(400);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeNull();
-
-		vi.advanceTimersByTime(100);
-		await Promise.resolve();
-		expect(container.querySelector('[role="tooltip"]')).toBeTruthy();
+	it('gives each tooltip its own id', () => {
+		const first = setup().tip.id;
+		document.body.innerHTML = '';
+		expect(first).toBeTruthy();
+		const { container } = render(Tooltip, { text: 'Another', id: 'mine' });
+		expect(container.querySelector('.tip')).toHaveAttribute('id', 'mine');
 	});
 });

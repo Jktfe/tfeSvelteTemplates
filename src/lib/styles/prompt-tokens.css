@@ -1,0 +1,52 @@
+/* Colours, sizes and speeds for the "copy install prompt" box on every component's page. */
+:root {
+	--prompt-surface-1: #f3f1ea;
+	--prompt-surface-2: #e8e4d8;
+	--prompt-surface-ink: #0c0d10;
+	--prompt-surface-ink-1: #161820;
+	--prompt-fg-strong: #0a0b0f;
+	--prompt-fg: #1f2330;
+	--prompt-fg-muted: #5b6273;
+	--prompt-fg-on-ink: #f5f3ec;
+	--prompt-fg-on-ink-muted: #a8adb9;
+	--prompt-accent: #ff6a3d;
+	--prompt-accent-hover: #ff8a64;
+	--prompt-accent-ink: #0a0b0f;
+	--prompt-accent-soft: rgba(255, 106, 61, 0.12);
+	--prompt-accent-glow: rgba(255, 106, 61, 0.28);
+	--prompt-border: rgba(12, 13, 16, 0.10);
+	--prompt-border-strong: rgba(12, 13, 16, 0.18);
+	--prompt-border-on-ink: rgba(245, 243, 236, 0.10);
+	--prompt-border-strong-on-ink: rgba(245, 243, 236, 0.22);
+	--prompt-radius-xs: 4px;
+	--prompt-radius-sm: 8px;
+	--prompt-radius-md: 14px;
+	--prompt-radius-pill: 999px;
+	--prompt-space-2: 8px;
+	--prompt-space-3: 12px;
+	--prompt-space-4: 16px;
+	--prompt-space-5: 20px;
+	--prompt-font-sans: 'Inter', 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+	--prompt-font-mono: 'JetBrains Mono', 'Geist Mono', 'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace;
+	--prompt-text-xs: 0.78rem;
+	--prompt-text-sm: 0.875rem;
+	--prompt-text-md: 1.125rem;
+	--prompt-shadow-glow: 0 0 0 1px var(--prompt-accent-soft), 0 12px 36px var(--prompt-accent-glow);
+	--prompt-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--prompt-duration-fast: 200ms;
+}
+
+/* Names with "ink" in them are for parts that are always dark, so they stay the same here. */
+@media (prefers-color-scheme: dark) {
+	:root {
+		--prompt-surface-1: #161820;
+		--prompt-surface-2: #232734;
+		--prompt-fg-strong: #f5f3ec;
+		--prompt-fg: #e3e1d8;
+		--prompt-fg-muted: #a8adb9;
+		--prompt-border: rgba(245, 243, 236, 0.10);
+		--prompt-border-strong: rgba(245, 243, 236, 0.22);
+		--prompt-accent-soft: rgba(255, 106, 61, 0.16);
+		--prompt-accent-glow: rgba(255, 106, 61, 0.36);
+	}
+}

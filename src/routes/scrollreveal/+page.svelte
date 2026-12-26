@@ -1,281 +1,103 @@
-<!--
-	ScrollReveal Demo Page (TFE shell)
--->
-
 <script lang="ts">
-	import ScrollReveal, { type Direction } from '$lib/components/ScrollReveal.svelte';
+	import ScrollReveal, { type RevealDirection } from '$lib/components/ScrollReveal.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/scrollreveal')!;
 
-	const cards = [
-		{ title: 'Aurora', body: 'Conic ribbons drift through gradient space.' },
-		{ title: 'Cardwall', body: 'A perspective billboard of pinned tiles.' },
-		{ title: 'ClickSpark', body: 'Wrap-anything click-burst confetti.' },
-		{ title: 'RippleGrid', body: 'A grid where clicks become waves.' },
-		{ title: 'SplitFlap', body: 'Mechanical Solari-board character flips.' },
-		{ title: 'Marquee', body: 'Seamless infinite scroll, pause-on-hover.' }
+	const walk = [
+		{ height: '120 m', name: 'The gate', note: 'Lift it, don’t push it.', sky: '#f6c177', land: '#7a9e5f' },
+		{ height: '96 m', name: 'Gorse', note: 'Smells of coconut in the sun.', sky: '#f4b183', land: '#c9a227' },
+		{ height: '71 m', name: 'The bench', note: 'Everybody stops here.', sky: '#eb9a8b', land: '#4f7f6b' },
+		{ height: '48 m', name: 'Wooden steps', note: 'Ninety-one. Somebody counted.', sky: '#cf8aa0', land: '#8a6a4f' },
+		{ height: '22 m', name: 'The stream', note: 'One long stride, or wet socks.', sky: '#9c86b5', land: '#3f7f93' },
+		{ height: '6 m', name: 'Pebbles', note: 'Pick the flattest one.', sky: '#6f82bd', land: '#8d99a6' },
+		{ height: '0 m', name: 'The sea', note: 'You made it. Boots off.', sky: '#4c6cb3', land: '#1f4e79' }
 	];
+	const directions: RevealDirection[] = ['up', 'down', 'left', 'right', 'scale', 'rotate'];
 
-	const features = [
-		{ heading: 'IntersectionObserver-powered', detail: 'Compositor-side trigger, no scroll listeners.' },
-		{ heading: 'Per-child stagger', detail: 'Per-index delay written once into a CSS variable.' },
-		{ heading: 'One-shot or replay', detail: 'Reveal once, or re-hide on exit for hero sections.' },
-		{ heading: 'Reduced-motion safe', detail: 'Children appear instantly via duration: 0.' }
-	];
-
-	const grid = Array.from({ length: 12 }, (_, i) => ({
-		i,
-		direction: (['up', 'down', 'left', 'right', 'scale', 'rotate'] as const)[i % 6]
-	}));
-
-	// `replayKey` bumps force a remount of the playground stage so that
-	// distance / duration / stagger changes — which ScrollReveal reads
-	// once at mount and stamps into CSS vars — actually take effect on
-	// each Replay press. Direction is observed live; the others aren't.
-	let liveDirection = $state<Direction>('up');
-	let liveDistance = $state(40);
-	let liveDuration = $state(700);
-	let liveStagger = $state(120);
-	let liveReplay = $state(true);
-	let replayKey = $state(0);
-
-	const directions: { id: Direction; label: string }[] = [
-		{ id: 'up', label: 'Up' },
-		{ id: 'down', label: 'Down' },
-		{ id: 'left', label: 'Left' },
-		{ id: 'right', label: 'Right' },
-		{ id: 'scale', label: 'Scale' },
-		{ id: 'rotate', label: 'Rotate' }
-	];
-
-	const playgroundTiles = ['Tile A', 'Tile B', 'Tile C', 'Tile D', 'Tile E', 'Tile F'];
-
-	function replay() {
-		// Bump the keyed wrapper so ScrollReveal teardown + remount fires —
-		// the simplest way to retrigger a one-shot reveal.
-		replayKey += 1;
-	}
-
-	const usageSnippet = `<script>
-  import ScrollReveal from '$lib/components/ScrollReveal.svelte';
-</${'script'}>
-
-<ScrollReveal direction="up" stagger={120} duration={650}>
-  {#each items as item}
-    <Card {item} />
-  {/each}
-</ScrollReveal>`;
+	let direction = $state<RevealDirection>('up');
+	let distance = $state(80);
 
 	const codeExplanation =
-		'ScrollReveal is one IntersectionObserver wrapping the children you pass. Each direct child receives a CSS-variable-driven delay so reveals cascade without per-frame JavaScript. Direction, distance, duration, and replay are all overridable per call site.';
+		'There is no scroll code here. animation-timeline: view() tells the browser to run each child’s animation by its position on screen instead of by a clock. Scroll slowly and it moves slowly. Scroll back and it reverses. Browsers without this feature show the content without the movement.';
 </script>
 
 <svelte:head>
-	<title>ScrollReveal — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Viewport-entry stagger reveal primitive. Six directions, replay-on-leave option, reduced-motion safe."
-	/>
+	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'IntersectionObserver', 'Reduced-motion safe', 'Zero deps']}
-	{usageSnippet}
+	tags={['Svelte 5', 'CSS only', 'Scroll-driven', 'Reduced motion', 'One file']}
 	{codeExplanation}
 >
 	{#snippet demo()}
-		<div class="sr-demo">
-			<section class="sr-section">
-				<h3>1. Default fade-up cascade</h3>
-				<div class="sr-stage">
-					<ScrollReveal class="sr-cards">
-						{#each cards as card (card.title)}
-							<article class="sr-card-tile">
-								<h4>{card.title}</h4>
-								<p>{card.body}</p>
-							</article>
-						{/each}
-					</ScrollReveal>
-				</div>
-			</section>
+		<div class="controls">
+			<div class="directions" role="group" aria-label="Direction">
+				{#each directions as option (option)}
+					<button aria-pressed={direction === option} onclick={() => (direction = option)}>{option}</button>
+				{/each}
+			</div>
+			<label>
+				Distance <output>{distance}px</output>
+				<input type="range" min="0" max="160" step="8" bind:value={distance} disabled={direction === 'scale' || direction === 'rotate'} />
+			</label>
+		</div>
 
-			<section class="sr-section">
-				<h3>2. Slide from left, longer distance</h3>
-				<div class="sr-stage">
-					<ScrollReveal class="sr-feature-stack" direction="left" distance={64} stagger={140} duration={750}>
-						{#each features as f (f.heading)}
-							<div class="sr-feature-row">
-								<h4>{f.heading}</h4>
-								<p>{f.detail}</p>
-							</div>
-						{/each}
-					</ScrollReveal>
-				</div>
-			</section>
+		<p class="hint" id="walk-hint">Scroll inside the frame to walk down to the sea. Go slowly, then go back up.</p>
 
-			<section class="sr-section">
-				<h3>3. Per-tile direction grid</h3>
-				<div class="sr-stage">
-					<div class="sr-scatter">
-						{#each grid as tile (tile.i)}
-							<ScrollReveal direction={tile.direction} distance={40} stagger={0} duration={600}>
-								<div class="sr-scatter-tile">{tile.i + 1}</div>
-							</ScrollReveal>
-						{/each}
-					</div>
-				</div>
-			</section>
-
-			<!-- 4. Live playground.
-			     Every control rebinds straight into the ScrollReveal instance
-			     in the stage below. Press Replay to remount and re-trigger the
-			     entrance — the simplest way to demo direction/distance changes
-			     without scrolling away and back. -->
-			<section class="sr-section">
-				<h3>4. Live playground</h3>
-				<p class="sr-section__hint">
-					Direction updates immediately. Distance, duration and stagger are read once at mount —
-					press <strong>Replay</strong> after changing them to remount the stage and see the new values.
-				</p>
-
-				<div class="sr-controls">
-					<div class="sr-control">
-						<span class="sr-control__label">Direction</span>
-						<div class="sr-buttons">
-							{#each directions as opt (opt.id)}
-								<button
-									type="button"
-									class="sr-pill"
-									class:sr-pill--active={liveDirection === opt.id}
-									onclick={() => (liveDirection = opt.id)}
-								>{opt.label}</button>
-							{/each}
-						</div>
-					</div>
-
-					<div class="sr-control">
-						<span class="sr-control__label">Distance <strong>{liveDistance}{liveDirection === 'rotate' ? '°' : 'px'}</strong></span>
-						<input type="range" min="0" max="120" step="4" bind:value={liveDistance} aria-label="Reveal distance" />
-					</div>
-
-					<div class="sr-control">
-						<span class="sr-control__label">Duration <strong>{liveDuration}ms</strong></span>
-						<input type="range" min="100" max="1500" step="50" bind:value={liveDuration} aria-label="Reveal duration" />
-					</div>
-
-					<div class="sr-control">
-						<span class="sr-control__label">Stagger <strong>{liveStagger}ms</strong></span>
-						<input type="range" min="0" max="300" step="10" bind:value={liveStagger} aria-label="Per-child stagger" />
-					</div>
-
-					<div class="sr-control">
-						<span class="sr-control__label">Replay on exit</span>
-						<div class="sr-buttons">
-							<button
-								type="button"
-								class="sr-pill"
-								class:sr-pill--active={liveReplay}
-								onclick={() => (liveReplay = true)}
-							>On</button>
-							<button
-								type="button"
-								class="sr-pill"
-								class:sr-pill--active={!liveReplay}
-								onclick={() => (liveReplay = false)}
-							>One-shot</button>
-						</div>
-					</div>
-
-					<div class="sr-control">
-						<span class="sr-control__label">Trigger</span>
-						<button class="sr-replay" type="button" onclick={replay}>Replay</button>
-					</div>
-				</div>
-
-				<div class="sr-stage">
-					{#key replayKey}
-						<ScrollReveal
-							class="sr-cards"
-							direction={liveDirection}
-							distance={liveDistance}
-							duration={liveDuration}
-							stagger={liveStagger}
-							replay={liveReplay}
-						>
-							{#each playgroundTiles as title (title)}
-								<article class="sr-card-tile">
-									<h4>{title}</h4>
-									<p>direction={liveDirection}, distance={liveDistance}, stagger={liveStagger}ms</p>
-								</article>
-							{/each}
-						</ScrollReveal>
-					{/key}
-				</div>
-			</section>
+		<!-- Focusable so the arrow keys can scroll it too. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div class="walk" role="region" aria-label="The walk to the sea" aria-describedby="walk-hint" tabindex="0">
+			<ScrollReveal {direction} {distance} class="stops">
+				{#each walk as stop (stop.name)}
+					<article class="stop" style:--sky={stop.sky} style:--land={stop.land}>
+						<span>{stop.height}</span>
+						<h3>{stop.name}</h3>
+						<p>{stop.note}</p>
+					</article>
+				{/each}
+			</ScrollReveal>
 		</div>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
 				<tr>
 					<td><code>direction</code></td>
 					<td><code>'up' | 'down' | 'left' | 'right' | 'scale' | 'rotate'</code></td>
 					<td><code>'up'</code></td>
-					<td>Which axis / transform the children reveal from.</td>
+					<td>The way each child moves as it arrives.</td>
 				</tr>
 				<tr>
 					<td><code>distance</code></td>
 					<td><code>number</code></td>
-					<td><code>32</code></td>
-					<td>Pixels (or rotation degrees) the children travel during reveal.</td>
-				</tr>
-				<tr>
-					<td><code>duration</code></td>
-					<td><code>number</code></td>
-					<td><code>700</code></td>
-					<td>Per-child transition duration (ms).</td>
+					<td><code>48</code></td>
+					<td>How far it travels, in pixels. Not used by <code>scale</code> or <code>rotate</code>.</td>
 				</tr>
 				<tr>
 					<td><code>stagger</code></td>
 					<td><code>number</code></td>
-					<td><code>80</code></td>
-					<td>Delay added per index (ms).</td>
+					<td><code>15</code></td>
+					<td>How much later each neighbour starts, from 0 (together) to 30.</td>
 				</tr>
 				<tr>
-					<td><code>replay</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Re-hide on exit so a re-scroll re-animates.</td>
-				</tr>
-				<tr>
-					<td><code>threshold</code></td>
-					<td><code>number</code></td>
-					<td><code>0.15</code></td>
-					<td>IntersectionObserver visibility ratio that triggers the reveal.</td>
-				</tr>
-				<tr>
-					<td><code>rootMargin</code></td>
+					<td><code>class</code></td>
 					<td><code>string</code></td>
-					<td><code>'0px'</code></td>
-					<td>IntersectionObserver root margin — push triggers earlier or later.</td>
+					<td>None</td>
+					<td>Classes for the wrapper, such as your grid.</td>
 				</tr>
 				<tr>
-					<td><code>intensity</code></td>
-					<td><code>number</code></td>
-					<td><code>1</code></td>
-					<td>Multiplier applied to <code>distance</code> for fine-tuning the travel.</td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td>None</td>
+					<td>The elements to reveal. Each direct child moves on its own.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -283,177 +105,64 @@
 </ComponentPageShell>
 
 <style>
-	.sr-demo {
-		display: grid;
-		gap: 24px;
-	}
-	.sr-section {
-		display: grid;
-		gap: 10px;
-	}
-	.sr-section h3 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.sr-section__hint {
-		margin: 0;
-		color: var(--fg-2);
-		font-size: 14px;
-		line-height: 1.5;
-	}
-	.sr-section__hint strong {
-		color: var(--fg-1);
-		font-weight: 600;
-	}
-	.sr-stage {
-		padding: 24px;
-		border-radius: 12px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-	}
-
-	:global(.sr-cards) {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 12px;
-	}
-	.sr-card-tile {
-		padding: 14px;
-		border-radius: 10px;
-		background: var(--surface-2);
-		border: 1px solid var(--border);
-	}
-	.sr-card-tile h4 {
-		margin: 0 0 4px;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 16px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.sr-card-tile p {
-		margin: 0;
-		font-size: 13px;
-		color: var(--fg-2);
-		line-height: 1.5;
-	}
-
-	:global(.sr-feature-stack) {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-	.sr-feature-row {
-		padding: 14px 16px;
-		background: var(--surface-2);
-		border: 1px solid var(--border);
-		border-left: 3px solid var(--accent);
-		border-radius: 0 10px 10px 0;
-	}
-	.sr-feature-row h4 {
-		margin: 0 0 4px;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 14px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.sr-feature-row p {
-		margin: 0;
-		font-size: 13px;
-		color: var(--fg-2);
-		line-height: 1.5;
-	}
-
-	.sr-scatter {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 10px;
-	}
-	.sr-scatter-tile {
-		aspect-ratio: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-size: 18px;
-		font-weight: 700;
-		color: var(--accent);
-		background: var(--surface-2);
-		border-radius: 8px;
-		border: 1px solid var(--border);
-	}
-
-	.sr-controls {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-		gap: 14px;
-		padding: 16px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		margin-bottom: 12px;
-	}
-	.sr-control {
-		display: grid;
-		gap: 8px;
-	}
-	.sr-control__label {
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--fg-3);
-	}
-	.sr-control__label strong {
-		color: var(--fg-1);
-		font-weight: 600;
-		text-transform: none;
-		letter-spacing: 0;
-		font-family: var(--font-mono);
-		font-size: 12px;
-	}
-	.sr-control input[type='range'] {
-		width: 100%;
-	}
-	.sr-buttons {
+	.controls {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
+		gap: 12px 24px;
+		align-items: center;
 	}
-	.sr-pill {
-		padding: 6px 10px;
+
+	.directions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+	.directions button {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0 14px;
 		border: 1px solid var(--border);
-		background: var(--surface-2);
-		color: var(--fg-2);
-		border-radius: var(--r-1);
-		font: 500 12px var(--font-sans);
-		cursor: pointer;
-	}
-	.sr-pill:hover {
+		border-radius: 999px;
+		background: var(--surface);
 		color: var(--fg-1);
-		border-color: var(--accent);
-	}
-	.sr-pill--active {
-		background: var(--accent);
-		color: var(--accent-on, #fff);
-		border-color: var(--accent);
-	}
-	.sr-replay {
-		padding: 8px 12px;
-		background: var(--accent);
-		color: var(--accent-on, #fff);
-		border: 1px solid var(--accent);
-		border-radius: var(--r-1);
-		font: 600 13px var(--font-sans);
+		font: inherit;
+		text-transform: capitalize;
 		cursor: pointer;
 	}
-	.sr-replay:hover {
-		filter: brightness(1.05);
+
+	.directions button[aria-pressed='true'] { background: var(--fg-1); color: var(--surface); }
+
+	label { display: grid; grid-template-columns: 1fr auto; flex: 1 1 180px; color: var(--fg-2); font-size: 0.9rem; }
+	label input { grid-column: 1 / -1; width: 100%; min-height: 32px; }
+
+	.hint { margin: 16px 0 10px; color: var(--fg-2); font-size: 0.95rem; }
+
+	.walk {
+		height: 460px;
+		overflow: hidden auto;
+		padding: 16px;
+		border: 1px solid var(--border);
+		border-radius: 16px;
+		background: var(--surface);
 	}
+
+	.directions button:focus-visible,
+	.walk:focus-visible { outline: 2px solid var(--brand, #3b82f6); outline-offset: 2px; }
+
+	.walk :global(.stops) { display: grid; gap: 16px; }
+
+	.stop {
+		display: grid;
+		align-content: end;
+		min-height: 230px;
+		padding: 20px;
+		border-radius: 12px;
+		/* A sky, a hill, and enough shade behind the words to read them. */
+		background:
+			linear-gradient(transparent 10%, #0008 48%, #000a),
+			radial-gradient(130% 90% at 25% 125%, var(--land) 70%, transparent 70.5%),
+			linear-gradient(var(--sky), color-mix(in srgb, var(--sky), white 45%));
+		color: white;
+	}
+
+	.stop span { font: 0.85rem ui-monospace, monospace; }
+	.stop h3 { margin: 4px 0; font: 700 1.7rem / 1.1 Georgia, serif; }
+	.stop p { margin: 0; }
 </style>

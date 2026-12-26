@@ -1,187 +1,131 @@
 <!--
-	============================================================
-	SwishButton - Animated CTA Button with Multi-Layer Effects
-	============================================================
+  SwishButton — a button with a small dot in it. Point at it, and the dot grows
+  until it fills the button, and an arrow slides in.
 
-	[CR] WHAT IT DOES
-	An animated call-to-action button with coordinated hover effects:
-	text slides out, replacement text with arrow slides in, and a background
-	dot expands to fill the button. Pure CSS animations, zero JS overhead.
+  Add href="/somewhere" to make it a link. Anything else you add, such as
+  onclick, type or disabled, goes straight on to the button.
 
-	[NTL] THE SIMPLE VERSION
-	Think of a magic trick where one card slides behind another! When you
-	hover, the text swoops off-stage to the left while a fresh copy with an
-	arrow glides in from the right. Meanwhile, a tiny dot in the corner
-	grows to become the new background. It's like a little theatre show!
+  With less motion, it changes at once. On a touch screen, it fills as you press.
 
-	============================================================
+  To change the colours, set --swish-accent and --swish-on-accent.
 
-	FEATURES:
-	- Smooth text slide animation on hover
-	- Expanding background dot effect from center
-	- Inline SVG arrow icon (no icon library dependencies)
-	- Coordinated multi-layer transitions
-	- Supports disabled state with X icon
-	- Supports reset type with undo icon
-	- Fully customisable with CSS classes
-	- Supports all native button attributes
-
-	DEPENDENCIES:
-	- TailwindCSS (for utility classes)
-	- $lib/utils (cn helper function)
-	- Zero icon libraries - all SVGs are inline
-
-	ACCESSIBILITY:
-	- Proper button semantics
-	- Focus-visible for keyboard navigation
-	- Respects prefers-reduced-motion (via Tailwind)
-	- Disabled state properly conveyed
-
-	USAGE:
-	<SwishButton text="Get Started" onclick={handleClick} />
-	<SwishButton text="Submit" type="submit" />
-	<SwishButton text="Reset" type="reset" />
-
-	PROPS:
-	| Prop     | Type     | Default  | Description                      |
-	|----------|----------|----------|----------------------------------|
-	| text     | string   | 'Button' | Button label text                |
-	| class    | string   | ''       | Additional CSS classes           |
-	| onclick  | function | -        | Click handler                    |
-	| disabled | boolean  | false    | Disable the button               |
-	| type     | string   | 'button' | button/submit/reset              |
-	| ...rest  | any      | -        | Any other button attributes      |
-
-	ANIMATION LAYERS (order of visual effects):
-	1. Background dot expands from center to full coverage
-	2. Original text slides out to the left (opacity fades)
-	3. New text + arrow slides in from the right
-	4. Arrow icon appears during text transition
-
-	WARNINGS:
-	None expected - uses standard Tailwind utilities
-
-	============================================================
+  No dependencies beyond Svelte 5.
+  Start with <SwishButton text="Get started" onclick={start} />.
 -->
+<script lang="ts" module>
+	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
-<script lang="ts">
-	// [CR] Import utility for merging Tailwind classes safely
-	import { cn } from '$lib/utils';
-	// [CR] Import shared prop types for type safety
-	import type { SwishButtonProps } from '$lib/types';
-
-	// [CR] Destructure props with defaults, extending base props with button-specific attributes
-	// [NTL] We're setting up all the "knobs and dials" you can use to customise this button!
-	let {
-		text = 'Button', // [NTL] What the button says - defaults to "Button"
-		class: className = '', // [CR] Renamed to avoid JS reserved word conflict
-		onclick, // [NTL] What happens when you click it
-		disabled, // [NTL] Set to true to grey it out and prevent clicks
-		type = 'button', // [CR] Button type attribute - important for form behaviour
-		...rest // [CR] Spread remaining attributes to support native button props
-	}: SwishButtonProps & {
-		onclick?: (e: MouseEvent) => void;
-		disabled?: boolean;
-		type?: 'button' | 'submit' | 'reset';
-		[key: string]: unknown; // [CR] Allow any additional attributes
-	} = $props();
+	export type SwishButtonProps = { text: string } & HTMLButtonAttributes & Pick<HTMLAnchorAttributes, 'href' | 'target' | 'rel'>;
 </script>
 
-<!-- [CR] Main button element - uses Tailwind group for coordinated hover effects -->
-<!-- [NTL] The "group" class is magic - it lets child elements react when you hover the parent! -->
-<button
-	class={cn(
-		'group relative w-32 cursor-pointer overflow-hidden rounded-full border bg-background p-2 text-center font-semibold',
-		className
-	)}
-	{onclick}
-	{disabled}
-	{type}
-	{...rest}
->
-	<!-- [CR] LAYER 1: Original text - slides out left and fades on hover -->
-	<!-- [NTL] This is the text you see normally. When you hover, it swoops away! -->
-	<span
-		class="inline-block translate-x-1 transition-all duration-300 group-hover:translate-x-12 group-hover:opacity-0"
-	>
+<script lang="ts">
+	let { text, class: className, ...rest }: SwishButtonProps = $props();
+</script>
+
+<svelte:element this={rest.href ? 'a' : 'button'} type={rest.href ? undefined : 'button'} {...rest} class={['swish', className]}>
+	{text}
+	<!-- The same words again, on the colour. Screen readers only need them once. -->
+	<span class="fill" aria-hidden="true">
 		{text}
+		<svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7" /></svg>
 	</span>
-
-	<!-- [CR] LAYER 2: Hover text + icon - slides in from right, hidden by default -->
-	<!-- [NTL] This is waiting in the wings (off to the right). On hover, it glides in like a performer! -->
-	<div
-		class="absolute top-0 z-10 flex h-full w-full translate-x-12 items-center justify-center gap-2 text-primary-foreground opacity-0 transition-all duration-300 group-hover:-translate-x-1 group-hover:opacity-100"
-	>
-		<span>{text}</span>
-		<!-- [CR] Conditional icon based on button state/type - all inline SVGs for zero deps -->
-		<!-- [NTL] Different icons for different situations - X for disabled, undo for reset, arrow for normal -->
-		{#if disabled}
-			<!-- [CR] X icon indicates unavailable action -->
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				width="20"
-				height="20"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<line x1="18" y1="6" x2="6" y2="18"></line>
-				<line x1="6" y1="6" x2="18" y2="18"></line>
-			</svg>
-		{:else if type === 'reset'}
-			<!-- [CR] Circular undo icon for form reset buttons -->
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				width="20"
-				height="20"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<polyline points="1 4 1 10 7 10"></polyline>
-				<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-			</svg>
-		{:else}
-			<!-- [CR] Arrow icon for standard CTA buttons - implies "go" or "continue" -->
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				width="20"
-				height="20"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<line x1="5" y1="12" x2="19" y2="12"></line>
-				<polyline points="12 5 19 12 12 19"></polyline>
-			</svg>
-		{/if}
-	</div>
-
-	<!-- [CR] LAYER 3: Background dot - starts small, expands to fill button on hover -->
-	<!-- [NTL] This tiny dot is like a drop of ink - on hover it "blooms" to fill the whole button! -->
-	<div
-		class="absolute left-[20%] top-[40%] h-2 w-2 scale-[1] rounded-lg bg-primary transition-all duration-300 group-hover:left-[0%] group-hover:top-[0%] group-hover:h-full group-hover:w-full group-hover:scale-[1.8] group-hover:bg-primary"
-	></div>
-</button>
+</svelte:element>
 
 <style>
+	.swish {
+		color-scheme: light dark;
+		--accent: var(--swish-accent, light-dark(#2563eb, #7dd3fc));
+		position: relative;
+		display: inline-block;
+		box-sizing: border-box;
+		max-width: 100%;
+		overflow: hidden;
+		padding: 0.75em 2.75em; /* Room for the dot on the left, and the arrow on the right. */
+		border: 1px solid light-dark(#cbd5e1, #52525b);
+		border-radius: 2em;
+		background: light-dark(white, #18191c);
+		color: light-dark(#0f172a, #f1f5f9);
+		font: inherit;
+		font-weight: 600;
+		line-height: 1.25;
+		text-align: center;
+		overflow-wrap: anywhere; /* A very long word wraps, so it isn't cut off. */
+		text-decoration: none;
+		cursor: pointer;
+	}
+
+	:global([data-theme='light']) .swish {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .swish {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .swish {
+		color-scheme: light;
+	}
+
 	/*
-	 * [CR] This component uses Tailwind utility classes exclusively.
-	 * No additional CSS is needed - all styling is inline via class attributes.
-	 * This keeps the component portable and reduces CSS specificity issues.
+	 * This covers the whole button, but it's cut down to a small circle: the dot.
+	 * Its words sit exactly on top of the plain ones, so each letter changes colour as the edge goes by.
 	 */
-	/* [NTL] Empty on purpose! All the magic happens in the Tailwind classes above. */
+	.fill {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		align-content: center;
+		padding: inherit;
+		background: var(--accent);
+		color: var(--swish-on-accent, light-dark(white, #0f172a));
+		clip-path: circle(0.3em at 1.4em 50%);
+	}
+
+	svg {
+		position: absolute;
+		top: calc(50% - 0.625em);
+		right: 1em;
+		width: 1.25em;
+		transform: translateX(-1.5em);
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	/* Let the circle grow until it reaches every corner. */
+	.swish:is(:focus-visible, :active):not(:disabled) .fill {
+		clip-path: circle(150% at 1.4em 50%);
+	}
+	.swish:is(:focus-visible, :active):not(:disabled) svg {
+		transform: none;
+	}
+
+	/* Only where there's a real pointer. On a touch screen, :hover would stick after a tap. */
+	@media (hover: hover) {
+		.swish:hover:not(:disabled) .fill {
+			clip-path: circle(150% at 1.4em 50%);
+		}
+		.swish:hover:not(:disabled) svg {
+			transform: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.fill {
+			transition: clip-path 0.5s ease-in-out;
+		}
+		svg {
+			transition: transform 0.6s cubic-bezier(0.3, 0, 0.2, 1.4);
+		}
+	}
+
+	.swish:focus-visible {
+		outline: 3px solid var(--accent);
+		outline-offset: 3px;
+	}
+
+	.swish:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-
