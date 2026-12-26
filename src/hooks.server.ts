@@ -25,5 +25,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.user = session.user;
 	}
 
+	// SvelteKit lets some requests say which page they came from, so check the address they were really sent to.
+	if (!new URL(event.request.url).pathname.startsWith('/api/auth/')) return resolve(event);
+
 	return svelteKitHandler({ event, resolve, auth, building });
 };
