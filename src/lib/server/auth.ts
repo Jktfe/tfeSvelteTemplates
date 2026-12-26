@@ -29,6 +29,23 @@ export interface AuthResult {
 }
 
 /**
+ * Where to go after signing in: the page in `?redirect_url=`, or the dashboard.
+ *
+ * Only pages on this site are allowed. Otherwise a link to our sign-in page
+ * could send people on to somebody else's copy of it.
+ */
+export function pageAfterSignIn(url: URL): string {
+	const wanted = url.searchParams.get('redirect_url');
+	if (!wanted || !URL.canParse(wanted, url)) return '/dashboard';
+
+	const page = new URL(wanted, url);
+	if (page.origin !== url.origin) return '/dashboard';
+
+	// A path that starts with two slashes means another website, so leave only one.
+	return page.pathname.replace(/^\/+/, '/') + page.search + page.hash;
+}
+
+/**
  * Require authentication for a route
  *
  * Use this in +page.server.ts load functions to protect routes.

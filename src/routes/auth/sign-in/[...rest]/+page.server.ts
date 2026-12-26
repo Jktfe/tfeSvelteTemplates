@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
 import { env as publicEnv } from '$env/dynamic/public';
 import { isBetterAuthConfigured, isSignUpOpen, toAuthUser } from '$lib/server/betterAuth';
+import { pageAfterSignIn } from '$lib/server/auth';
 
 const getDemoCredentials = () => {
 	if (publicEnv.PUBLIC_DEMO_AUTH !== 'true') return null;
@@ -13,7 +14,7 @@ const getDemoCredentials = () => {
 };
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const redirectUrl = url.searchParams.get('redirect_url') || '/dashboard';
+	const redirectUrl = pageAfterSignIn(url);
 
 	if (locals.user) {
 		throw redirect(303, redirectUrl);

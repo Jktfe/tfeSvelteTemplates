@@ -115,7 +115,7 @@ Visitors of an unconfigured deployment see every public component demo and a cle
 
 - **Server-only modules.** `auth.ts`, `betterAuth.ts`, and `dataSource.ts` live under `$lib/server/` so SvelteKit's bundler refuses to ship them to the browser. Never import them from a `+page.svelte` or a `.svelte` component.
 - **Redirect-loop guard.** `requireAuth` only triggers when `event.locals.user?.id` is missing. The sign-in page itself does the inverse check — if a user is already signed in, it redirects to the supplied `redirect_url`. There is no path where both pages bounce to each other.
-- **Open-redirect risk.** `redirect_url` is read straight from the query string and currently allows any path. If you fork this for a real product, validate it against an allow-list of internal paths before passing it to `redirect(303, ...)`.
+- **Only our own pages.** `redirect_url` comes from the address bar, so anybody could put another website in it. `pageAfterSignIn` in `$lib/server/auth` checks it, and sends anything that leaves this site to `/dashboard` instead.
 - **Demo isolation.** `isDemoUser` is intentionally checked inside `requireAuthAPI` rather than the page-level `requireAuth`, so demo users can read but not write. Any new write endpoint must go through `requireAuthAPI` to inherit this protection.
 - **Cookies.** Better Auth issues `httpOnly`, `sameSite=Lax` session cookies by default. `sveltekitCookies` ensures they're attached to SvelteKit's response and not lost between Better Auth's internal handler and the outgoing reply.
 
