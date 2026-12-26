@@ -1,95 +1,64 @@
-/**
- * ============================================================
- * ShineBorder Tests
- * ============================================================
- *
- * These tests make sure our shiny border wrapper works correctly.
- *
- * What we're checking:
- *   - It renders without exploding (always a good start!)
- *   - It wraps our content properly
- *   - Custom props like colour and duration actually apply
- *   - The animation styles are set up correctly
- *
- * Run these tests:
- *   bun run test                    - Run once
- *   bun run test:watch              - Watch mode
- *   bun run test -- ShineBorder     - Just this file
- *
- * ============================================================
- */
-
 import { render } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { createRawSnippet } from 'svelte';
+import { describe, expect, it } from 'vitest';
 import ShineBorder from './ShineBorder.svelte';
+import source from './ShineBorder.svelte?raw';
+
+const children = createRawSnippet(() => ({ render: () => '<button>Buy now</button>' }));
+
+function renderBorder(props = {}) {
+	const { container, getByRole } = render(ShineBorder, { props: { children, ...props } });
+	return { border: container.querySelector<HTMLElement>('.shine-border')!, getByRole };
+}
 
 describe('ShineBorder', () => {
-	// First things first - does it render at all?
-	it('renders without crashing', () => {
-		const { container } = render(ShineBorder);
-		// If we got here without errors, that's a win!
-		expect(container).toBeTruthy();
+	it('shows the content you put inside it', () => {
+		const { getByRole } = renderBorder();
+		expect(getByRole('button', { name: 'Buy now' })).toBeInTheDocument();
 	});
 
-	// The wrapper should have our special class
-	it('has the correct wrapper class', () => {
-		const { container } = render(ShineBorder);
-		const wrapper = container.querySelector('.shine-border-wrapper');
-
-		// This is the magic element that creates the animated border
-		expect(wrapper).toBeInTheDocument();
+	it('looks right with no props at all', () => {
+		const { style } = renderBorder().border;
+		expect(style.getPropertyValue('--color')).toBe('#146ef5');
+		expect(style.getPropertyValue('--lap')).toBe('3s');
+		expect(style.getPropertyValue('--width')).toBe('2px');
+		expect(style.getPropertyValue('--radius')).toBe('8px');
 	});
 
-	// Check that our CSS custom properties are applied
-	// These control the colour, speed, and size of the shine effect
-	it('applies default CSS custom properties', () => {
-		const { container } = render(ShineBorder);
-		const wrapper = container.querySelector('.shine-border-wrapper') as HTMLElement;
-
-		// The default shine colour is a lovely blue
-		expect(wrapper.style.getPropertyValue('--shine-color')).toBe('#146ef5');
-
-		// Default animation takes 3 seconds for one full sweep
-		expect(wrapper.style.getPropertyValue('--shine-duration')).toBe('3s');
-
-		// Border is 2 pixels thick by default
-		expect(wrapper.style.getPropertyValue('--border-width')).toBe('2px');
-
-		// Corners are slightly rounded by default
-		expect(wrapper.style.getPropertyValue('--border-radius')).toBe('8px');
+	it('passes every prop on to the CSS', () => {
+		const { style } = renderBorder({
+			color: 'red',
+			colorTo: 'gold',
+			duration: 5,
+			borderWidth: 4,
+			borderRadius: 16
+		}).border;
+		expect(style.getPropertyValue('--color')).toBe('red');
+		expect(style.getPropertyValue('--color-to')).toBe('gold');
+		expect(style.getPropertyValue('--lap')).toBe('5s');
+		expect(style.getPropertyValue('--width')).toBe('4px');
+		expect(style.getPropertyValue('--radius')).toBe('16px');
 	});
 
-	// Make sure custom props actually change things!
-	it('applies custom CSS properties when props are provided', () => {
-		const { container } = render(ShineBorder, {
-			props: {
-				color: '#ff0000',
-				duration: 5,
-				borderWidth: 4,
-				borderRadius: 16
-			}
-		});
-		const wrapper = container.querySelector('.shine-border-wrapper') as HTMLElement;
-
-		// Our custom red colour should be applied
-		expect(wrapper.style.getPropertyValue('--shine-color')).toBe('#ff0000');
-
-		// Slower 5-second animation
-		expect(wrapper.style.getPropertyValue('--shine-duration')).toBe('5s');
-
-		// Thicker border
-		expect(wrapper.style.getPropertyValue('--border-width')).toBe('4px');
-
-		// More rounded corners
-		expect(wrapper.style.getPropertyValue('--border-radius')).toBe('16px');
+	it('uses one colour for the whole light unless colorTo is given', () => {
+		const { style } = renderBorder({ color: 'red' }).border;
+		expect(style.getPropertyValue('--color-to')).toBe('red');
 	});
 
-	// The content area should exist (where your stuff goes!)
-	it('has a content container', () => {
-		const { container } = render(ShineBorder);
-		const content = container.querySelector('.shine-border-content');
+	it('hides the decoration from screen readers', () => {
+		const { border } = renderBorder();
+		expect(border.querySelector('.glow')).toHaveAttribute('aria-hidden', 'true');
+	});
 
-		// This is where the child content lives
-		expect(content).toBeInTheDocument();
+	// The test browser cannot switch reduced motion on, so this checks the rule is
+	// there. A very short duration is not good enough: on a loop, that flickers.
+	it('stops the light, rather than speeding it up, for reduced motion', () => {
+		const rule = source.split('@media (prefers-reduced-motion: reduce)')[1];
+		expect(rule).toMatch(/animation:\s*none/);
+	});
+
+	it('can be copied as a single file', () => {
+		const code = source.slice(source.indexOf('<script'));
+		expect(code).not.toContain('$lib');
 	});
 });

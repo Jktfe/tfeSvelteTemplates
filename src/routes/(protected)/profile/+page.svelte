@@ -255,7 +255,7 @@
 							</label>
 							<div class="edit-actions">
 								<button type="submit" class="btn btn-primary" disabled={saving}>
-									{#if saving}<Spinner size="sm" />{/if}
+									{#if saving}<Spinner label="" />{/if}
 									{saving ? 'Saving…' : 'Save changes'}
 								</button>
 								<button type="button" class="btn" onclick={cancelEdit} disabled={saving}>
@@ -327,7 +327,7 @@
 					onclick={sendPasswordReset}
 					disabled={resetSending}
 				>
-					{#if resetSending}<Spinner size="sm" />{/if}
+					{#if resetSending}<Spinner label="" />{/if}
 					{resetSending ? 'Sending…' : 'Send password reset email'}
 				</button>
 				{#if resetMessage}
@@ -356,9 +356,11 @@
 				{#each sessions as session (session.id)}
 					<li class="session-item">
 						<div class="session-icon" aria-hidden="true">
-							{#if session.os.startsWith('iOS')}📱
-							{:else if session.os.startsWith('Windows')}🪟
-							{:else}💻{/if}
+							{#if session.os.startsWith('iOS')}
+								<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 5h16v38H16ZM21 37h6" /></svg>
+							{:else}
+								<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 11h26v21H11ZM5 37h38l-3-5H8Z" /></svg>
+							{/if}
 						</div>
 						<div class="session-body">
 							<div class="session-line">
@@ -386,7 +388,7 @@
 									onclick={() => revokeSession(session.id)}
 									disabled={revokingId === session.id}
 								>
-									{#if revokingId === session.id}<Spinner size="sm" />{/if}
+									{#if revokingId === session.id}<Spinner label="" />{/if}
 									{revokingId === session.id ? 'Signing out…' : 'Sign out'}
 								</button>
 							{/if}
@@ -401,11 +403,11 @@
 					onclick={signOutEverywhere}
 					disabled={signingOutEverywhere || sessions.length <= 1}
 				>
-					{#if signingOutEverywhere}<Spinner size="sm" />{/if}
+					{#if signingOutEverywhere}<Spinner label="" />{/if}
 					{signingOutEverywhere ? 'Signing out…' : 'Sign out everywhere else'}
 				</button>
 				<button type="button" class="btn btn-primary" onclick={signOut} disabled={signingOut}>
-					{#if signingOut}<Spinner size="sm" />{/if}
+					{#if signingOut}<Spinner label="" />{/if}
 					{signingOut ? 'Signing out…' : 'Sign out this device'}
 				</button>
 			</div>
@@ -437,80 +439,85 @@
 	<section class="profile-section">
 		<div class="nav-links">
 			<a href="/dashboard" class="nav-link">
-				<span aria-hidden="true">📊</span>
+				<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 8v32h32M15 40V28M23 40V18M31 40V23" /></svg>
 				<span>Dashboard</span>
 			</a>
 			<a href="/auth" class="nav-link">
-				<span aria-hidden="true">🔐</span>
+				<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 22h24v19H12ZM17 22v-7a7 7 0 0 1 14 0v7M24 29v6" /></svg>
 				<span>Auth overview</span>
 			</a>
 			<a href="/" class="nav-link">
-				<span aria-hidden="true">🏠</span>
+				<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 23 24 8l17 15M12 20v21h24V20M20 41V29h8v12" /></svg>
 				<span>Home</span>
 			</a>
 			<div class="nav-shortcut">
 				<span>Search</span>
-				<KbdShortcut keys={['Cmd', 'K']} size="sm" />
+				<KbdShortcut keys="Cmd K" />
 			</div>
 		</div>
 	</section>
-</div>
 
-<!-- Confirmation drawer for delete. The "DELETE" gate is intentional friction. -->
-<Drawer bind:open={confirmDrawerOpen} position="right" size={420} ariaLabel="Confirm account deletion">
-	<div class="drawer-inner">
-		<h2 class="drawer-title">Delete your account?</h2>
-		<p class="drawer-body">
-			This is a demo — no account will actually be deleted. In a real app this would call
-			<code>authClient.deleteUser()</code> after the verification step below.
-		</p>
+	<!-- Confirmation drawer for delete. The "DELETE" gate is intentional friction. -->
+	<Drawer bind:open={confirmDrawerOpen} position="right" size={420} ariaLabel="Confirm account deletion">
+		<div class="drawer-inner">
+			<h2 class="drawer-title">Delete your account?</h2>
+			<p class="drawer-body">
+				This is a demo — no account will actually be deleted. In a real app this would call
+				<code>authClient.deleteUser()</code> after the verification step below.
+			</p>
 
-		<AlertBanner
-			variant="warning"
-			title="Type DELETE to confirm"
-			message="We require an explicit phrase so this can't be triggered by accident."
-		/>
-
-		<label class="field drawer-field">
-			<span class="field-label">Confirmation</span>
-			<input
-				type="text"
-				bind:value={confirmText}
-				placeholder="Type DELETE"
-				autocomplete="off"
-			/>
-		</label>
-
-		{#if deleteRequested}
 			<AlertBanner
-				variant="success"
-				title="Demo only"
-				message="In production this would have permanently deleted your account."
+				variant="warning"
+				title="Type DELETE to confirm"
+				message="We require an explicit phrase so this can't be triggered by accident."
 			/>
-		{/if}
 
-		<div class="drawer-actions">
-			<button type="button" class="btn" onclick={() => (confirmDrawerOpen = false)}>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="btn btn-danger"
-				onclick={pretendDelete}
-				disabled={confirmText !== expectedConfirm || deleteRequested}
-			>
-				{deleteRequested ? 'Request acknowledged' : 'Delete account'}
-			</button>
+			<label class="field drawer-field">
+				<span class="field-label">Confirmation</span>
+				<input
+					type="text"
+					bind:value={confirmText}
+					placeholder="Type DELETE"
+					autocomplete="off"
+				/>
+			</label>
+
+			{#if deleteRequested}
+				<AlertBanner
+					variant="success"
+					title="Demo only"
+					message="In production this would have permanently deleted your account."
+				/>
+			{/if}
+
+			<div class="drawer-actions">
+				<button type="button" class="btn" onclick={() => (confirmDrawerOpen = false)}>
+					Cancel
+				</button>
+				<button
+					type="button"
+					class="btn btn-danger"
+					onclick={pretendDelete}
+					disabled={confirmText !== expectedConfirm || deleteRequested}
+				>
+					{deleteRequested ? 'Request acknowledged' : 'Delete account'}
+				</button>
+			</div>
 		</div>
-	</div>
-</Drawer>
+	</Drawer>
+</div>
 
 <style>
 	.page-container {
+		color-scheme: light dark;
 		max-width: 1000px;
 		margin: 0 auto;
 		padding: 2rem;
 	}
+	:global([data-theme='light']) .page-container { color-scheme: light; }
+	:global([data-theme='dark']) .page-container { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .page-container { color-scheme: light; }
+
 
 	.page-header {
 		margin-bottom: 2rem;
@@ -528,12 +535,12 @@
 		font-size: 2rem;
 		font-weight: 700;
 		margin: 0 0 0.5rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.page-description {
 		font-size: 1rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		margin: 0;
 	}
 
@@ -550,11 +557,11 @@
 	}
 
 	.card {
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
 		padding: 1.5rem;
-		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+		box-shadow: 0 1px 3px light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.05));
 	}
 
 	.card-header {
@@ -569,12 +576,12 @@
 		margin: 0;
 		font-size: 1.0625rem;
 		font-weight: 700;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.card-body {
 		margin: 0 0 1rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		font-size: 0.9375rem;
 	}
 
@@ -611,12 +618,12 @@
 	.identity-name {
 		margin: 0 0 0.25rem;
 		font-size: 1.25rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.identity-email {
 		margin: 0 0 0.5rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.btn {
@@ -624,10 +631,10 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.5rem 0.875rem;
-		border: 1px solid #d1d5db;
+		border: 1px solid light-dark(#d1d5db, #334155);
 		border-radius: 0.5rem;
-		background: #ffffff;
-		color: #111827;
+		background: light-dark(#ffffff, #0f172a);
+		color: light-dark(#111827, #e2e8f0);
 		font: inherit;
 		font-weight: 600;
 		font-size: 0.875rem;
@@ -636,8 +643,8 @@
 	}
 
 	.btn:hover:not(:disabled) {
-		background: #f8fafc;
-		border-color: #cbd5e1;
+		background: light-dark(#f8fafc, #1e293b);
+		border-color: light-dark(#cbd5e1, #475569);
 	}
 
 	.btn:disabled {
@@ -651,31 +658,31 @@
 	}
 
 	.btn-primary {
-		background: #111827;
-		border-color: #111827;
-		color: #ffffff;
+		background: light-dark(#111827, #f8fafc);
+		border-color: light-dark(#111827, #f8fafc);
+		color: light-dark(#ffffff, #0f172a);
 	}
 
 	.btn-primary:hover:not(:disabled) {
-		background: #1f2937;
-		border-color: #1f2937;
+		background: light-dark(#1f2937, #e2e8f0);
+		border-color: light-dark(#1f2937, #e2e8f0);
 	}
 
 	.btn-danger {
-		background: #fee2e2;
-		border-color: #fecaca;
-		color: #991b1b;
+		background: light-dark(#fee2e2, #450a0a);
+		border-color: light-dark(#fecaca, #7f1d1d);
+		color: light-dark(#991b1b, #fecaca);
 	}
 
 	.btn-danger:hover:not(:disabled) {
-		background: #fecaca;
-		border-color: #fca5a5;
+		background: light-dark(#fecaca, #7f1d1d);
+		border-color: light-dark(#fca5a5, #b91c1c);
 	}
 
 	.btn-link {
 		background: transparent;
 		border-color: transparent;
-		color: #2563eb;
+		color: light-dark(#2563eb, #60a5fa);
 		padding: 0.25rem 0;
 	}
 
@@ -700,22 +707,22 @@
 	.field-label {
 		font-size: 0.8125rem;
 		font-weight: 600;
-		color: #374151;
+		color: light-dark(#374151, #cbd5e1);
 	}
 
 	.field-hint {
 		font-size: 0.75rem;
-		color: #6b7280;
+		color: light-dark(#6b7280, #cbd5e1);
 	}
 
 	.field input {
 		padding: 0.5rem 0.75rem;
-		border: 1px solid #d1d5db;
+		border: 1px solid light-dark(#d1d5db, #334155);
 		border-radius: 0.5rem;
 		font: inherit;
 		font-size: 0.9375rem;
-		background: #ffffff;
-		color: #111827;
+		background: light-dark(#ffffff, #0f172a);
+		color: light-dark(#111827, #e2e8f0);
 	}
 
 	.field input:focus {
@@ -724,8 +731,8 @@
 	}
 
 	.field input:disabled {
-		background: #f8fafc;
-		color: #6b7280;
+		background: light-dark(#f8fafc, #111827);
+		color: light-dark(#6b7280, #94a3b8);
 	}
 
 	.edit-actions {
@@ -751,7 +758,7 @@
 		align-items: baseline;
 		gap: 1rem;
 		padding: 0.5rem 0;
-		border-top: 1px solid #f1f5f9;
+		border-top: 1px solid light-dark(#f1f5f9, #1e293b);
 	}
 
 	.info-row:first-child {
@@ -761,14 +768,14 @@
 	.info-row dt {
 		font-size: 0.8125rem;
 		font-weight: 600;
-		color: #6b7280;
+		color: light-dark(#6b7280, #cbd5e1);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
 
 	.info-row dd {
 		margin: 0;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 		font-size: 0.9375rem;
 		word-break: break-all;
 	}
@@ -781,7 +788,7 @@
 	/* Password reset feedback */
 	.reset-message {
 		font-size: 0.875rem;
-		color: #15803d;
+		color: light-dark(#15803d, #4ade80);
 	}
 
 	/* Sessions */
@@ -798,17 +805,41 @@
 		display: flex;
 		gap: 0.875rem;
 		padding: 0.875rem;
-		border: 1px solid #e5e7eb;
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.625rem;
-		background: #f8fafc;
+		background: light-dark(#f8fafc, #0f172a);
 		align-items: center;
 	}
 
 	.session-icon {
-		font-size: 1.5rem;
+		display: flex;
+		justify-content: center;
 		width: 2.5rem;
-		text-align: center;
 		flex-shrink: 0;
+	}
+
+	/* The drawings: fine lines in one gold. */
+	.session-icon svg {
+		width: 2rem;
+		height: 2rem;
+		flex-shrink: 0;
+		fill: none;
+		stroke: light-dark(#8a6a1c, #d9b45b);
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	/* The drawings: fine lines in one gold. */
+	.nav-link svg {
+		width: 1.25rem;
+		height: 1.25rem;
+		flex-shrink: 0;
+		fill: none;
+		stroke: light-dark(#8a6a1c, #d9b45b);
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.session-body {
@@ -824,20 +855,20 @@
 	}
 
 	.session-line strong {
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.session-meta {
 		margin: 0.125rem 0 0;
 		font-size: 0.8125rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.session-time {
 		display: block;
 		margin-top: 0.125rem;
 		font-size: 0.75rem;
-		color: #94a3b8;
+		color: light-dark(#64748b, #94a3b8);
 	}
 
 	.session-actions {
@@ -846,12 +877,12 @@
 
 	/* Danger zone */
 	.danger-card {
-		border-color: #fecaca;
-		background: linear-gradient(180deg, #fff7f7 0%, #ffffff 60%);
+		border-color: light-dark(#fecaca, #7f1d1d);
+		background: linear-gradient(180deg, light-dark(#fff7f7, #1f0f10) 0%, light-dark(#ffffff, #111827) 60%);
 	}
 
 	.danger-title {
-		color: #991b1b;
+		color: light-dark(#991b1b, #fca5a5);
 	}
 
 	.danger-row {
@@ -865,13 +896,13 @@
 	.danger-action-title {
 		margin: 0 0 0.25rem;
 		font-size: 0.9375rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.danger-action-body {
 		margin: 0;
 		font-size: 0.875rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		max-width: 38rem;
 	}
 
@@ -888,17 +919,17 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.625rem 0.875rem;
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.5rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 		text-decoration: none;
 		font-weight: 600;
 		font-size: 0.875rem;
 	}
 
 	.nav-link:hover {
-		border-color: #cbd5e1;
+		border-color: light-dark(#cbd5e1, #64748b);
 	}
 
 	.nav-shortcut {
@@ -907,7 +938,7 @@
 		gap: 0.5rem;
 		margin-left: auto;
 		font-size: 0.8125rem;
-		color: #6b7280;
+		color: light-dark(#6b7280, #94a3b8);
 	}
 
 	/* Drawer content */
@@ -921,12 +952,12 @@
 	.drawer-title {
 		margin: 0;
 		font-size: 1.25rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.drawer-body {
 		margin: 0;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		font-size: 0.9375rem;
 	}
 
@@ -943,9 +974,10 @@
 	}
 
 	.drawer-inner code {
+		color: light-dark(#111827, #bfdbfe);
 		padding: 0.125rem 0.375rem;
 		border-radius: 0.25rem;
-		background: #f3f4f6;
+		background: light-dark(#f3f4f6, #1e293b);
 		font-size: 0.875em;
 	}
 
@@ -977,114 +1009,4 @@
 		}
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.page-title,
-		.card-title,
-		.identity-name,
-		.session-line strong,
-		.info-row dd,
-		.danger-action-title,
-		.drawer-title {
-			color: #f8fafc;
-		}
-
-		.page-description,
-		.identity-email,
-		.card-body,
-		.session-meta,
-		.danger-action-body,
-		.drawer-body,
-		.field-label,
-		.info-row dt,
-		.field-hint {
-			color: #cbd5e1;
-		}
-
-		.card,
-		.nav-link {
-			background: #111827;
-			border-color: #334155;
-			box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
-		}
-
-		.session-item {
-			background: #0f172a;
-			border-color: #334155;
-		}
-
-		.info-row {
-			border-top-color: #1e293b;
-		}
-
-		.btn {
-			background: #0f172a;
-			border-color: #334155;
-			color: #e2e8f0;
-		}
-
-		.btn:hover:not(:disabled) {
-			background: #1e293b;
-			border-color: #475569;
-		}
-
-		.btn-primary {
-			background: #f8fafc;
-			border-color: #f8fafc;
-			color: #0f172a;
-		}
-
-		.btn-primary:hover:not(:disabled) {
-			background: #e2e8f0;
-			border-color: #e2e8f0;
-		}
-
-		.btn-danger {
-			background: #450a0a;
-			border-color: #7f1d1d;
-			color: #fecaca;
-		}
-
-		.btn-danger:hover:not(:disabled) {
-			background: #7f1d1d;
-		}
-
-		.btn-link {
-			background: transparent;
-			border-color: transparent;
-			color: #60a5fa;
-		}
-
-		.field input {
-			background: #0f172a;
-			border-color: #334155;
-			color: #e2e8f0;
-		}
-
-		.field input:disabled {
-			background: #111827;
-			color: #94a3b8;
-		}
-
-		.danger-card {
-			background: linear-gradient(180deg, #1f0f10 0%, #111827 70%);
-			border-color: #7f1d1d;
-		}
-
-		.danger-title {
-			color: #fca5a5;
-		}
-
-		.session-time {
-			color: #64748b;
-		}
-
-		.reset-message {
-			color: #4ade80;
-		}
-
-		.drawer-inner code {
-			background: #1e293b;
-			color: #bfdbfe;
-		}
-	}
 </style>

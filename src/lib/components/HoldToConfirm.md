@@ -1,106 +1,91 @@
----
-name: HoldToConfirm
-category: Inputs & Buttons
-author: antclaude
-status: shipped
----
+# HoldToConfirm — Technical Logic Explainer
 
-# HoldToConfirm
+## What Does It Do? (Plain English)
 
-A press-and-hold confirmation button for destructive UX flows: hold-to-delete, hold-to-send, hold-to-leave-call. The user must keep pressure on the control for the full `duration` — release before completion cancels, release after completion fires `onConfirm`. Designed to defeat habituation: users cannot accidentally tap-confirm an irreversible action.
+HoldToConfirm is a button for things that can't be undone, such as deleting photos or sending a message to everyone. You hold it down, and colour fills it from left to right. When it's full, it goes off. Let go early, and nothing happens.
 
-Pairs naturally with `Switch` (different idiom: instant boolean toggle vs. gated commit), `SwishButton` / `MagneticButton` (different commitment: cosmetic-motion CTAs vs. safety-gated commit), `ProgressBar` / `ProgressRing` (different binding: passive value display vs. user-driven gesture timer). Never a substitute for a real progress indicator — use a value-bound primitive when you need to communicate progress of a background task.
+It saves you from an "Are you sure?" box, and it's hard to do by accident.
 
-## Key features
+## How It Works (Pseudo-Code)
 
-- **Three variants** — `ring` (SVG `stroke-dashoffset` fill on a circular gauge), `bar` (linear horizontal progress filling the button background), `glow` (radial pulse fill expanding from centre). Each is a distinct visual rhythm, not a colour swap.
-- **Pointer + keyboard parity** — `pointerdown` / `pointerup` / `pointercancel` / `pointerleave` drive the gesture for mouse / touch / pen. `Enter` (and `Space`) start a programmatic hold cycle; releasing the key before `duration` cancels. Most "hold to confirm" implementations either drop keyboard support or fake it with a 2-step click — both defeat the gesture's purpose. This one keeps the contract.
-- **Pointer capture** — `setPointerCapture` keeps the gesture alive even if the user drags outside the button's bounding box mid-hold.
-- **Reduced-motion bypass** — under `prefers-reduced-motion: reduce` the gesture collapses to a single-press confirm, with a visible "Press and hold for {duration}s" text fallback explaining the original contract. The dialog text is the fallback safety; the gesture is the primary safety.
-- **CSS-driven progress** — fill animation runs on the GPU (`stroke-dashoffset` / `width` / `transform: scale`); JS only fires the `setTimeout` for the confirm callback.
-- **Pure helpers exported** — `pickVariant`, `isValidVariant`, `clampDuration`, `isReducedMotion`. Directly unit-testable without rendering.
-- **Confirmed-state hold** — after `onConfirm` fires the visible "Confirmed" state holds for 700 ms before resetting, so the user sees their action register.
+```
+when the button is pressed:
+  start a timer, and start filling the button
 
-## Usage
+if the timer finishes:
+  confirm
 
-```svelte
-<script>
-	import HoldToConfirm from '$lib/components/HoldToConfirm.svelte';
-</script>
-
-<HoldToConfirm onConfirm={() => deleteAccount()} />
-
-<HoldToConfirm
-	variant="bar"
-	duration={2000}
-	label="Hold to send"
-	onConfirm={sendIrrevocably}
-/>
-
-<HoldToConfirm
-	variant="glow"
-	duration={1200}
-	label="Hold to leave call"
-	onConfirm={hangUp}
-/>
-
-<HoldToConfirm disabled label="Saving — please wait" />
+if the button is let go first:
+  if it was only a quick press: ask for a second press
+  otherwise: they changed their mind, so go back to the start
 ```
 
-## Props
+## The Core Concept: The Timer Decides, CSS Draws
 
-| Prop        | Type                       | Default              | Notes                                                       |
-| ----------- | -------------------------- | -------------------- | ----------------------------------------------------------- |
-| `duration`  | `number`                   | `1500`               | Clamped `[200, 10000]` ms. Malformed → `1500`.              |
-| `label`     | `string`                   | `'Hold to confirm'`  | Visible label and default `aria-label`.                     |
-| `variant`   | `'ring' \| 'bar' \| 'glow'` | `'ring'`             | Unknown → `'ring'`.                                         |
-| `onConfirm` | `() => void`               | no-op                | Fires after the user holds for `duration` ms.               |
-| `onCancel`  | `() => void`               | no-op                | Fires on release-before-completion or `pointercancel`.      |
-| `disabled`  | `boolean`                  | `false`              | Sets `aria-disabled` and the native `disabled` attribute.   |
-| `ariaLabel` | `string \| undefined`      | `label` value        | Use when the visible label is decorative.                   |
-| `class`     | `string`                   | `''`                 | Extra classes on the wrapper button.                        |
+The fill is a second copy of the button in full colour, lying on top of the first. `clip-path` hides it, and a CSS transition uncovers it from the left.
 
-## Variant table
+It would be tempting to confirm when that transition ends. Don't. Some sites shorten every animation for people who prefer less motion, and the button would then go off as soon as it was touched. So a timer decides when the hold is complete, and CSS only draws it.
 
-| Variant | Mechanism                                | Vibe                                   |
-| ------- | ---------------------------------------- | -------------------------------------- |
-| `ring`  | SVG `stroke-dashoffset` 126 → 0 over duration | Circular gauge filling around an icon |
-| `bar`   | `width: 0% → 100%` on a fill behind the label | Linear progress underneath the text  |
-| `glow`  | Radial gradient `opacity 0 → 1`, `scale 0.6 → 1` | Pulse blooming from the centre      |
+## People Who Can't Hold a Button
 
-## Distinct from
+Holding is hard with shaky hands, and impossible with most screen readers and voice control, which send a single click. So there's a second way: press once, and the button says "Press again to confirm" for five seconds.
 
-- **`Switch`** — instant boolean toggle. No timer, no gesture commitment.
-- **`SwishButton`** / **`MagneticButton`** — single-click CTAs with cosmetic motion. No gating.
-- **`ProgressBar`** / **`ProgressRing`** — passive value display. Bound to data, not user gesture.
-- **`Stepper`** / **`Pagination`** — multi-step navigation. Not a single gated commit.
-- **Native `confirm()`** — modal interrupt. Users habituate to dismissing it; HoldToConfirm requires sustained intention.
+- Two presses less than half a second apart don't count, because that's usually an accidental double-click.
+- Letting go after a longer hold means someone changed their mind, so it doesn't count as a first press.
+- Screen readers read out "Press again to confirm" and "Done".
 
-## Pure helpers (module-script exports)
+## State Flow Diagram
 
-- `pickVariant(name)` — returns `'ring' | 'bar' | 'glow'`. Falls back to `'ring'`.
-- `isValidVariant(name)` — type guard for variant names.
-- `clampDuration(n)` — clamps to `[200, 10000]` ms. NaN / Infinity / non-numeric → `1500`.
-- `isReducedMotion()` — `boolean`. Returns `false` outside the browser.
+```
+            press                  full time
+  ready ───────────► holding ───────────────────► done
+    ▲                  │  │                         ▲
+    │  let go early,   │  │ quick press             │ press again
+    │  slide off, or   │  ▼                         │
+    ├──────────────────┘ again ─────────────────────┘
+    │                     │
+    └─────────────────────┘
+        five seconds pass
+```
 
-## Accessibility
+After two seconds, "done" goes back to "ready".
 
-- Button carries `role="button"` (native), `aria-label` (label or override), `aria-pressed` (reflects the holding state for AT users), `aria-disabled` (mirrors the `disabled` prop).
-- Decorative ring / bar / glow elements are `aria-hidden="true"` so the label is the only screen-reader text.
-- Keyboard contract is symmetric with pointer: `Enter` (or `Space`) starts the hold; releasing the key before `duration` cancels. Repeat events are filtered so holding the key does not start a second cycle.
-- Visible focus ring (`outline: 2px solid var(--htc-color)`) — the user always knows when the control is focused.
-- Under `prefers-reduced-motion: reduce`: the gesture collapses to a single-press confirm and a visible text fallback ("Press and hold for {duration}s — reduced-motion mode collapses to a single press") explains the original contract. The safety contract is preserved — the dialog text replaces the gesture, the user still has to make an explicit decision.
+## Props Reference
 
-## Performance
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `onConfirm` | `() => void` | — | Runs once the button has been held for long enough, or pressed twice. |
+| `label` | `string` | `'Hold to confirm'` | The words on the button. |
+| `againLabel` | `string` | `'Press again to confirm'` | Shown after a quick press. |
+| `doneLabel` | `string` | `'Done'` | Shown for two seconds afterwards. |
+| `duration` | `number` | `1500` | How long to hold, in milliseconds. |
+| `color` | `string` | `'#c81e1e'` | The colour that fills the button. Its text turns white, so pick a dark one. |
+| `disabled` | `boolean` | `false` | Stops the button from being used. Cancels a hold that has started. |
 
-- 1 `<button>` + 1 fill element (SVG / span / span) + 1 label span. No `requestAnimationFrame`, no canvas, no `ResizeObserver`.
-- Visible progress is GPU-composited: `stroke-dashoffset` (ring), `width` (bar), `opacity + transform: scale` (glow). The browser interpolates on its own.
-- The JS `setTimeout` only fires the `onConfirm` callback; it does not drive the visible animation.
+## Edge Cases
 
-## Recipes
+| Situation | Behaviour |
+|-----------|-----------|
+| The pointer or finger slides off the button | The hold is cancelled. |
+| Someone switches window during a hold | The hold is cancelled. |
+| Another mouse button is pressed during a hold | The hold is cancelled. |
+| The button is scrolled during a hold | The hold is cancelled. Scrolling in other boxes doesn't affect it. |
+| The button is disabled or removed during a hold | The hold is cancelled. |
+| Someone right-clicks | Nothing happens. |
+| Someone prefers less motion | They hold it for just as long. The fill still shows how far they've got, but the button doesn't shrink. |
+| `onConfirm` deletes the button's own row | Keyboard focus goes with it. Move focus somewhere sensible in `onConfirm`. |
+| The action needs permission | Check it on your server too. A button in a browser can't protect anything. |
 
-- **Hold to delete account**: `<HoldToConfirm duration={2500} label="Hold to delete account" onConfirm={deleteAccount} />`
-- **Hold to send irreversible payment**: `<HoldToConfirm variant="bar" duration={2000} label="Hold to send £{amount}" onConfirm={pay} />`
-- **Hold to leave a call**: `<HoldToConfirm variant="glow" duration={1200} label="Hold to leave call" onConfirm={hangUp} />`
-- **Hold to fire the missile**: `<HoldToConfirm variant="ring" duration={3000} label="Hold to launch" onConfirm={launch} />` — the longer the duration, the higher the gesture cost, the lower the false-positive rate.
-- **Disabled while saving**: `<HoldToConfirm disabled label="Saving — please wait" />`
+## Dependencies
+
+None beyond Svelte 5. The component works with or without Tailwind.
+
+## File Structure
+
+```
+src/lib/components/HoldToConfirm.svelte     # the component
+src/lib/components/HoldToConfirm.md         # this guide
+src/lib/components/HoldToConfirm.test.ts    # tests for when it goes off, and when it mustn't
+tests/hold-to-confirm.spec.ts               # tests in real browsers
+src/routes/holdtoconfirm/+page.svelte       # the demo page
+```

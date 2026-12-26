@@ -1,266 +1,171 @@
-# Editor — Technical Logic Explainer
+# Editor
 
 ## What Does It Do? (Plain English)
 
-Editor is a CRUD modal — a focused, accessible form panel for creating new records or editing existing ones, wired through to a REST API and ultimately a Postgres table. It is the "admin interface" for ExpandingCard data, but the pattern generalises to any record with a heading, two text bodies, an image, and some metadata.
+A pop-up form for adding a card or changing one. A small preview at the top changes as you type, so you can see what you're making. When you save, it hands the finished card to your code.
 
-Think of it as a specialised data-entry slip. You hand it a blank slip (`mode='create'`) or a slip already filled in by somebody else (`mode='edit'` plus `initialData`). The user types, the form validates as they go, only nags about missing fields *after* they have touched them, and on submit it hands the data back to the parent through `onSave`. The parent is the one who decides whether to POST or PUT to `/editor/api`, which talks to `editorData.ts`, which talks to Neon — or, when `DATABASE_URL` is unset, falls back to in-memory constants so the demo still works.
+It's also a good starting point for any form in a pop-up. Swap the fields for your own and the rest still works.
 
-This is not just a UI component. It is a small full-stack reference implementation: a modal, a REST surface, a server utility, a soft-delete schema, and a fallback path, all hanging together.
+```svelte
+<script lang="ts">
+  import Editor, { type EditorData } from '#lib/components/Editor.svelte';
+
+  let open = $state(false);
+
+  async function save(card: EditorData) {
+    const reply = await fetch('/api/cards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(card)
+    });
+    if (!reply.ok) throw new Error('The server said no.');
+    open = false;
+  }
+</script>
+
+<button onclick={() => (open = true)}>New card</button>
+
+{#if open}
+  <Editor usingDatabase onSave={save} onCancel={() => (open = false)} />
+{/if}
+```
 
 ## How It Works (Pseudo-Code)
 
 ```
-CLIENT (Editor.svelte) ─────────────────────────────────────────
-  state:
-    formData            = { ...initialData with sensible defaults }
-    errors              = {}            // field → message
-    touched             = {}            // field → was-blurred-or-typed-into
-    saving              = false
+when it appears:
+    copy the card you were given, so the original stays as it was
+    open the dialog
 
-  derive isValid          = errors has no keys
-  derive visibleErrors    = errors filtered to keys with touched[key] === true
+when Save is pressed:
+    the browser checks every field
+        if one is wrong: go to it, say why, and stop
+    remove spaces from the ends of the words, and check again
+    show "Saving…" and wait for onSave
+        if it fails: show the reason, and keep everything that was typed
 
-  on mount:
-    snapshot previouslyFocused = document.activeElement
-    body.style.overflow = 'hidden'      // lock page scroll
-    rAF → focus first form field
-
-  on input/blur:
-    touched[field] = true
-    re-run validateForm() via $effect (watches JSON.stringify(formData))
-
-  on Submit clicked:
-    mark all fields touched
-    if !isValid: focus first invalid field; return
-    saving = true
-    onSave(formData)                    // hand off to parent
-    // parent does the network call; component just closes
-
-  on Cancel / Escape / backdrop click:
-    onCancel()                          // parent flips its `open` to false
-
-  on cleanup:
-    body.style.overflow = previous
-    previouslyFocused?.focus()
-
-PARENT (typically a demo page) ──────────────────────────────────
-  on Save:
-    if mode === 'create': POST   /editor/api  with formData
-    else:                 PUT    /editor/api  with { id, ...formData }
-    on success: refresh list, close modal
-
-API (/editor/api/+server.ts) ────────────────────────────────────
-  GET    ?category=…  → loadEditorDataFromDatabase(category)
-  POST   body         → validate required fields → createEditorData(body) → 201
-  PUT    body+id      → updateEditorData(id, body) → 200 / 404
-  DELETE ?id=…        → deleteEditorData(id) → 200 / 404
-  errors: 400 (bad request), 404 (not found), 503 (no DB), 500 (everything else)
-
-SERVER UTILITY (editorData.ts) ──────────────────────────────────
-  load:   if !DATABASE_URL → return FALLBACK_EDITOR_DATA
-          else SELECT … WHERE is_active = TRUE ORDER BY display_order
-          map snake_case → camelCase
-  create: throw if no DB; SELECT MAX(display_order)+1; INSERT RETURNING *
-  update: throw if no DB; UPDATE … COALESCE(${field}, field) WHERE id = ?
-  delete: throw if no DB; UPDATE SET is_active = FALSE  (soft delete)
-  any error → log + return null/false/fallback (never crash the page)
+when it is closed without saving:
+    call onCancel
 ```
 
-## The Core Concept: The Touched/Validation Pattern
+## The Core Concept: Let the Browser Check the Form
 
-The "touched" pattern is the hinge that makes this form feel polite rather than aggressive. Three reactive primitives co-operate:
+This component used to have about a hundred lines of checking code. Now each rule is one word on the field:
 
-1. `errors` — derived from the current `formData`. Re-runs on every keystroke via a `$effect` that depends on `JSON.stringify(formData)`. This is the *truth* about what is wrong with the form.
-2. `touched` — a record of which fields the user has actually engaged with. A field becomes touched on first input or blur, and stays touched.
-3. `visibleErrors` — `$derived(Object.entries(errors).filter(([k]) => touched[k]))`. This is what the UI actually displays.
+```svelte
+<input name="heading" required maxlength="255" />
+<input name="imageSrc" type="url" required />
+```
 
-The result: open the modal in `create` mode and you see no red. Type into the heading and tab away — if it's empty, *now* it goes red. Submit prematurely and we mark every field touched in one go, exposing every problem at once and focusing the first invalid input. Browser-style validation, but warmer.
+If something is missing, the browser stops the save, moves to that field, and explains the problem in the reader's own language.
 
-Validation rules:
+The Save button is never greyed out for a mistake. A button that does nothing gives no clue what's wrong. This one takes you to the problem.
 
-| Field | Rules |
-|-------|-------|
-| `heading` | Required, ≤255 chars |
-| `compactText` | Required |
-| `expandedText` | Required |
-| `imageSrc` | Required, valid URL |
-| `imageAlt` | Required, ≤255 chars |
-| `bgColor` | Optional, restricted to preset palette |
-| `category` | Optional |
+Red outlines use `:user-invalid`. Unlike `:invalid`, it waits until someone has had a chance to fill the field in, so a new form doesn't start out covered in red.
 
-`isValid = $derived(Object.keys(errors).length === 0)` is what gates the Submit button — it disables until the form is truly clean, regardless of what is currently visible.
+**The browser's checks help people; they don't protect your data.** Anyone can send your server anything, so check it there too.
 
-## Server-Side Data Flow
+## Accessibility: The Native Dialog
 
-The Editor itself is dumb about transport. Everything network-facing lives in three layers underneath it.
+`showModal()` keeps the keyboard inside the form and closes it on Escape. When the Editor goes away, focus returns to whatever opened it.
 
-**Layer 1 — REST API at `/editor/api/+server.ts`.** Standard SvelteKit `RequestHandler` exports for GET, POST, PUT, and DELETE. Each:
+Clicking outside closes the form only if nothing has been changed, so a stray click can't lose your work. Escape and Cancel always close it.
 
-- Parses input (JSON body for POST/PUT; query string for GET/DELETE).
-- Performs minimum-viable validation (required fields, ID present and numeric).
-- Delegates to the server utility.
-- Returns appropriate HTTP status: 200 (read/update OK), 201 (create OK), 400 (bad input), 404 (not found), 503 (`DATABASE_URL` not configured), 500 (anything else).
-- Catches the specific "DATABASE_URL not configured" error from the utility and translates it into a 503 with a friendly message, so clients can distinguish "service down" from "your input is wrong".
+Every field has a visible label. The colours are ordinary radio buttons with names, so nobody has to tell pink from purple by eye.
 
-**Layer 2 — server utility at `src/lib/server/editorData.ts`.** Four exported functions: `loadEditorDataFromDatabase`, `createEditorData`, `updateEditorData`, `deleteEditorData`. Each follows the same skeleton: read `DATABASE_URL`, branch to fallback if missing (read only) or throw if missing (writes), wrap the SQL in try/catch, transform `snake_case` columns to `camelCase` props on the way out. The update uses `COALESCE(${field}, field)` so callers can pass partial objects and the database keeps existing values for anything omitted.
+## Saving to a Database
 
-**Layer 3 — schema at `database/schema_editor.sql`.** A single table, `editor_data`, with `id`, the user-facing columns, `display_order`, `is_active`, and `created_at`/`updated_at`. A trigger (`update_editor_data_updated_at`) keeps `updated_at` honest on every UPDATE. New items get `MAX(display_order) + 1` for their category — appending without manual ordering.
+The Editor never talks to a server itself. `onSave` gets the card, and what happens next is up to you. The demo on this site sends it to `/editor/api`:
 
-The contract between layers is the `EditorData` type (`src/lib/types.ts`) on the client side and `EditorDataRow` on the database side. The utility owns the transformation; nothing else needs to think in snake_case.
+| Layer | File | Job |
+|---|---|---|
+| Web address | `src/routes/editor/api/+server.ts` | Checks who you are and what you sent |
+| Database | `src/lib/server/editorData.ts` | Reads and writes the cards |
+| Tables | `database/schema_editor.sql` | Creates the table, with sample data |
 
-## Fallback Behaviour
-
-The whole stack is built around the assumption that *the database may not exist*. This isn't an oversight — it's the demo principle. A new contributor clones the repo, runs `bun run dev`, and the Editor works immediately. Saves don't persist, but the form, the validation, the modal, the REST round-trip — all functional.
-
-How the fallback decides:
-
-- **Reads** (`loadEditorDataFromDatabase`): if `DATABASE_URL` is unset or matches a placeholder string, log a warning and return `FALLBACK_EDITOR_DATA` from `src/lib/constants.ts`. On any DB error, return the fallback rather than throw. Pages always render.
-- **Writes** (`create`/`update`/`delete`): without a DB, *throw* a specific error. The API handler catches it and returns 503. The client surfaces this as a "Database not configured" message rather than silently pretending the write worked.
-- **Component awareness**: the Editor takes a `usingDatabase` boolean prop. When false, it shows a yellow banner inside the modal: "Changes won't be saved — no database connected." Set by the page's `+page.server.ts` from `!!process.env.DATABASE_URL`.
-
-The `dataSource.ts` utility (`src/lib/server/dataSource.ts`) provides typed helpers — `fromDatabase`, `fromFallback`, `fromDatabaseError`, `combineDataSources` — for pages that want a richer status object (e.g. the `DatabaseStatus` indicator at the top of the page). The Editor itself only needs the boolean.
-
-## Focus Trapping
-
-Because Editor is a modal, it must own focus while open. The implementation is the standard hand-rolled trap (same pattern as `Drawer`):
-
-1. On mount, snapshot `document.activeElement` and lock body scroll.
-2. `requestAnimationFrame` → focus the first form field.
-3. While open, intercept `Tab` and `Shift+Tab` on the modal element. Find tabbables via `button, input, textarea, select, [tabindex]:not([tabindex="-1"])`. Wrap forwards from last → first, backwards from first → last.
-4. `Escape` calls `onCancel()`, unless `saving === true` (don't let users abandon a write mid-flight).
-5. On unmount, restore body overflow and focus the original element if it still exists.
-
-When the user submits an invalid form, focus jumps to the first invalid input — the trap and the validation cooperate to make keyboard-only completion painless.
+Without a database, or if you aren't signed in, the demo keeps cards on the page until you reload. Deleting only hides a card in the database, so it can be brought back.
 
 ## State Flow Diagram
 
 ```
-                ┌──────────────┐
-                │  CLOSED      │  parent: open = false
-                └──────┬───────┘
-                       │ parent opens with mode + initialData
-                       ▼
-                ┌──────────────┐
-                │  OPENING     │  formData = { ...initialData }
-                │              │  errors = validateForm()
-                │              │  touched = {}        (clean slate)
-                │              │  body.overflow lock + focus first field
-                └──────┬───────┘
-                       │
-                       ▼
-                ┌──────────────┐
-                │  EDITING     │  user types → touched[field]=true
-                │              │  $effect re-runs validateForm()
-                │              │  visibleErrors update
-                └──────┬───────┘
-                       │
-        ┌──────────────┼──────────────┬──────────────┐
-        │              │              │              │
-        ▼              ▼              ▼              ▼
-    [Cancel]       [Submit if      [Submit if    [Escape]
-                    invalid]        valid]
-        │              │              │              │
-        │              │              │              │
-        │              ▼              ▼              │
-        │       mark all touched      saving = true  │
-        │       focus first error     onSave(data)   │
-        │              │              │              │
-        │              ▼              ▼              │
-        │         (stay open)   ┌─────────────┐      │
-        │                       │ PARENT      │      │
-        │                       │ POST/PUT to │      │
-        │                       │ /editor/api │      │
-        │                       └──────┬──────┘      │
-        │                              │             │
-        │                ┌─────────────┼─────────┐   │
-        │                │             │         │   │
-        │              2xx           4xx/5xx   503   │
-        │              close         show toast  show│
-        │                │           stay open  banner│
-        ▼                ▼                            ▼
-                ┌──────────────┐
-                │  CLOSING     │  cleanup: restore body overflow,
-                │              │           restore focus, onCancel?()
-                └──────┬───────┘
-                       ▼
-                ┌──────────────┐
-                │  CLOSED      │
-                └──────────────┘
-
-DATABASE BRANCH (server utility):
-   request ─▶ DATABASE_URL set?
-                │
-        ┌───────┴────────┐
-        │ yes            │ no
-        ▼                ▼
-    SQL query      read: return FALLBACK_DATA
-    │              write: throw → API → 503
-    ▼
-    success?
-    │
-  ┌─┴──┐
-  │ ok │ err
-  ▼    ▼
- map   log + return fallback (read)
-       log + return null    (write)
+             shown with {#if}
+                    │
+                    ▼
+   ┌──────────► EDITING ──── Escape, Cancel, or a click ───► onCancel
+   │                │         outside if nothing changed
+   │              Save
+   │                ▼
+   │         all fields fine? ── no ──► go to the first problem ──┐
+   │                │ yes                                          │
+   │                ▼                                              │
+   │             SAVING ─── worked ──► you hide it                 │
+   │                │                                              │
+   │             failed: show why                                  │
+   └────────────────┴──────────────────────────────────────────────┘
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `mode` | `'create' \| 'edit'` | `'create'` | Controls submit button label and which validation messaging applies. |
-| `initialData` | `Partial<EditorData>` | `{}` | Pre-fills the form. In `edit` mode this should include `id` so the parent can route to PUT. |
-| `usingDatabase` | `boolean` | `false` | When `false`, renders an in-modal warning that changes will not persist. Mirrors `!!process.env.DATABASE_URL` from the page loader. |
-| `onSave` | `(data: EditorData) => void \| Promise<void>` | `undefined` | Fires on valid submit. Parent decides whether to POST or PUT. The Editor does not perform any network call itself. |
-| `onCancel` | `() => void` | `undefined` | Fires on Escape, backdrop click, or Cancel button. Parent flips its `open` flag. |
+| `mode` | `'create' \| 'edit'` | `'create'` | Changes the title and the save button. |
+| `initialData` | `Partial<EditorData>` | `{}` | Fills in the form to begin with. Extra details, such as `id`, are passed back when you save. |
+| `usingDatabase` | `boolean` | `false` | Unless this is `true`, a note says that changes won't be kept. |
+| `onSave` | `(card: EditorData) => void \| Promise<void>` | – | Gets the finished card. Throw an error if saving fails, and the form shows its message. |
+| `onCancel` | `() => void` | – | It was closed without saving. Hide the Editor here. |
 
-### Keyboard
+`bgColor` is saved as a Tailwind class name, such as `bg-lime-100`, which this site's cards understand. Paper is the exception: it is saved as the colour itself, `#fbf7ee`. You don't need Tailwind: change the `colours` list at the top of the file to save anything you like.
 
-| Key | Action |
-|-----|--------|
-| `Tab` / `Shift+Tab` | Cycle focus, trapped inside the modal. |
-| `Escape` | Cancels (unless `saving`). |
-| `Enter` (in single-line input) | Advances to next field; submits on the final field. |
+### Changing the look
+
+The page or a section can set `data-theme="light"` or `data-theme="dark"`. Without either, the Editor follows the system.
+
+| Property | Light | Dark | Used for |
+|---|---|---|---|
+| `--ed-surface` | `#ffffff` | `#1b1e24` | Background |
+| `--ed-text` | `#111827` | `#f1f5f9` | Words |
+| `--ed-muted` | `#59636f` | `#a8b3c2` | Hints |
+| `--ed-field` | `#ffffff` | `#12151a` | Inside the fields |
+| `--ed-border` | `#8691a1` | `#6c7888` | Around fields and buttons |
+| `--ed-line` | `#e5e7eb` | `#333a45` | Dividing lines |
+| `--ed-accent` | `#1d62d8` | `#8ab8ff` | Save button and focus rings |
+| `--ed-on-accent` | `#ffffff` | `#0b1524` | Words on the save button |
+| `--ed-problem` | `#b42318` | `#ff9c92` | Errors |
+| `--ed-note` | `#fef3c7` | `#3b2f10` | The "won't be kept" note |
+
+Repeat the class name so that your rule wins:
+
+```css
+body .editor.editor {
+  --ed-accent: #7c3aed;
+}
+```
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| `DATABASE_URL` not configured, user tries to create | API returns 503; UI shows "Database not configured" banner. No silent success. |
-| `DATABASE_URL` set but Neon unreachable mid-write | Server utility catches the error, logs, returns `null`. API returns 500. Modal stays open, parent surfaces a toast. |
-| User edits a record then somebody else deletes it before they save | PUT goes through, `UPDATE … WHERE id = ? AND is_active = TRUE` matches zero rows, returns null, API returns 404. Client should refresh the list and notify. |
-| User submits with missing required fields | All fields marked touched at once; first invalid field is focused; Submit stays disabled until valid. |
-| User refreshes the page after editing | Read path re-fetches via `+page.server.ts` → `loadEditorDataFromDatabase`. Persisted edits show; in-memory edits (no DB) are lost. Expected. |
-| Two users editing the same record simultaneously | Last writer wins. The `COALESCE` partial-update means each PUT only overwrites the fields it sends, so non-overlapping edits coexist. Overlapping edits silently clobber. |
-| Soft-deleted record referenced elsewhere | Reads filter `is_active = TRUE`, so it disappears from listings. The row remains in the table (audit trail, undelete possible). Hard delete is intentionally not exposed. |
-| Image URL is reachable at submit time but goes 404 later | Editor only validates the URL *shape*, not its reachability. Display layer handles broken images. |
-| `initialData.id` missing in `edit` mode | Parent's PUT will fail validation (400 from the API). Always pass `id` when editing. |
-| Modal opens with no tabbable content (impossible in practice, but defensively) | Focus stays on the dialog container itself (`tabindex="-1"`); Escape still closes. |
-| Server-side render | Mount effect short-circuits when `typeof document === 'undefined'`. No DOM access during SSR. |
+| Situation | What happens |
+|-----------|--------------|
+| A field contains only spaces | It counts as empty. |
+| Someone keeps typing while it saves | They can't: the fields are locked until it finishes. If saving fails, they are unlocked with everything still there. |
+| Save is pressed twice | The second press is ignored while the first is still saving. |
+| `onSave` throws an error | The form stays open and moves to the error's message, next to the button to try again. |
+| The image address is wrong or the picture is missing | The preview shows an empty space. An address that isn't a web address stops the save. |
+| An address on your own site, such as `/photo.jpg` | It's refused, because the browser wants a full address. Change `type="url"` to `type="text"` to allow it. |
+| `initialData` changes while the form is open | Nothing changes, so typing is never overwritten. |
+| `bgColor` isn't one of the choices | None is ticked, and the colour is kept unless you pick another. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$derived`, `$effect`, `$props`. Validation is reactive via the `JSON.stringify(formData)` trick inside `$effect`.
-- **`@neondatabase/serverless`** — the Neon HTTP driver, used in the server utility. Requires Node.js 20.x runtime (configured in `svelte.config.js`).
-- **`$lib/server/dataSource`** — typed helpers for distinguishing database / fallback / error sources. Used by demo pages for the `DatabaseStatus` indicator.
-- **Form sub-components** — `TextField`, `TextareaField`, `SelectField` from `$lib/components/`. These are the actual inputs; the Editor orchestrates them.
-- **`$lib/types`** — `EditorData`, `EditorDataRow`, `EditorProps` interfaces. Component types are camelCase, database types are snake_case.
+- **Svelte 5**. Nothing else to install or copy.
 
 ## File Structure
 
 ```
-src/lib/components/Editor.svelte              # modal UI + validation + focus trap
-src/lib/components/Editor.md                  # this file
-src/lib/components/Editor.test.ts             # unit tests
-src/lib/components/{TextField,TextareaField,SelectField}.svelte  # form atoms
-src/lib/server/editorData.ts                  # CRUD server utility (reads + writes)
-src/lib/server/dataSource.ts                  # typed source-status helpers
-src/lib/constants.ts                          # FALLBACK_EDITOR_DATA
-src/lib/types.ts                              # EditorData / EditorDataRow / EditorProps
-src/routes/editor/+page.svelte                # demo page (list + open Editor)
-src/routes/editor/+page.server.ts             # SSR load: folders + usingDatabase flag
-src/routes/editor/api/+server.ts              # GET / POST / PUT / DELETE
-database/schema_editor.sql                    # editor_data table + trigger + seed
+src/lib/components/Editor.svelte      the component: the only file to copy
+src/lib/components/Editor.md          this guide
+src/lib/components/Editor.test.ts     unit tests
+tests/editor.spec.ts                  browser tests
+src/routes/editor/                    the demo page and its /editor/api
+src/lib/server/editorData.ts          optional: reading and writing a database
+database/schema_editor.sql            optional: the table, with sample data
 ```

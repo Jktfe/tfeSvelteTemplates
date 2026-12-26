@@ -1,115 +1,48 @@
-/**
- * ============================================================
- * Stepper Tests
- * ============================================================
- *
- * Covers:
- *   ✓ Renders one li per step
- *   ✓ Marks current step with aria-current="step"
- *   ✓ Done steps render a checkmark, not a number
- *   ✓ Pending steps stay non-clickable even when clickable=true
- *   ✓ Clickable done/current steps fire onSelect with the right index
- *   ✓ Vertical orientation applies the correct class
- *   ✓ Custom palette colours flow through
- *   ✓ Connector renders for all steps except the last
- * ============================================================
- */
-
-import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { render } from '@testing-library/svelte';
 import Stepper from './Stepper.svelte';
 
-const labels = ['Cart', 'Shipping', 'Payment', 'Review'];
+const steps = ['Basket', 'Address', 'Pay'];
+const setup = (props: Partial<Parameters<typeof render<typeof Stepper>>[1]> = {}) => {
+	const { container } = render(Stepper, { steps, ...props });
+	const count = (selector: string) => container.querySelectorAll(selector).length;
+	return { container, count };
+};
 
 describe('Stepper', () => {
-	it('renders one li per step', () => {
-		const { container } = render(Stepper, { steps: labels, currentStep: 1 });
-		const items = container.querySelectorAll('.step');
-		expect(items.length).toBe(4);
+	it('works out what is done from one number', () => {
+		const { container, count } = setup({ current: 1 });
+		expect(count('li.done')).toBe(1);
+		expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('Address');
 	});
 
-	it('marks the current step with aria-current=step', () => {
-		const { container } = render(Stepper, { steps: labels, currentStep: 2 });
-		const current = container.querySelector('[aria-current="step"]') as HTMLElement;
-		expect(current).toBeTruthy();
-		expect(current.classList.contains('step-current')).toBe(true);
+	it.each([
+		[-1, 0],
+		[NaN, 0],
+		[3, 3],
+		[99, 3]
+	])('copes when current is %s', (current, done) => {
+		const { count } = setup({ current });
+		expect(count('li')).toBe(3);
+		expect(count('li.done')).toBe(done);
+		expect(count('[aria-current]')).toBe(0);
 	});
 
-	it('renders a checkmark for done steps', () => {
-		const { container } = render(Stepper, { steps: labels, currentStep: 2 });
-		const dones = container.querySelectorAll('.step-done');
-		expect(dones.length).toBe(2);
-		// done steps contain the checkmark SVG instead of a number
-		expect(dones[0].querySelector('svg')).toBeTruthy();
+	it('copes with one step, no steps, and the same name twice', () => {
+		expect(setup({ steps: ['Only'] }).count('li')).toBe(1);
+		expect(setup({ steps: [] }).count('li, p')).toBe(0);
+		expect(setup({ steps: ['Wait', 'Wait'] }).count('li')).toBe(2);
 	});
 
-	it('pending steps remain non-clickable even when clickable=true', () => {
-		const { container } = render(Stepper, {
-			steps: labels,
-			currentStep: 1,
-			clickable: true
-		});
-		const pendingButton = container.querySelector('.step-pending button');
-		expect(pendingButton).toBeNull();
+	it('has buttons only when onSelect is passed', () => {
+		expect(setup().count('button')).toBe(0);
+		expect(setup({ onSelect: () => {} }).count('button')).toBe(3);
 	});
 
-	it('clickable done/current steps fire onSelect with the right index', async () => {
+	it('only lets people press steps they have reached', () => {
 		const onSelect = vi.fn();
-		const { container } = render(Stepper, {
-			steps: labels,
-			currentStep: 2,
-			clickable: true,
-			onSelect
-		});
-		const buttons = container.querySelectorAll('.step-button');
-		// done step 0
-		await fireEvent.click(buttons[0] as HTMLElement);
-		expect(onSelect).toHaveBeenCalledWith(0);
-		// current step 2
-		await fireEvent.click(buttons[2] as HTMLElement);
-		expect(onSelect).toHaveBeenCalledWith(2);
-	});
-
-	it('vertical orientation applies the correct class', () => {
-		const { container } = render(Stepper, {
-			steps: labels,
-			orientation: 'vertical'
-		});
-		const root = container.querySelector('.stepper') as HTMLElement;
-		expect(root.classList.contains('stepper-vertical')).toBe(true);
-	});
-
-	it('falls back to horizontal class by default', () => {
-		const { container } = render(Stepper, { steps: labels });
-		const root = container.querySelector('.stepper') as HTMLElement;
-		expect(root.classList.contains('stepper-horizontal')).toBe(true);
-	});
-
-	it('renders connectors for all but the last step', () => {
-		const { container } = render(Stepper, { steps: labels });
-		const connectors = container.querySelectorAll('.step-connector');
-		expect(connectors.length).toBe(labels.length - 1);
-	});
-
-	it('forwards extra classes via the class prop', () => {
-		const { container } = render(Stepper, {
-			steps: labels,
-			class: 'custom-stepper'
-		});
-		const root = container.querySelector('.stepper') as HTMLElement;
-		expect(root.classList.contains('custom-stepper')).toBe(true);
-	});
-
-	it('does not call onSelect when clickable is false', async () => {
-		const onSelect = vi.fn();
-		const { container } = render(Stepper, {
-			steps: labels,
-			currentStep: 2,
-			onSelect
-		});
-		// Without clickable, no buttons exist
-		const buttons = container.querySelectorAll('button');
-		expect(buttons.length).toBe(0);
-		expect(onSelect).not.toHaveBeenCalled();
+		const { container } = setup({ current: 1, onSelect });
+		for (const button of container.querySelectorAll('button')) button.click();
+		expect(onSelect.mock.calls).toEqual([[0], [1]]);
 	});
 });

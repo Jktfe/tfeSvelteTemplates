@@ -1,398 +1,133 @@
 <!--
-  ============================================================
-  ConfettiBurst
+  ConfettiBurst — throws confetti when something deserves it.
 
-  WHAT
-  Trigger-fired celebration particle burst. Mount once anywhere
-  on the page; call fire() imperatively (or pass an origin) when
-  a moment deserves celebration — successful submit, level-up,
-  hold-to-confirm completion, payment received. Canvas-rendered
-  for 60fps even at high particle counts; DOM stays empty while
-  idle.
+  Put one on the page, and call fire() whenever you like. Give it a button, and
+  the confetti bursts from there. Give it some words or emoji too, and it throws those.
 
-  FEATURES
-  • Imperative fire(opts?) method via bind:this — call from any
-    event handler. Optional opts override origin and palette
-    per-shot without re-mounting.
-  • onComplete callback fires when the burst finishes (or
-    immediately under reduced motion).
-  • Configurable count [10, 500], spread [0, 180]°, velocity,
-    gravity, duration [200, 5000] ms, palette, origin.
-  • origin accepts 'center' or { x, y } in viewport coordinates.
-  • Canvas mounts on first fire and unmounts after the burst —
-    zero DOM cost while idle.
-  • prefers-reduced-motion bypass: fire() returns immediately
-    with onComplete; no animation. Caller is responsible for
-    any non-animated success indication.
-  • Pure-physics helpers exported from module script — seeded
-    RNG makes generateParticles deterministic for tests.
+  It's decoration, so say what happened in words as well. With less motion,
+  nothing flies.
 
-  ACCESSIBILITY
-  • aria-hidden="true" on the canvas — pure decoration; the
-    semantic event (success, confirm) is signalled by the
-    consumer's own UI, not the burst itself.
-  • prefers-reduced-motion: reduce → animation skipped, contract
-    preserved (onComplete still fires).
-
-  PERFORMANCE
-  • Single <canvas> only mounted while a burst is in flight.
-  • One rAF loop per active burst. Frame work is O(count) draw
-    calls — 80 particles × 60fps ≈ 4800 ops/sec, comfortably
-    under the GPU envelope.
-  • All physics is pure functions — testable without DOM.
-
-  USAGE
-  <script>
-    let burst;
-  </script>
-  <ConfettiBurst bind:this={burst} />
-  <button onclick={() => burst.fire()}>Celebrate</button>
-
-  PROPS
-  | Prop          | Type                            | Default  |
-  |---------------|---------------------------------|----------|
-  | count         | number                          | 80       |
-  | spread        | number  (degrees, [0, 180])     | 70       |
-  | velocity      | number  (px / sec)              | 800      |
-  | gravity       | number  (px / sec²)             | 1500     |
-  | duration      | number  (ms, [200, 5000])       | 1800     |
-  | palette       | string[]                        | rainbow  |
-  | origin        | 'center' \| { x, y }             | 'center' |
-  | onComplete    | () => void                      | () => {} |
-  | ariaLabel     | string                          | 'Celebration' |
-  | class         | string                          | ''       |
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with:
+    <ConfettiBurst bind:this={confetti} />
+    <button onclick={(event) => confetti.fire(event.currentTarget)}>Hooray</button>
 -->
-
 <script lang="ts" module>
-	// ============================================================
-	// ConfettiBurst — pure helpers + types
-	//
-	// All physics, RNG, and prop normalization lives in module
-	// scope so the test suite can verify it without rendering
-	// a canvas. The instance script below composes these helpers
-	// behind a rAF loop.
-	// ============================================================
-
-	export type ConfettiOrigin = 'center' | { x: number; y: number };
-
-	export interface ConfettiParticle {
-		x: number;
-		y: number;
-		vx: number;
-		vy: number;
-		size: number;
-		rotation: number;
-		angularVelocity: number;
-		color: string;
-		opacity: number;
-	}
-
-	export const DEFAULT_PALETTE: readonly string[] = [
-		'#f87171',
-		'#fbbf24',
-		'#34d399',
-		'#60a5fa',
-		'#a78bfa',
-		'#f472b6'
-	];
-
-	/**
-	 * Clamp particle count into [10, 500].
-	 * • Below 10 the burst looks broken / accidental.
-	 * • Above 500 the canvas frame budget starts to hitch on
-	 *   weaker hardware.
-	 * Non-finite / non-numeric input falls back to 80.
-	 */
-	export function clampCount(n: unknown): number {
-		if (typeof n !== 'number' || !Number.isFinite(n)) return 80;
-		if (n < 10) return 10;
-		if (n > 500) return 500;
-		return Math.floor(n);
-	}
-
-	/**
-	 * Clamp burst duration into [200, 5000] ms.
-	 * • Below 200 ms the eye barely registers the celebration.
-	 * • Above 5 s it overstays its welcome.
-	 * Non-finite / non-numeric input falls back to 1800 ms.
-	 */
-	export function clampDuration(n: unknown): number {
-		if (typeof n !== 'number' || !Number.isFinite(n)) return 1800;
-		if (n < 200) return 200;
-		if (n > 5000) return 5000;
-		return n;
-	}
-
-	/**
-	 * Clamp spread angle into [0, 180]° — full omnidirectional
-	 * burst at 180, narrow upward cone at 0.
-	 */
-	export function clampSpread(n: unknown): number {
-		if (typeof n !== 'number' || !Number.isFinite(n)) return 70;
-		if (n < 0) return 0;
-		if (n > 180) return 180;
-		return n;
-	}
-
-	/**
-	 * Resolve origin prop into absolute canvas coordinates.
-	 * 'center' or invalid inputs default to canvas centre.
-	 */
-	export function parseOrigin(origin: unknown, w: number, h: number): { x: number; y: number } {
-		if (
-			origin &&
-			typeof origin === 'object' &&
-			'x' in origin &&
-			'y' in origin &&
-			typeof (origin as { x: unknown }).x === 'number' &&
-			typeof (origin as { y: unknown }).y === 'number' &&
-			Number.isFinite((origin as { x: number }).x) &&
-			Number.isFinite((origin as { y: number }).y)
-		) {
-			const o = origin as { x: number; y: number };
-			return { x: o.x, y: o.y };
-		}
-		return { x: w / 2, y: h / 2 };
-	}
-
-	/**
-	 * mulberry32 — small fast PRNG with a 32-bit seed. Used so
-	 * generateParticles is deterministic in tests; production
-	 * runs pass a fresh Math.random()-derived seed.
-	 */
-	export function mulberry32(seed: number): () => number {
-		let s = seed >>> 0;
-		return function () {
-			s = (s + 0x6d2b79f5) | 0;
-			let t = s;
-			t = Math.imul(t ^ (t >>> 15), t | 1);
-			t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-		};
-	}
-
-	export interface GenerateParticlesOptions {
-		count: number;
-		palette: readonly string[];
-		origin: { x: number; y: number };
-		spread: number; // degrees
-		velocity: number; // pixels / sec
-		seed?: number;
-	}
-
-	/**
-	 * Pure particle factory. Given inputs and a seed, returns the
-	 * same particle list every time — so tests can assert exact
-	 * positions / colors without mocking RNG globally.
-	 */
-	export function generateParticles(opts: GenerateParticlesOptions): ConfettiParticle[] {
-		const random = mulberry32(opts.seed ?? 1);
-		const palette = opts.palette.length > 0 ? opts.palette : DEFAULT_PALETTE;
-		const halfSpreadRad = (opts.spread / 2) * (Math.PI / 180);
-		const particles: ConfettiParticle[] = [];
-		for (let i = 0; i < opts.count; i++) {
-			// Angle measured from straight up (-π/2) with ± halfSpread.
-			const angle = -Math.PI / 2 + (random() * 2 - 1) * halfSpreadRad;
-			const speed = opts.velocity * (0.55 + random() * 0.45);
-			particles.push({
-				x: opts.origin.x,
-				y: opts.origin.y,
-				vx: Math.cos(angle) * speed,
-				vy: Math.sin(angle) * speed,
-				size: 4 + random() * 6,
-				rotation: random() * Math.PI * 2,
-				angularVelocity: (random() * 2 - 1) * 8,
-				color: palette[Math.floor(random() * palette.length)] ?? palette[0] ?? '#fff',
-				opacity: 1
-			});
-		}
-		return particles;
-	}
-
-	/**
-	 * Advance one particle by deltaSeconds. Pure: takes a particle,
-	 * returns a new particle. Drag is a flat 1% per frame to simulate
-	 * air resistance without an explicit drag coefficient prop.
-	 *
-	 * elapsedMs / totalMs drive the linear opacity ramp — particles
-	 * are fully opaque at t=0, fade to 0 at t=totalMs.
-	 */
-	export function stepParticle(
-		p: ConfettiParticle,
-		deltaSec: number,
-		gravity: number,
-		elapsedMs: number,
-		totalMs: number
-	): ConfettiParticle {
-		const drag = 0.99;
-		return {
-			...p,
-			x: p.x + p.vx * deltaSec,
-			y: p.y + p.vy * deltaSec,
-			vx: p.vx * drag,
-			vy: p.vy * drag + gravity * deltaSec,
-			rotation: p.rotation + p.angularVelocity * deltaSec,
-			opacity: Math.max(0, 1 - elapsedMs / Math.max(1, totalMs))
-		};
-	}
-
-	/**
-	 * Browser-safe `prefers-reduced-motion: reduce` probe. False
-	 * during SSR / Node so the server-rendered markup matches the
-	 * default-animated client render before onMount adjusts.
-	 */
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-			return false;
-		}
-		return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	export interface ConfettiBurstProps {
+		/** How many pieces to throw each time. */
+		count?: number;
+		/** The colours of the paper. */
+		colors?: string[];
 	}
 </script>
 
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	let { count = 100, colors = ['#d9b45b', '#a87b2d', '#efe0b4', '#7d2e22', '#4c5a34', '#34445f'] }: ConfettiBurstProps = $props();
 
-	interface Props {
-		count?: number;
-		spread?: number;
-		velocity?: number;
-		gravity?: number;
-		duration?: number;
-		palette?: readonly string[];
-		origin?: ConfettiOrigin;
-		onComplete?: () => void;
-		ariaLabel?: string;
-		class?: string;
-	}
+	const random = (min: number, max: number) => min + Math.random() * (max - min);
 
-	let {
-		count = 80,
-		spread = 70,
-		velocity = 800,
-		gravity = 1500,
-		duration = 1800,
-		palette = DEFAULT_PALETTE,
-		origin = 'center',
-		onComplete = () => {},
-		ariaLabel = 'Celebration',
-		class: className = ''
-	}: Props = $props();
-
-	let firing = $state(false);
-	let canvas = $state<HTMLCanvasElement | null>(null);
-
-	let particles: ConfettiParticle[] = [];
-	let rafId: number | null = null;
-	let startedAt = 0;
-
-	function stop() {
-		if (rafId != null) {
-			cancelAnimationFrame(rafId);
-			rafId = null;
-		}
-		firing = false;
-		particles = [];
-	}
-
-	function frame(now: number) {
-		const elapsedMs = now - startedAt;
-		const totalMs = clampDuration(duration);
-
-		if (!canvas) {
-			rafId = requestAnimationFrame(frame);
-			return;
-		}
-
-		const ctx = canvas.getContext('2d');
-		if (!ctx) {
-			// Canvas unsupported — abort gracefully and fire onComplete.
-			stop();
-			onComplete();
-			return;
-		}
-
-		const dtSec = 1 / 60;
-		particles = particles.map((p) => stepParticle(p, dtSec, gravity, elapsedMs, totalMs));
-
-		const w = canvas.width;
-		const h = canvas.height;
-		ctx.clearRect(0, 0, w, h);
-		for (const p of particles) {
-			ctx.save();
-			ctx.globalAlpha = p.opacity;
-			ctx.translate(p.x, p.y);
-			ctx.rotate(p.rotation);
-			ctx.fillStyle = p.color;
-			ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-			ctx.restore();
-		}
-
-		if (elapsedMs >= totalMs) {
-			stop();
-			onComplete();
-			return;
-		}
-
-		rafId = requestAnimationFrame(frame);
-	}
-
-	export function fire(opts?: { origin?: ConfettiOrigin; palette?: readonly string[] }): void {
-		if (isReducedMotion()) {
-			onComplete();
-			return;
-		}
-
-		const w = typeof window !== 'undefined' ? window.innerWidth : 0;
-		const h = typeof window !== 'undefined' ? window.innerHeight : 0;
-		const resolvedOrigin = parseOrigin(opts?.origin ?? origin, w, h);
-		const resolvedPalette = opts?.palette ?? palette;
-
-		particles = generateParticles({
-			count: clampCount(count),
-			palette: resolvedPalette,
-			origin: resolvedOrigin,
-			spread: clampSpread(spread),
-			velocity,
-			seed: Math.floor(Math.random() * 0xffffffff)
+	function throwFrom(x: number, y: number, emoji: string[]) {
+		const pieces = Array.from({ length: count }, (_, i) => {
+			const angle = random(-1, 1); // 0 is straight up.
+			const power = random(0.2, 1) * Math.min(innerHeight * 0.7, 550);
+			return {
+				emoji: emoji[i % emoji.length],
+				color: colors[i % colors.length],
+				across: Math.sin(angle) * power,
+				up: Math.cos(angle) * power,
+				spin: random(-1500, 1500),
+				seconds: random(2, 3.5)
+			};
 		});
-
-		firing = true;
-		startedAt = typeof performance !== 'undefined' ? performance.now() : 0;
-
-		// Canvas dimension assignment must wait for the {#if firing}
-		// branch to render the <canvas>. Defer one frame.
-		if (typeof requestAnimationFrame !== 'undefined') {
-			rafId = requestAnimationFrame((now) => {
-				if (canvas) {
-					canvas.width = w;
-					canvas.height = h;
-				}
-				startedAt = now;
-				frame(now);
-			});
-		}
+		return { x, y, pieces };
 	}
 
-	onDestroy(() => stop());
+	// Each burst is separate, so a new one never interrupts the last.
+	let bursts = $state.raw<ReturnType<typeof throwFrom>[]>([]);
+
+	/** Throws confetti from the middle of an element, or of the screen. */
+	export function fire(from?: Element, emoji: string[] = []) {
+		const box = from?.getBoundingClientRect() ?? { x: 0, y: 0, width: innerWidth, height: innerHeight };
+		const burst = throwFrom(box.x + box.width / 2, box.y + box.height / 2, emoji);
+		bursts = [...bursts, burst];
+		setTimeout(() => (bursts = bursts.filter((other) => other !== burst)), 3500);
+	}
 </script>
 
-{#if firing}
-	<canvas
-		bind:this={canvas}
-		class="confetti-canvas {className}"
-		aria-hidden="true"
-		aria-label={ariaLabel}
-	></canvas>
-{/if}
+{#each bursts as burst (burst)}
+	<!-- A popover sits on top of everything, even an open dialog. -->
+	<div class="burst" popover="manual" aria-hidden="true" {@attach (layer) => layer.showPopover?.()}>
+		{#each burst.pieces as { emoji, color, across, up, spin, seconds }, i (i)}
+			<span
+				class={{ paper: !emoji }}
+				style:left="{burst.x}px"
+				style:top="{burst.y}px"
+				style:background={emoji ? undefined : color}
+				style:--across="{across}px"
+				style:--up="{-up}px"
+				style:--spin="{spin}deg"
+				style:animation-duration="{seconds}s">{emoji}</span
+			>
+		{/each}
+	</div>
+{/each}
 
 <style>
-	.confetti-canvas {
+	.burst {
 		position: fixed;
 		inset: 0;
-		width: 100vw;
-		height: 100vh;
+		z-index: 9999; /* For older browsers, which don't have popovers. */
+		width: 100%;
+		height: 100%;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		background: none;
 		pointer-events: none;
-		z-index: 9999;
+	}
+
+	/* Going across and going up and down are separate, because only one of them is pulled by gravity. */
+	span {
+		position: absolute;
+		font-size: 1.75rem;
+		line-height: 1;
+		animation:
+			across cubic-bezier(0.1, 0.8, 0.3, 1) both,
+			up-and-down both;
+	}
+
+	.paper {
+		width: 0.6rem;
+		height: 0.9rem;
+	}
+
+	@keyframes across {
+		to {
+			translate: var(--across);
+		}
+	}
+
+	@keyframes up-and-down {
+		0% {
+			transform: none;
+			animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1);
+		}
+		25% {
+			transform: translateY(var(--up)) rotate3d(1, 0.6, 0.4, calc(var(--spin) / 2));
+			animation-timing-function: cubic-bezier(0.4, 0, 0.8, 0.9);
+		}
+		85% {
+			opacity: 1;
+		}
+		100% {
+			transform: translateY(80vh) rotate3d(1, 0.6, 0.4, var(--spin));
+			opacity: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.burst {
+			display: none;
+		}
 	}
 </style>

@@ -1,191 +1,103 @@
 <!--
-	============================================================
-	ShinyText — Animated text shimmer
-	============================================================
+  ShinyText — a streak of colour slides across your words, and a star twinkles
+  where it leaves.
 
-	🎯 WHAT IT DOES
-	Wraps a string of text in a CSS gradient that has a brighter
-	"shine" sweeping across the letters. Pure CSS, zero JavaScript
-	runtime cost — the entire effect is one keyframe animation.
+  The words keep their own font, size and colour. With less motion, the star
+  stays and the streak doesn't.
 
-	The trick: a horizontal linear-gradient (base → shine → base)
-	is sized to 200% of the element's width and clipped to the
-	letter shapes via `background-clip: text`. Animating
-	`background-position` slides the bright band across the
-	visible text.
+  To change the colours, set --shine to a few colours, such as: gold, white, gold.
 
-	✨ FEATURES
-	• Configurable shine + base colour (any CSS colour value)
-	• LR or RL sweep direction (toggled via animation-direction)
-	• Loop or one-shot mode
-	• Optional start delay
-	• Pure CSS — no rAF, no JS interval, no ResizeObserver
-
-	♿ ACCESSIBILITY
-	• Screen readers see plain text (a normal text node)
-	• Respects `prefers-reduced-motion`: animation suppressed,
-	  text rests in its base colour with no movement
-	• No focus or interaction semantics changed — purely
-	  decorative styling
-
-	📦 DEPENDENCIES
-	Zero external dependencies — pure CSS keyframe animation.
-
-	⚡ PERFORMANCE
-	• Single GPU-accelerated `background-position` animation
-	• No JS work after mount
-	• Safe to put many on a page
-
-	🎨 USAGE
-	<ShinyText text="Premium" />
-
-	<ShinyText
-	    text="Get Started →"
-	    shineColor="#fbbf24"
-	    baseColor="#475569"
-	    duration={2.5}
-	    direction="lr"
-	    loop={true} />
-
-	📋 PROPS
-	| Prop       | Type            | Default     | Description                  |
-	|------------|-----------------|-------------|------------------------------|
-	| text       | string          | required    | The text to display          |
-	| baseColor  | string          | '#94a3b8'   | Resting text colour          |
-	| shineColor | string          | '#ffffff'   | Bright shine colour          |
-	| duration   | number          | 3           | Seconds per sweep            |
-	| direction  | 'lr' \| 'rl'    | 'lr'        | Shine sweep direction        |
-	| loop       | boolean         | true        | Repeat indefinitely          |
-	| delay      | number          | 0           | Seconds before first sweep   |
-	| class      | string          | ''          | Extra CSS classes            |
-
-	💡 DISTINCT FROM
-	• ShineBorder — animates a border, not the text fill
-	• Typewriter  — types characters one-by-one, no gradient
-	• Marquee     — scrolls a whole element, doesn't recolour text
-	============================================================
+  No dependencies beyond Svelte 5.
+  Start with <h1><ShinyText text="Freshly polished" /></h1>.
 -->
-<script lang="ts" module>
-	/** Direction of the visual shine sweep. */
-	export type ShineDirection = 'lr' | 'rl';
-
-	/**
-	 * Build the linear-gradient stop string used by the shimmer effect.
-	 * Exported so unit tests can assert the gradient is shaped correctly
-	 * without having to render a component.
-	 *
-	 * Layout: base at 0% → shine at 50% → base at 100%, so when the
-	 * background slides past a letter the brightest point sweeps once.
-	 */
-	export function buildShinyGradient(base: string, shine: string): string {
-		return `linear-gradient(90deg, ${base} 0%, ${shine} 50%, ${base} 100%)`;
-	}
-
-	/**
-	 * Map a sweep direction to the CSS `animation-direction` keyword.
-	 * - 'lr' → 'normal'  (gradient slides left→right, shine sweeps LR)
-	 * - 'rl' → 'reverse' (gradient slides right→left, shine sweeps RL)
-	 *
-	 * Using a single keyframe block + animation-direction avoids the
-	 * Safari / older-WebKit quirk where CSS custom properties inside
-	 * @keyframes can fail to resolve.
-	 */
-	export function getAnimDirection(direction: ShineDirection): 'normal' | 'reverse' {
-		return direction === 'lr' ? 'normal' : 'reverse';
-	}
-
-	/**
-	 * Map the boolean loop flag to the CSS `animation-iteration-count`
-	 * value. Kept as a tiny helper so the call site stays declarative
-	 * and the unit test can assert both branches in two lines.
-	 */
-	export function getIterationCount(loop: boolean): 'infinite' | '1' {
-		return loop ? 'infinite' : '1';
-	}
-</script>
-
 <script lang="ts">
-	interface Props {
+	export interface ShinyTextProps {
 		text: string;
-		baseColor?: string;
-		shineColor?: string;
-		duration?: number;
-		direction?: ShineDirection;
-		loop?: boolean;
-		delay?: number;
-		class?: string;
+		/** How long it is from one streak to the next. */
+		seconds?: number;
+		/** Holds the streak where it is. */
+		paused?: boolean;
 	}
 
-	let {
-		text,
-		baseColor = '#94a3b8',
-		shineColor = '#ffffff',
-		duration = 3,
-		direction = 'lr',
-		loop = true,
-		delay = 0,
-		class: extraClass = ''
-	}: Props = $props();
-
-	const gradient = $derived(buildShinyGradient(baseColor, shineColor));
-	const animDirection = $derived(getAnimDirection(direction));
-	const iterationCount = $derived(getIterationCount(loop));
+	let { text, seconds = 3, paused = false }: ShinyTextProps = $props();
 </script>
 
-<span
-	class="shiny-text {extraClass}"
-	style:--shiny-gradient={gradient}
-	style:--shiny-base={baseColor}
-	style:--shiny-duration="{duration}s"
-	style:--shiny-delay="{delay}s"
-	style:--shiny-direction={animDirection}
-	style:--shiny-iteration={iterationCount}
-	data-direction={direction}
->
-	{text}
-</span>
+<span class={['shiny', { paused }]} data-text={text} style:--seconds="{seconds}s">{text}<i></i></span>
 
 <style>
-	.shiny-text {
-		/* inline-block so background-clip: text has a measurable box */
+	.shiny {
+		position: relative;
 		display: inline-block;
-		/* the gradient renders only inside the letter shapes */
-		background-image: var(--shiny-gradient);
-		background-size: 200% auto;
-		background-position: -200% center;
-		background-clip: text;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+
+	/* The same words again, on top. They're see-through, apart from the streak. The '' stops screen readers saying them twice. */
+	.shiny::after {
+		content: attr(data-text);
+		content: attr(data-text) / '';
+		position: absolute;
+		inset: -0.25em 0; /* Taller than the line, so the tails of letters like y and p shine too. */
+		padding: 0.25em 0;
+		background: linear-gradient(105deg, transparent 42%, var(--shine, #f59e0b, #ec4899, #3b82f6), transparent 58%) 100% 0 / 300% 100%;
 		-webkit-background-clip: text;
-		/* fallback colour for screenshots / unsupported browsers */
-		color: var(--shiny-base);
-		-webkit-text-fill-color: transparent;
+		background-clip: text;
 		color: transparent;
-		animation-name: shiny-sweep;
-		animation-duration: var(--shiny-duration);
-		animation-delay: var(--shiny-delay);
-		animation-timing-function: linear;
-		animation-direction: var(--shiny-direction);
-		animation-iteration-count: var(--shiny-iteration);
-		animation-fill-mode: forwards;
-		/* keep the inherited font weight/size — purely a paint effect */
-		font: inherit;
+		pointer-events: none;
 	}
 
-	@keyframes shiny-sweep {
-		from {
-			background-position: -200% center;
+	/* This comes straight after the last letter, wherever the words end. The star sits on its corner. */
+	i {
+		position: relative;
+		font-style: normal;
+	}
+	i::before {
+		content: '✦';
+		content: '✦' / '';
+		position: absolute;
+		left: -0.35em;
+		top: -0.25em;
+		font-size: 0.5em;
+		line-height: 1;
+		color: var(--star, #f59e0b);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.shiny::after {
+			animation: shine var(--seconds) ease-in-out infinite;
 		}
-		to {
-			background-position: 200% center;
+		i::before {
+			animation: twinkle var(--seconds) ease-in-out infinite;
+		}
+		.paused::after,
+		.paused i::before {
+			animation-play-state: paused;
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.shiny-text {
-			/* honour the user — no movement, settle on the base colour */
-			animation: none;
-			background-image: none;
-			color: var(--shiny-base);
-			-webkit-text-fill-color: var(--shiny-base);
+	/* The background is three times as wide as the words, with the streak in the middle. Sliding it takes the streak across. */
+	@keyframes shine {
+		50%,
+		100% {
+			background-position: 0 0;
+		}
+	}
+
+	@keyframes twinkle {
+		0%,
+		38%,
+		75%,
+		100% {
+			transform: scale(0);
+		}
+		52% {
+			transform: scale(1.3) rotate(90deg);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+		.shiny::after {
+			display: none;
 		}
 	}
 </style>

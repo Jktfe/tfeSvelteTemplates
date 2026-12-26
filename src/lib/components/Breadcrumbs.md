@@ -134,7 +134,7 @@ Breadcrumbs is a pure render — no internal state, no events. The "state" is th
 | `maxVisible = 1` or `maxVisible = 2` | Falls through to no-truncation behaviour because `first + ellipsis + tail` requires at least 3 slots. The component renders the full trail rather than something broken. |
 | Very long single crumb label | Truncated by CSS: `max-width: 18ch` on links, `22ch` on the current crumb, with `text-overflow: ellipsis`. Hover/focus reveals the full label. |
 | User has `prefers-reduced-motion: reduce` | Hover-background transitions disabled. The component is otherwise fully static, so there's nothing else to disable. |
-| User has `prefers-color-scheme: dark` | All six chrome tokens flip to their dark-mode values automatically. Manual `.dark`-class toggling is **not** wired up. |
+| Dark theme | All six colours change with the page's `data-theme`, or with the system setting when there is none. |
 
 ## Dependencies
 

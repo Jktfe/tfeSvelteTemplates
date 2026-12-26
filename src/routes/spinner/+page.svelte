@@ -5,20 +5,17 @@
 
 	const shell = catalogShellPropsForSlug('/spinner')!;
 
-	let submitState = $state<'idle' | 'loading' | 'success'>('idle');
-	function fakeSubmit() {
-		if (submitState !== 'idle') return;
-		submitState = 'loading';
+	// A slow cat and a quick save, to show that something quick never flashes.
+	let saving = $state('');
+	let answer = $state('');
+	function save(which: string, ms: number) {
+		if (saving) return;
+		saving = which;
+		answer = '';
 		setTimeout(() => {
-			submitState = 'success';
-			setTimeout(() => (submitState = 'idle'), 1200);
-		}, 1500);
-	}
-
-	let overlayVisible = $state(false);
-	function showOverlay() {
-		overlayVisible = true;
-		setTimeout(() => (overlayVisible = false), 2200);
+			saving = '';
+			if (which === 'slow') answer = 'The cat said no.';
+		}, ms);
 	}
 </script>
 
@@ -30,68 +27,43 @@
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'Loading', 'CSS-only', 'Theme-aware']}
-	codeExplanation="Spinner ships four pure-CSS variants — ring, dots, bars, and pulse — driven by @keyframes only. By default it inherits currentColor, so dropping it inside any coloured parent just works. The optional label prop renders a visible caption and is reused as aria-label so screen readers don't double-announce. role='status' + aria-live='polite' tells assistive tech to mention the change without interrupting. Under prefers-reduced-motion the animation softens to a calm fade."
+	codeExplanation="Three balls, each with two CSS animations: one carries it across and back, the other throws it up. The balls stay hidden for 300ms but keep their space, so a quick load never flashes and nothing jumps. A status starts empty and gets its words after the same wait, so there is news to announce."
 >
 	{#snippet demo()}
 		<div class="sp-stack">
-			<section class="sp-card">
-				<h3 class="sp-h3">Variants</h3>
-				<div class="sp-grid">
-					<div class="sp-cell"><Spinner variant="ring" size="lg" /><span class="sp-cap">ring</span></div>
-					<div class="sp-cell"><Spinner variant="dots" size="lg" /><span class="sp-cap">dots</span></div>
-					<div class="sp-cell"><Spinner variant="bars" size="lg" /><span class="sp-cap">bars</span></div>
-					<div class="sp-cell"><Spinner variant="pulse" size="lg" /><span class="sp-cap">pulse</span></div>
+			<section class="sp-stage">
+				<div class="sp-act">
+					<span><Spinner label="Fetching your socks" /></span>
+					<svg viewBox="0 0 120 84" aria-hidden="true">
+						<path d="M30 14l-3 60q33 10 66 0l-3-60" />
+						<path class="band" d="M30 20q30 8 60 0l1 12q-31 9-62 0z" />
+						<path d="M112 12a52 9 0 1 1-104 0 52 9 0 0 1 104 0ZM90 12a30 4 0 1 1-60 0 30 4 0 0 1 60 0Z" />
+					</svg>
 				</div>
+				<h3>Fetching your socks</h3>
+				<p>One of them has always just left.</p>
 			</section>
 
 			<section class="sp-card">
-				<h3 class="sp-h3">Sizes &amp; labels</h3>
-				<div class="sp-row">
-					<Spinner size="sm" />
-					<Spinner size="md" />
-					<Spinner size="lg" />
-				</div>
-				<div class="sp-row sp-row--col">
-					<Spinner label="Loading data" />
-					<Spinner variant="dots" label="Saving changes" />
-					<Spinner variant="bars" label="Processing audio" />
-				</div>
+				<h3 class="sp-h3">Any size, any colour</h3>
+				<p class="sp-row">
+					<span style="font-size: 1rem"><Spinner label="" /></span>
+					<span style="font-size: 2rem; color: #a87b2d"><Spinner label="" /></span>
+					<span style="font-size: 3.5rem; color: #7d2e22"><Spinner label="" /></span>
+				</p>
 			</section>
 
 			<section class="sp-card">
-				<h3 class="sp-h3">Custom colour</h3>
-				<div class="sp-row">
-					<Spinner size="lg" color="#10b981" />
-					<Spinner size="lg" color="#3b82f6" variant="dots" />
-					<Spinner size="lg" color="#f59e0b" variant="bars" />
-					<Spinner size="lg" color="#ef4444" variant="pulse" />
-				</div>
-			</section>
-
-			<section class="sp-card">
-				<h3 class="sp-h3">Inside a button</h3>
-				<button
-					class="sp-submit"
-					class:loading={submitState === 'loading'}
-					class:success={submitState === 'success'}
-					disabled={submitState !== 'idle'}
-					onclick={fakeSubmit}
-				>
-					{#if submitState === 'loading'}
-						<Spinner size="sm" /> <span>Submitting…</span>
-					{:else if submitState === 'success'}
-						<span>✓ Saved</span>
-					{:else}
-						<span>Submit form</span>
-					{/if}
-				</button>
-
-				<button class="sp-ghost" onclick={showOverlay}>Show full-page overlay (2.2s)</button>
-				{#if overlayVisible}
-					<div class="sp-overlay" role="presentation">
-						<Spinner variant="ring" size="lg" label="Loading dashboard" />
-					</div>
-				{/if}
+				<h3 class="sp-h3">In a button</h3>
+				<p class="sp-row">
+					<button type="button" class="sp-button" aria-disabled={!!saving} onclick={() => save('slow', 4000)}>
+						{#if saving === 'slow'}<Spinner label="" /> Asking the cat…{:else}Ask the cat{/if}
+					</button>
+					<button type="button" class="sp-button" aria-disabled={!!saving} onclick={() => save('quick', 150)}>
+						{#if saving === 'quick'}<Spinner label="" /> Saving…{:else}Quick save (no juggling){/if}
+					</button>
+				</p>
+				<p class="sp-answer" role="status">{answer}</p>
 			</section>
 		</div>
 	{/snippet}
@@ -103,40 +75,10 @@
 			</thead>
 			<tbody>
 				<tr>
-					<td><code>variant</code></td>
-					<td><code>"ring" | "dots" | "bars" | "pulse"</code></td>
-					<td><code>"ring"</code></td>
-					<td>Visual style of the spinner animation.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>"sm" | "md" | "lg"</code></td>
-					<td><code>"md"</code></td>
-					<td>16px / 24px / 36px. Sized in em so labels scale too.</td>
-				</tr>
-				<tr>
-					<td><code>color</code></td>
-					<td><code>string</code></td>
-					<td><code>currentColor</code></td>
-					<td>Override the inherited colour with any CSS colour.</td>
-				</tr>
-				<tr>
 					<td><code>label</code></td>
 					<td><code>string</code></td>
-					<td>—</td>
-					<td>Visible caption rendered alongside the spinner.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td>derived from label</td>
-					<td>Accessible name when label is empty.</td>
-				</tr>
-				<tr>
-					<td><code>class</code></td>
-					<td><code>string</code></td>
-					<td><code>""</code></td>
-					<td>Extra class names forwarded to the root.</td>
+					<td><code>'Loading'</code></td>
+					<td>What a screen reader hears. Use <code>''</code> if the words are already on the page.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -153,79 +95,62 @@
 		border-radius: var(--r-2);
 		background: var(--surface);
 	}
-	.sp-h3 {
-		margin: 0;
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--fg-3);
+	/* Three gold balls, out of a hat. */
+	.sp-stage {
+		padding: 2rem 1rem;
+		border-radius: 0.75rem;
+		background: #10151f;
+		color: #f4f1ea;
+		text-align: center;
 	}
-	.sp-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-		gap: 14px;
+	.sp-act {
+		position: relative;
+		width: 11rem;
+		margin: 0 auto 1.25rem;
+		padding-top: 5.5rem;
 	}
-	.sp-cell {
-		display: grid;
-		justify-items: center;
-		gap: 8px;
-		padding: 18px 12px;
-		background: var(--surface-2);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		color: var(--accent);
+	.sp-act span {
+		position: absolute;
+		inset: 0 0 auto;
+		color: #d9b45b;
+		font-size: 3.75rem;
 	}
-	.sp-cap {
-		font: 12px var(--font-mono);
-		color: var(--fg-3);
+	svg {
+		position: relative;
+		display: block;
+		width: 100%;
+		fill: none;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		stroke: #f4f1ea;
 	}
+	.band { fill: #d9b45b; stroke: none; }
+	.sp-stage h3 { margin: 0; font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif; text-transform: none; }
+	.sp-stage p { margin: 0.5rem 0 0; text-wrap: balance; }
+	.sp-h3 { margin: 0; font: 400 1.375rem / 1.2 Georgia, serif; text-transform: none; }
 	.sp-row {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 18px;
+		gap: 1.5rem;
 		align-items: center;
+		margin: 0;
 	}
-	.sp-row--col {
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 10px;
-	}
-	.sp-submit {
-		align-self: start;
+	.sp-button {
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
 		gap: 8px;
+		min-width: 14rem;
+		min-height: 44px;
 		padding: 10px 18px;
-		background: var(--accent);
-		color: #fff;
-		border: 0;
+		border: 1px solid #d9b45b;
 		border-radius: var(--r-2);
+		background: #10151f;
+		color: #d9b45b;
 		font: 500 14px var(--font-sans);
 		cursor: pointer;
-		min-width: 11rem;
-		justify-content: center;
 	}
-	.sp-submit:disabled { cursor: progress; opacity: 0.85; }
-	.sp-submit.success { background: #059669; }
-	.sp-ghost {
-		align-self: start;
-		padding: 8px 14px;
-		background: var(--surface-2);
-		color: var(--fg-1);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		font: 500 13px var(--font-sans);
-		cursor: pointer;
-	}
-	.sp-overlay {
-		position: fixed;
-		inset: 0;
-		background: rgba(15, 23, 42, 0.55);
-		backdrop-filter: blur(4px);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: #fff;
-		z-index: 100;
-	}
+	.sp-answer { margin: 0; min-height: 1.5em; }
+	.sp-button[aria-disabled='true'] { cursor: progress; }
 </style>

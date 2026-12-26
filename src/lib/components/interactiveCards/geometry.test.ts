@@ -1,151 +1,45 @@
-/**
- * ============================================================
- * InteractiveCards — Geometry helper tests
- * ============================================================
- *
- * Pure-function tests for the math in geometry.ts. No DOM or
- * Svelte runtime required.
- *
- * 💡 TIP: Run `bun run test:ui` for a visual test interface!
- * ============================================================
- */
+import { describe, expect, it } from 'vitest';
+import { cardWidth, pose } from '../InteractiveCards.svelte';
 
-import { describe, it, expect } from 'vitest';
-import {
-	clamp,
-	computeDiagonal,
-	computeFan,
-	detailPose,
-	fanPoseFor,
-	getCardH,
-	getCardW,
-	getSubGap,
-	hash,
-	lerp,
-	toScreen
-} from './geometry';
+describe.each([[320, 760], [1440, 900], [844, 320]])('gallery at %i × %i', (w, h) => {
+	const at = (i: number, progress = 0, count = 7) => pose(i, count, w, h, progress);
 
-describe('InteractiveCards geometry', () => {
-	describe('utility primitives', () => {
-		it('lerp interpolates linearly', () => {
-			expect(lerp(0, 10, 0)).toBe(0);
-			expect(lerp(0, 10, 1)).toBe(10);
-			expect(lerp(0, 10, 0.5)).toBe(5);
-		});
-
-		it('clamp bounds a value between lo and hi', () => {
-			expect(clamp(-5, 0, 10)).toBe(0);
-			expect(clamp(15, 0, 10)).toBe(10);
-			expect(clamp(5, 0, 10)).toBe(5);
-		});
-
-		it('hash returns a deterministic value in [0, 1)', () => {
-			const a = hash(7);
-			const b = hash(7);
-			expect(a).toBe(b);
-			expect(a).toBeGreaterThanOrEqual(0);
-			expect(a).toBeLessThan(1);
-		});
+	it('centres a single painting without dividing by zero', () => {
+		expect(at(0, 0, 1)).toMatchObject({ x: w / 2, y: h / 2, angle: 0 });
 	});
 
-	describe('responsive sizing', () => {
-		it('picks smaller card widths on narrow viewports', () => {
-			// Viewport buckets from the spec
-			expect(getCardW(400, 900)).toBeLessThan(getCardW(1440, 900));
-		});
-
-		it('scales down again on short viewports', () => {
-			const tall = getCardW(1440, 1000);
-			const short = getCardW(1440, 650);
-			expect(short).toBeLessThan(tall);
-		});
-
-		it('card height is 1.33× card width (3:4 aspect)', () => {
-			const w = getCardW(1440, 900);
-			const h = getCardH(1440, 900);
-			expect(h).toBeCloseTo(Math.round(w * 1.33), 0);
-		});
-
-		it('getSubGap mobile/desktop split', () => {
-			expect(getSubGap(375, 900)).toBe(20); // mobile
-			expect(getSubGap(1440, 1000)).toBe(-30); // desktop, tall
-			expect(getSubGap(1440, 750)).toBe(0); // desktop, medium (700–800)
-			expect(getSubGap(1440, 650)).toBe(10); // desktop, very short (<700)
-		});
+	it('keeps the middle on top and fans symmetrically to each side', () => {
+		const left = at(0), middle = at(3), right = at(6);
+		expect(middle.x).toBe(w / 2);
+		expect(middle.layer).toBeGreaterThan(at(2).layer);
+		expect(middle.layer).toBeGreaterThan(at(4).layer);
+		expect(left.x + right.x).toBeCloseTo(w);
+		expect(left.angle).toBe(-right.angle);
+		expect(left.y).toBe(right.y);
+		expect(left.y).toBeGreaterThan(middle.y);
 	});
 
-	describe('fan layout', () => {
-		const vw = 1440;
-		const vh = 900;
-		const titleTop = 120;
-		const titleH = 140;
-		const cfg = computeFan(vw, vh, titleTop, titleH);
-
-		it('centres the middle card on the title column', () => {
-			const mid = fanPoseFor(3, 7, cfg); // middle of 7
-			expect(mid.x).toBeCloseTo(vw / 2, 1);
-		});
-
-		it('spreads outer cards symmetrically', () => {
-			const left = fanPoseFor(0, 7, cfg);
-			const right = fanPoseFor(6, 7, cfg);
-			// Same distance from centre, opposite signs
-			expect(left.x - vw / 2).toBeCloseTo(-(right.x - vw / 2), 1);
-		});
-
-		it('droop pushes outer cards below the middle', () => {
-			const mid = fanPoseFor(3, 7, cfg);
-			const right = fanPoseFor(6, 7, cfg);
-			expect(right.y).toBeGreaterThan(mid.y);
-		});
+	it('brings the cards upright in the first fifth of the scroll', () => {
+		expect(at(0, 0.1).angle).toBeCloseTo(at(0).angle / 2);
+		expect(at(0, 0.2).angle).toBeCloseTo(0);
+		expect(at(0, 0.2).y).toBeLessThan(at(1, 0.2).y);
+		expect(at(3, 0.2).x).toBeGreaterThan(w * 0.4);
 	});
 
-	describe('conveyor projection', () => {
-		const vw = 1440;
-		const vh = 900;
-		const diag = computeDiagonal(vw, vh, getCardH(vw, vh));
-
-		it('wraps positions via modulo', () => {
-			const len = diag.yEnd - diag.yStart;
-			const a = toScreen(10, len, diag);
-			const b = toScreen(10 + len, len, diag);
-			expect(a.x).toBeCloseTo(b.x, 3);
-			expect(a.y).toBeCloseTo(b.y, 3);
-		});
-
-		it('start and end map to xStart / xEnd', () => {
-			const len = diag.yEnd - diag.yStart;
-			const start = toScreen(0, len, diag);
-			// Approach the end value without wrapping by using len - 1.
-			const nearEnd = toScreen(len - 1, len, diag);
-			// Start is exactly xStart (sin(0) = 0)
-			expect(start.x).toBeCloseTo(diag.xStart, 3);
-			// nearEnd should be very close to xEnd (sin(π) ≈ 0)
-			expect(nearEnd.x).toBeCloseTo(diag.xEnd, 0);
-		});
-
-		it('curve bows outward (positive sin component)', () => {
-			const len = diag.yEnd - diag.yStart;
-			const mid = toScreen(len / 2, len, diag);
-			// At t = 0.5, sin(π/2) = 1 → x is bowed out by curveBow past the linear midpoint.
-			const linearMid = (diag.xStart + diag.xEnd) / 2;
-			expect(mid.x).toBeGreaterThan(linearMid);
-		});
+	it('wraps a whole card outside the frame at either end', () => {
+		const half = cardWidth(w, h) * 2 / 3;
+		expect(at(0, 0.83999).y - half).toBeGreaterThan(h);
+		expect(at(0, 0.84001).y + half).toBeLessThan(0);
 	});
 
-	describe('detail pose', () => {
-		it('mobile positions card near the top centre', () => {
-			const p = detailPose(375, 800);
-			expect(p.x).toBeCloseTo(375 * 0.5, 3);
-			expect(p.y).toBeCloseTo(800 * 0.25, 3);
-			expect(p.scale).toBeCloseTo(1.4, 3);
-		});
-
-		it('desktop positions card left of centre, vertically centred', () => {
-			const p = detailPose(1440, 900);
-			expect(p.x).toBeCloseTo(1440 * 0.32, 3);
-			expect(p.y).toBeCloseTo(900 * 0.5, 3);
-			expect(p.scale).toBeCloseTo(1.35, 3);
-		});
+	it('fits a short stage and bounds a large fan', () => {
+		expect(cardWidth(w, h)).toBeLessThanOrEqual(h * 0.4 + 1);
+		expect(at(0, 0, 32).x).toBeGreaterThan(0);
+		expect(at(31, 0, 32).x).toBeLessThan(w);
 	});
+});
+
+it('uses smaller prints for narrower or shorter windows', () => {
+	expect(cardWidth(320, 900)).toBeLessThan(cardWidth(1280, 900));
+	expect(cardWidth(1280, 480)).toBeLessThan(cardWidth(1280, 900));
 });

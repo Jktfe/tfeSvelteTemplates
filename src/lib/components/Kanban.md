@@ -2,128 +2,118 @@
 
 ## What Does It Do? (Plain English)
 
-Kanban is a Trello-style board. You get a row of columns (To Do, In Progress, Done…) and each column holds a stack of cards. You can drag a card to a new spot in its own column, or fling it across to another column, and the board updates instantly. Crucially, it also works with **just the keyboard**: focus a card, press Space to "pick it up", steer with the arrow keys, then press Space again to drop it — no mouse required.
+It's a board of cards in columns, for things like "to do, doing, done". Every card has a small Move button. Press it, and you can send the card up, down, or to any other column by name.
 
-**Think of it like:** a corkboard of sticky notes. Grab a note, slide it under another note or onto a different section of the board, and let go.
+**Think of it like:** sticky notes on a wall, where each note knows the way to the other columns.
 
-You bring the data and decide how a card looks (via a snippet); the component owns the dragging, reordering, keyboard moves, WIP-limit enforcement, and screen-reader announcements.
+There are three ways to move a card, and they all do the same thing:
 
----
+- **Press Move,** then a button. This works with a thumb, a mouse or a keyboard.
+- **Use the arrow keys** while the keyboard is on Move. The card goes straight away.
+- **Drag it** with a mouse. A line shows where it will land.
 
 ## How It Works (Pseudo-Code)
 
 ```
-STATE:
-  columns       — ordered list, each { id, title, cards[], wipLimit? }
-  dragSource    — { col, idx } of the pointer-dragged card (or null)
-  dropTarget    — { col, idx } where it would land (or null)
-  keyboardLift  — { col, idx } of the keyboard-lifted card (or null)
-
-ON pointer dragstart(col, idx):
-  dragSource = { col, idx }
-
-ON pointer dragover a card(col, idx):
-  preventDefault                       # mark as a valid drop zone
-  dropTarget = before-or-after idx, based on pointer Y vs card midpoint
-
-ON pointer drop(col):
-  moveCard(dragSource → dropTarget)
-  clear dragSource, dropTarget
-
-ON card keydown:
-  Space/Enter:
-    IF nothing lifted → keyboardLift = this card; ANNOUNCE "picked up"
-    ELSE             → moveCard to keyboardLift position; ANNOUNCE "dropped"; clear
-  Escape (while lifted): clear lift; ANNOUNCE "cancelled"
-  Arrow Up/Down (while lifted): nudge target index within column
-  Arrow Left/Right (while lifted): hop to adjacent column, clamp index
-
-moveCard(fromCol, fromIdx, toCol, toIdx):
-  IF crossing columns AND toCol is at wipLimit → REFUSE + announce
-  splice card out of source; adjust index if same-column downward move; splice in
-  reassign columns (new structure); call onChange
+when somebody presses a button or an arrow key, or drops a card:
+  is the other column full?          say so, and stop
+  is it already as far as it can go? stop
+  remember where every card is on the screen
+  take the card out, and put it in its new place
+  call onChange
+  bring the card into view, with the keyboard still on it
+  slide every card from where it was to where it is now
 ```
 
----
+## Why Cards Glide
 
-## The Two Move Models: Pointer and Keyboard
+If a card just appeared somewhere else, you'd have to hunt for it. So the board notes where each card was, lets the browser put them all in their new places, and then slides each one from the old spot to the new one. The trick is often called FLIP: first, last, invert, play.
 
-The component deliberately runs two parallel move models that both funnel into one `moveCard()` function, so behaviour stays identical regardless of input device.
+Each slide starts from where the card is *on the screen*, even if it's still gliding from the move before. That's why two quick moves don't make it jump.
 
-**Pointer (HTML5 DnD).** `dragstart` records the source. `dragover` on each card calls `preventDefault()` (without which the browser refuses the drop) and computes whether the pointer is over the top or bottom half of the hovered card — that decides whether the dragged card lands *before* or *after* it. A thin accent bar (`.kb-drop`) renders at the computed slot so the user sees exactly where the card will go.
+## Limits
 
-**Keyboard.** There is no native keyboard DnD, so we simulate it. Space "lifts" a card into `keyboardLift`; arrow keys mutate that target (`{col, idx}`) rather than moving anything yet; a second Space commits the move. This "lift → steer → commit" loop is the accessible-DnD pattern recommended for sortable lists, and Escape always restores the pre-lift state.
+Give a column a `limit` and its heading says "1 of 2". Once it's full, the button that leads to it says "Burning (full)" and is switched off, and it won't take a dragged card either. Cards inside can still move about, or leave.
 
----
+If you start with more cards than the limit, they all stay. No more can come in until there's room.
 
-## WIP Limits
+## Saving the Board
 
-A column may declare a `wipLimit`. The count badge shows `n / limit` and turns red once full. `moveCard()` refuses any **incoming cross-column** card that would push a full column over its limit, announcing the refusal via the live region. Reordering *within* an already-full column is still allowed (the count doesn't change), which matches how real boards behave.
+`onChange` runs once for each move, with the whole new board:
 
----
+```svelte
+<Kanban bind:columns={week} onChange={(board) => localStorage.setItem('week', JSON.stringify(board))}>
+  {#snippet card(item)}{item.title}{/snippet}
+</Kanban>
+```
+
+## Colours
+
+It follows the page's light or dark theme. To use your own colours, set any of these on something around the board: `--ink`, `--quiet` (counts and Move), `--column`, `--paper` (cards) and `--line` (edges). The landing line and the keyboard's outline use the colour of the words, so they always show.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| Space to pick up, arrows, Space to drop | Arrow keys on the Move button move the card straight away |
+| `wipLimit` | `limit` |
+| `getId` | Gone. Every card already needs its own `id` |
+| `--kb-bg`, `--kb-card-bg`, `--kb-text` | `--column`, `--paper`, `--ink` |
+| `--kb-accent` | Gone. The outline uses the colour of the words |
 
 ## State Flow Diagram
 
 ```
-        ┌─────────── idle ───────────┐
-        │                            │
-  dragstart / Space            (no card held)
-        │                            │
-        ▼                            │
-   ┌─────────┐   arrows/dragover  ┌──┴───────┐
-   │ holding │ ─────────────────► │ retarget │
-   └────┬────┘                    └────┬─────┘
-        │ drop / Space (commit)        │ Escape
-        ▼                              ▼
-   moveCard() ──► onChange()        idle (unchanged)
-        │
-        ▼
-       idle
+          Move, or an arrow key             mouse
+                  │                           │
+                  │                       dragging ── let go elsewhere ──► nothing changes
+                  │                           │
+                  └────────────┬──────── drop on a column
+                               ▼
+                      is there room for it?
+                        │             │
+                       no            yes
+                        │             │
+              "Burning is full"   the card moves ──► onChange ──► cards glide
 ```
-
----
 
 ## Props Reference
 
-| Prop       | Type                                      | Default        | Description |
-|------------|-------------------------------------------|----------------|-------------|
-| `columns`  | `KanbanColumn<T>[]` (bindable)            | `[]`           | The board state. Each column is `{ id, title, cards, wipLimit? }`. |
-| `card`     | `Snippet<[T, KanbanColumn<T>]>`           | — (required)   | Renders one card; receives the card item and its owning column. |
-| `onChange` | `(columns: KanbanColumn<T>[]) => void`    | `undefined`    | Called with the new board after every successful move. |
-| `getId`    | `(item: T) => string`                     | `item.id`      | Derives the stable `{#each}` key / drag payload for a card. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `columns` | `KanbanColumn[]` | — | The board, from left to right. Use `bind:columns` to hear about moves. |
+| `card` | `Snippet` | — | What goes on a card. It's given the card and its column. |
+| `onChange` | `(columns) => void` | — | Runs once after each move, with the new board. |
+| `label` | `string` | `'Board'` | What the board is, for screen readers. |
 
-`KanbanColumn<T>` = `{ id: string; title: string; cards: T[]; wipLimit?: number }`. Card type `T` must extend `{ id: string }`.
-
----
+A column is `{ id, title, cards, limit? }`. A card can hold anything you like, as long as it has an `id`.
 
 ## Edge Cases
 
-| Case | Behaviour |
-|------|-----------|
-| Drop into an empty column | `dragover` on column body targets index 0; a "Drop cards here" placeholder shows when empty. |
-| Same-column downward reorder | Index is decremented by one after removal so the card lands exactly where the indicator showed. |
-| Cross-column drop into a full column | Refused; live region announces "Cannot move — {column} is at its limit of {n}". |
-| Reorder within a full column | Allowed — the count is unchanged, so no limit is breached. |
-| Escape mid-keyboard-move | Lift is discarded; board returns to its pre-lift state, announced as "Move cancelled". |
-| Arrow past the first/last column | Clamped — no wrap-around; target index is clamped to the new column's length. |
-| Two-way binding | `bind:columns` and `onChange` both reflect the same new array reference after a move. |
-
----
+| Situation | What happens |
+|---|---|
+| A card is at the top or bottom | That button looks switched off, but the keyboard keeps its place on it. |
+| The new column is off the screen | The board scrolls to the card. |
+| The new column is shorter | The card goes to the bottom of it. |
+| A column is empty | It says "Nothing here", and still takes cards. |
+| A card has a link or a box to type in | They work as usual. Arrow keys and spaces go to the box, and dragging in it selects words. |
+| The page reads right to left | The left and right arrows swap, so cards go the way you point. |
+| Somebody prefers less motion | Cards are just there, without the glide. |
+| `onChange` takes the card away | It just goes, and the keyboard moves to the board. Handy for a bin that empties itself. |
+| Two cards have the same `id` | Svelte stops with an error. Each needs its own, across the whole board. |
+| Dragging with a finger | There's nothing special for it. Use Move, which takes two taps. |
 
 ## Dependencies
 
-Zero. Pure Svelte 5 runes (`$state`, `$bindable`, `$props`), native HTML5 drag-and-drop, and a Svelte snippet for card rendering. No drag library, no icon library.
-
----
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/
-├── Kanban.svelte        # Component: columns, DnD + keyboard move logic, scoped CSS
-├── Kanban.md            # This explainer
-└── Kanban.test.ts       # Render, keyboard pick-up/move, WIP limit, ARIA assertions
-
-src/routes/kanban/
-└── +page.svelte         # Live demo (ComponentPageShell): basic board, WIP limits, custom cards
+src/lib/components/Kanban.svelte       the component
+src/lib/components/Kanban.md           this guide
+src/lib/components/Kanban.test.ts      quick tests
+src/routes/kanban/+page.svelte         the demo
+src/lib/components/KanbanTestHarness.test.svelte   a board for the quick tests
+tests/kanban.spec.ts                   tests in real browsers
 ```

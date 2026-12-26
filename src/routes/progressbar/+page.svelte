@@ -5,14 +5,19 @@
 
 	const shell = catalogShellPropsForSlug('/progressbar')!;
 
-	let liveValue = $state(20);
+	const story = [
+		{ pieces: 0, says: 'Twelve pieces and a bag of screws. How hard can it be?' },
+		{ pieces: 3, says: 'Dave says nobody needs the instructions.' },
+		{ pieces: null, says: 'Dave can’t find the Allen key.' },
+		{ pieces: 7, says: 'It was behind Dave’s ear.' },
+		{ pieces: 4, says: 'Step 4 was upside down.' },
+		{ pieces: 11, says: 'It looks like a wardrobe, if you stand over there.' },
+		{ pieces: 12, says: 'Finished, with three screws left over. “They’re spares.”' }
+	];
+	let step = $state(0);
 
-	$effect(() => {
-		const id = setInterval(() => {
-			liveValue = liveValue >= 100 ? 0 : liveValue + 5;
-		}, 600);
-		return () => clearInterval(id);
-	});
+	const codeExplanation =
+		'It’s the browser’s own progress element, which screen readers already know about. The browser’s drawing is hidden, and the full part is a background that slides to its new width. Leave the number as null until you know it, and the bar drifts from side to side.';
 </script>
 
 <svelte:head>
@@ -20,56 +25,23 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Progress', 'A11y', 'Zero deps']}
-	codeExplanation="ProgressBar pairs a styled track with a hidden native progress element so screen readers announce the percent without any extra ARIA wiring. Pass value 0–100 for determinate; pass null when you don't know — an animated stripe slides across the track instead. Three sizes, four semantic variants, and optional value labels (above/inline/none) cover most real product use cases. The animation falls back to a calm fade under prefers-reduced-motion."
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Progress', 'Loading', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="pb-stack">
-			<section class="pb-card">
-				<h3 class="pb-h3">Determinate</h3>
-				{#each [0, 25, 50, 75, 100] as v (v)}
-					<div class="pb-row">
-						<span class="pb-label">{v}%</span>
-						<ProgressBar value={v} ariaLabel={`${v} percent progress`} />
-					</div>
-				{/each}
+		<div class="demo">
+			<section class="wardrobe">
+				<h3>Dave builds a wardrobe</h3>
+				<ProgressBar label="Flat-pack wardrobe" value={story[step].pieces} max={12} format={(done, all) => `${done} of ${all} pieces`} />
+				<p role="status">{story[step].says}</p>
+				<button type="button" onclick={() => (step = (step + 1) % story.length)}>
+					{step === story.length - 1 ? 'Build another one' : 'Carry on'}
+				</button>
 			</section>
 
-			<section class="pb-card">
-				<h3 class="pb-h3">Variants</h3>
-				<div class="pb-row"><span class="pb-label">default</span><ProgressBar value={70} variant="default" ariaLabel="Default" /></div>
-				<div class="pb-row"><span class="pb-label">success</span><ProgressBar value={70} variant="success" ariaLabel="Success" /></div>
-				<div class="pb-row"><span class="pb-label">warning</span><ProgressBar value={70} variant="warning" ariaLabel="Warning" /></div>
-				<div class="pb-row"><span class="pb-label">danger</span><ProgressBar value={70} variant="danger" ariaLabel="Danger" /></div>
-			</section>
-
-			<section class="pb-card">
-				<h3 class="pb-h3">Sizes &amp; indeterminate</h3>
-				<div class="pb-row"><span class="pb-label">sm</span><ProgressBar value={60} size="sm" ariaLabel="Small" /></div>
-				<div class="pb-row"><span class="pb-label">md</span><ProgressBar value={60} size="md" ariaLabel="Medium" /></div>
-				<div class="pb-row"><span class="pb-label">lg</span><ProgressBar value={60} size="lg" ariaLabel="Large" /></div>
-				<div class="pb-row"><span class="pb-label">loading</span><ProgressBar value={null} ariaLabel="Loading" /></div>
-				<div class="pb-row"><span class="pb-label">saving</span><ProgressBar value={null} variant="success" ariaLabel="Saving" /></div>
-			</section>
-
-			<section class="pb-card">
-				<h3 class="pb-h3">Labels</h3>
-				<div class="pb-row"><span class="pb-label">inline</span><ProgressBar value={45} showValue="inline" ariaLabel="Inline label" /></div>
-				<div class="pb-stack-row">
-					<ProgressBar
-						value={3}
-						max={5}
-						showValue="above"
-						ariaLabel="Onboarding"
-						format={(v, m) => `${v} of ${m} steps`}
-						size="lg"
-					/>
-				</div>
-				<div class="pb-stack-row">
-					<ProgressBar value={liveValue} showValue="above" ariaLabel="Live demo" size="md" />
-				</div>
+			<section class="others">
+				<h3>Other things that take a while</h3>
+				<ProgressBar label="Kettle, being watched" value={null} />
+				<ProgressBar label="Reading the terms and conditions" value={1} max={412} format={(page, last) => `page ${page} of ${last}`} />
+				<ProgressBar label="Nearly there, says the computer" value={99.6} />
 			</section>
 		</div>
 	{/snippet}
@@ -80,85 +52,22 @@
 				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>value</code></td>
-					<td><code>number | null</code></td>
-					<td><code>0</code></td>
-					<td>Progress 0–max. Pass null for indeterminate animated mode.</td>
-				</tr>
-				<tr>
-					<td><code>max</code></td>
-					<td><code>number</code></td>
-					<td><code>100</code></td>
-					<td>Upper bound — useful for step counters (e.g. max=5).</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>"sm" | "md" | "lg"</code></td>
-					<td><code>"md"</code></td>
-					<td>Track height: 4px, 8px, or 12px.</td>
-				</tr>
-				<tr>
-					<td><code>variant</code></td>
-					<td><code>"default" | "success" | "warning" | "danger"</code></td>
-					<td><code>"default"</code></td>
-					<td>Semantic colour token for the fill.</td>
-				</tr>
-				<tr>
-					<td><code>showValue</code></td>
-					<td><code>"none" | "above" | "inline"</code></td>
-					<td><code>"none"</code></td>
-					<td>Where to render the value label, if at all.</td>
-				</tr>
-				<tr>
-					<td><code>format</code></td>
-					<td><code>(value, max) =&gt; string</code></td>
-					<td>percent</td>
-					<td>Custom formatter for the displayed label.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>Accessible name forwarded to the hidden progress element.</td>
-				</tr>
-				<tr>
-					<td><code>class</code></td>
-					<td><code>string</code></td>
-					<td><code>""</code></td>
-					<td>Extra class names forwarded to the root.</td>
-				</tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td>Required</td><td>What they’re waiting for.</td></tr>
+				<tr><td><code>value</code></td><td><code>number | null</code></td><td>Required</td><td>How far it’s got, or <code>null</code> if you don’t know yet.</td></tr>
+				<tr><td><code>max</code></td><td><code>number</code></td><td><code>100</code></td><td>What it’s counting up to.</td></tr>
+				<tr><td><code>format</code></td><td><code>(value, max) =&gt; string</code></td><td>A percentage</td><td>Your own words for the number, such as “7 of 12 pieces”.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.pb-stack { display: grid; gap: 16px; }
-	.pb-card {
-		display: grid;
-		gap: 12px;
-		padding: 18px;
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		background: var(--surface);
-	}
-	.pb-h3 {
-		margin: 0;
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--fg-3);
-	}
-	.pb-row {
-		display: grid;
-		grid-template-columns: 80px 1fr;
-		align-items: center;
-		gap: 14px;
-	}
-	.pb-label {
-		font: 12px var(--font-mono);
-		color: var(--fg-3);
-	}
-	.pb-stack-row { display: grid; gap: 6px; }
+	.demo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; max-width: 32rem; margin-inline: auto; }
+	section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+	h3, p { margin: 0; }
+	h3 { font-size: 1.5rem; line-height: 1.2; }
+	.wardrobe p { min-height: 3em; line-height: 1.5; } /* Room for two lines, so the button stays put. */
+	button { justify-self: start; min-height: 2.75rem; padding: 0.5rem 1.25rem; border: 1px solid currentColor; border-radius: 0.5rem; background: none; color: inherit; font: inherit; cursor: pointer; }
+	button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+	.others { gap: 1.5rem; --progress-colour: #0f8a5f; }
 </style>

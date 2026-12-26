@@ -1,13 +1,40 @@
+<!-- The EmptyState demo: a gallery with nothing on the wall, three other missing things, and a shed to search. -->
 <script lang="ts">
+	import { tick } from 'svelte';
+	import { asset } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import EmptyState from '$lib/components/EmptyState.svelte';
-	import BadgePill from '$lib/components/BadgePill.svelte';
 
 	const shell = catalogShellPropsForSlug('/emptystate')!;
 
+	const pictures = [
+		{ file: 'goose', alt: 'A white goose, looking straight at you', title: 'Goose, With Questions' },
+		{ file: 'kettle', alt: 'An old tin kettle on a dark shelf', title: 'Kettle, Being Watched' },
+		{ file: 'sheep', alt: 'A sheep with a bit of grass on its lip', title: 'Critic, After Lunch' }
+	];
+	let hung = $state(0); // How many have been up so far.
+	let showing = $state(false);
+	const picture = $derived(pictures[(hung + pictures.length - 1) % pictures.length]);
+
+	/** Each button goes away when it's pressed, so take the keyboard to whatever comes next. */
+	async function goTo(selector: string) {
+		await tick();
+		document.querySelector<HTMLElement>(selector)?.focus();
+	}
+	function hang(up: boolean) {
+		if (up) hung++;
+		showing = up;
+		goTo('.es-wall button');
+	}
+	function clear() {
+		searchTerm = '';
+		goTo('.es-input');
+	}
+
+	const shed = ['One flowerpot', 'The other flowerpot', 'A deckchair that bites', 'Paint, dried up', 'Half a kite', 'A lawnmower, resting', 'Somebody else’s ladder'];
 	let searchTerm = $state('');
-	let dummyResults = $state<string[]>([]);
+	const found = $derived(shed.filter((thing) => thing.toLowerCase().includes(searchTerm.trim().toLowerCase())));
 </script>
 
 <svelte:head>
@@ -18,67 +45,72 @@
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'Snippets', 'A11y', 'Zero deps']}
-	codeExplanation="EmptyState is a snippet-driven placeholder for any 'nothing-here-yet' moment — empty inboxes, no search results, fresh dashboards. Pass an icon snippet (anything: emoji, SVG, image), a description snippet (any markup), and an optional action snippet for a CTA. Three variants control chrome (default dashed, card with shadow, minimal no-chrome) and three sizes scale the whole thing without re-typing styles. role='status' + aria-live='polite' lets screen readers announce the state when it appears."
+	codeExplanation="Your page decides when there's nothing to show, and puts an EmptyState there instead. You give it a title, write a sentence between its tags, and pass in a drawing and a button if you'd like them. It has no colours of its own, so it fits whatever page it's on. It has role='status', which asks screen readers to read it out when it appears."
 >
 	{#snippet demo()}
 		<div class="es-stack">
-			<div class="es-grid">
-				<EmptyState title="Default">
-					{#snippet icon()}📭{/snippet}
-					{#snippet description()}Dashed border, soft grey background.{/snippet}
-				</EmptyState>
-				<EmptyState title="Card" variant="card">
-					{#snippet icon()}🗂️{/snippet}
-					{#snippet description()}Solid white card with a soft shadow.{/snippet}
-				</EmptyState>
-				<EmptyState title="Minimal" variant="minimal">
-					{#snippet icon()}✨{/snippet}
-					{#snippet description()}No chrome — drops into any layout.{/snippet}
-				</EmptyState>
-			</div>
-
-			<EmptyState title="Welcome aboard" size="lg" variant="card">
-				{#snippet icon()}🎉{/snippet}
-				{#snippet description()}You haven't created any projects yet. Spin up your first one and get going.{/snippet}
-				{#snippet action()}
-					<button class="es-cta" onclick={() => alert('Imagine a creation flow!')}>Create your first project</button>
-				{/snippet}
-			</EmptyState>
-
-			<div class="es-search">
-				<input
-					type="text"
-					bind:value={searchTerm}
-					placeholder="Search the empty void…"
-					class="es-input"
-				/>
-				{#if searchTerm.trim() === ''}
-					<EmptyState title="Start typing" variant="minimal" size="sm">
-						{#snippet icon()}⌨️{/snippet}
-						{#snippet description()}Enter a search term to filter the results.{/snippet}
-					</EmptyState>
-				{:else if dummyResults.length === 0}
-					<EmptyState title="No results found" variant="minimal" size="sm">
-						{#snippet icon()}🔍{/snippet}
-						{#snippet description()}
-							We couldn't find anything matching <strong>"{searchTerm}"</strong>. Try another term.
+			<section class="es-wall">
+				{#if showing}
+					<figure>
+						<img src={asset(`/img/photos/${picture.file}.webp`)} alt={picture.alt} width="1000" height="667" />
+						<figcaption>{picture.title}</figcaption>
+					</figure>
+					<button class="es-cta" onclick={() => hang(false)}>Take it down</button>
+				{:else}
+					<EmptyState title="The gallery is empty" plain>
+						{#snippet icon()}
+							<svg viewBox="0 0 64 64" width="96" height="96"><path d="M32 4l-14 12M32 4l14 12" /><rect x="6" y="16" width="52" height="42" /><rect x="12" y="22" width="40" height="30" /></svg>
 						{/snippet}
+						The paintings went out for lunch, and that was in March.
 						{#snippet action()}
-							<button class="es-link" onclick={() => (searchTerm = '')}>Clear search</button>
+							<button class="es-cta" onclick={() => hang(true)}>Hang a picture</button>
 						{/snippet}
 					</EmptyState>
 				{/if}
+			</section>
+
+			<div class="es-grid">
+				<EmptyState title="No biscuits">
+					{#snippet icon()}
+						<svg viewBox="0 0 48 48" width="56" height="56"><ellipse cx="24" cy="14" rx="16" ry="5" /><path d="M8 14v22c0 3 7 5 16 5s16-2 16-5V14" /><path d="M10 7l27-4" /></svg>
+					{/snippet}
+					There were four this morning. You get the dashed line unless you ask for it plain.
+				</EmptyState>
+				<div class="es-card">
+					<EmptyState title="No letters" plain>
+						{#snippet icon()}
+							<svg viewBox="0 0 48 48" width="56" height="56"><rect x="5" y="11" width="38" height="27" /><path d="M5 11l19 15 19-15" /></svg>
+						{/snippet}
+						No bills either, so it isn’t all bad. This one’s <code>plain</code>, in a card of its own.
+					</EmptyState>
+				</div>
+				<EmptyState title="No plans" plain>
+					{#snippet icon()}
+						<svg viewBox="0 0 48 48" width="56" height="56"><rect x="7" y="9" width="34" height="32" /><path d="M7 18h34M16 5v8M32 5v8" /></svg>
+					{/snippet}
+					Lovely, isn’t it? This one’s <code>plain</code> too, with nothing round it.
+				</EmptyState>
 			</div>
 
-			<EmptyState title="No deployments in this branch" variant="card">
-				{#snippet icon()}🌿{/snippet}
-				{#snippet description()}
-					You're on <BadgePill label="feature/empty-state" tone="info" size="sm" />. Push a commit to trigger your first deployment.
-				{/snippet}
-				{#snippet action()}
-					<a href="/" class="es-link">View deployment guide →</a>
-				{/snippet}
-			</EmptyState>
+			<section class="es-search">
+				<label for="es-shed">What are you looking for in the shed?</label>
+				<input id="es-shed" type="text" bind:value={searchTerm} placeholder="Try “spider”" class="es-input" />
+				{#if found.length}
+					<ul role="list">
+						{#each found as thing (thing)}<li>{thing}</li>{/each}
+					</ul>
+				{:else}
+					<EmptyState title="Not in this shed" plain>
+						{#snippet icon()}
+							<svg viewBox="0 0 48 48" width="40" height="40"><circle cx="21" cy="21" r="13" /><path d="M31 31l11 11" /></svg>
+						{/snippet}
+						We looked behind the lawnmower, and there’s no <strong>“{searchTerm.trim()}”</strong>.
+						{#snippet action()}
+							<button class="es-link" onclick={clear}>Clear search</button>
+						{/snippet}
+					</EmptyState>
+				{/if}
+			</section>
 		</div>
 	{/snippet}
 
@@ -92,43 +124,31 @@
 					<td><code>title</code></td>
 					<td><code>string</code></td>
 					<td>—</td>
-					<td>Heading text rendered above the description.</td>
+					<td>What’s missing, in a few words.</td>
 				</tr>
 				<tr>
-					<td><code>variant</code></td>
-					<td><code>"default" | "card" | "minimal"</code></td>
-					<td><code>"default"</code></td>
-					<td>Chrome style — dashed default, solid card, or no chrome.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>"sm" | "md" | "lg"</code></td>
-					<td><code>"md"</code></td>
-					<td>Padding, icon size, and font scale.</td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td>—</td>
+					<td>A sentence or two, written between the tags.</td>
 				</tr>
 				<tr>
 					<td><code>icon</code></td>
 					<td><code>Snippet</code></td>
 					<td>—</td>
-					<td>Icon slot — emoji, inline SVG, or img tag.</td>
-				</tr>
-				<tr>
-					<td><code>description</code></td>
-					<td><code>Snippet</code></td>
-					<td>—</td>
-					<td>Body content — supports any markup.</td>
+					<td>A small drawing or picture. Screen readers skip it.</td>
 				</tr>
 				<tr>
 					<td><code>action</code></td>
 					<td><code>Snippet</code></td>
 					<td>—</td>
-					<td>Optional CTA slot — typically a button or link.</td>
+					<td>A button or a link that helps.</td>
 				</tr>
 				<tr>
-					<td><code>class</code></td>
-					<td><code>string</code></td>
-					<td><code>""</code></td>
-					<td>Extra class names forwarded to the root element.</td>
+					<td><code>plain</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>Takes the dashed line away.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -138,51 +158,117 @@
 <style>
 	.es-stack {
 		display: grid;
-		gap: 18px;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
 	}
-	.es-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 12px;
+
+	/* Fine lines, in whatever colour the icon is. */
+	svg {
+		fill: none;
+		stroke: #a87b2d;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
-	.es-search {
+
+	:global([data-theme='dark']) :is(.es-grid, .es-search) svg {
+		stroke: #d9b45b;
+	}
+
+	/* A plain gallery wall, the same by day and by night. */
+	.es-wall {
 		display: grid;
-		gap: 12px;
-		padding: 16px;
+		place-items: center;
+		align-content: center;
+		gap: 1.25rem;
+		min-height: 34rem;
+		padding: 1.5rem 1.5rem 7.5rem; /* It all hangs on the wall, above the floor. */
+		box-sizing: border-box;
+		background: linear-gradient(to top, #e6dfd0 5rem, #d1c7b2 5rem 5.2rem, #f3efe6 5.2rem) #f3efe6;
+		color: #10151f;
+	}
+	.es-wall :global(.tfe-empty-title) {
+		font: 400 clamp(1.75rem, 6vw, 2.5rem) / 1.15 Georgia, serif;
+	}
+	.es-card {
 		border: 1px solid var(--border);
 		border-radius: var(--r-2);
 		background: var(--surface);
 	}
+	figure {
+		margin: 0;
+		text-align: center;
+	}
+	figure img {
+		display: block;
+		box-sizing: border-box;
+		width: min(24rem, 100%);
+		aspect-ratio: 3 / 2;
+		height: auto;
+		object-fit: cover;
+		margin: 0 auto;
+		border: 0.6rem solid #10151f;
+		outline: 1px solid #a87b2d;
+		outline-offset: -0.6rem;
+		box-shadow: 0 1rem 1.5rem rgb(16 21 31 / 0.25);
+	}
+	figcaption {
+		margin-top: 1rem;
+		font: italic 1.1rem Georgia, serif;
+	}
+
+	.es-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+		gap: 1rem;
+	}
+
+	.es-search {
+		display: grid;
+		gap: 0.75rem;
+	}
+	.es-search ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.es-search li {
+		padding: 0.5rem 0;
+		border-bottom: 1px solid var(--border);
+	}
 	.es-input {
+		box-sizing: border-box;
 		width: 100%;
-		padding: 10px 12px;
+		min-height: 2.75rem;
+		padding: 0.5rem 0.75rem;
 		border: 1px solid var(--border);
 		border-radius: var(--r-2);
 		background: var(--surface);
 		color: var(--fg-1);
-		font: 14px var(--font-sans);
-	}
-	.es-input:focus {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
+		font: 1rem var(--font-sans);
 	}
 	.es-cta {
-		padding: 8px 14px;
-		background: var(--accent);
-		color: #fff;
+		min-height: 2.75rem;
+		padding: 0.5rem 1.25rem;
 		border: 0;
 		border-radius: var(--r-2);
-		font: 600 13px var(--font-sans);
+		background: #10151f;
+		color: #f4f1ea;
+		font: 600 1rem var(--font-sans);
 		cursor: pointer;
 	}
-	.es-cta:hover { filter: brightness(1.08); }
 	.es-link {
-		font: 500 13px var(--font-sans);
-		color: var(--accent);
-		background: transparent;
+		min-height: 2.75rem;
 		border: 0;
-		text-decoration: none;
+		background: transparent;
+		color: inherit;
+		font: 500 1rem var(--font-sans);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 		cursor: pointer;
 	}
-	.es-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+	:is(.es-input, .es-cta, .es-link):focus-visible {
+		outline: 3px solid #a87b2d;
+		outline-offset: 2px;
+	}
 </style>

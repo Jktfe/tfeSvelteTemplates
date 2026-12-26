@@ -5,160 +5,69 @@
 
 	const shell = catalogShellPropsForSlug('/countdown')!;
 
-	const now = new Date();
-	const eventDate = new Date('2026-12-31T23:59:59'); // event countdown to year end
-	const farFuture = new Date('2099-01-01T00:00:00'); // unrealistic large numbers
-	const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-	const pomodoroEnd = new Date(now.getTime() + 25 * 60 * 1000); // 25 min pomodoro
-	const pastDate = new Date('2020-01-01T00:00:00');
+	const soon = (seconds: number) => Date.now() + seconds * 1000;
 
-	// Toast state for the onComplete demo. We seed a target a few seconds out
-	// and let the callback flip the toast text when the timer actually fires.
-	let completionToast = $state('');
-	let resetTrigger = $state(0);
-	let demoTarget = $state(new Date(Date.now() + 10 * 1000));
+	let toast = $state(soon(10));
+	let popped = $state(false);
+	let slices = $state(0);
+	let dinner = $state(soon(60));
 
-	function handleComplete() {
-		completionToast = `🎉 Timer hit zero at ${new Date().toLocaleTimeString()}.`;
+	/** The next time it's five o'clock on a Friday, wherever you are. */
+	function nextFriday() {
+		const now = new Date();
+		const five = (day: number) => new Date(now.getFullYear(), now.getMonth(), day, 17);
+		const friday = now.getDate() + ((12 - now.getDay()) % 7);
+		return five(friday) > now ? five(friday) : five(friday + 7);
 	}
 
-	function restartDemoTimer() {
-		demoTarget = new Date(Date.now() + 10 * 1000);
-		completionToast = '';
-		resetTrigger++;
+	function moreToast() {
+		popped = false;
+		toast = soon(10);
 	}
+
+	const codeExplanation =
+		'Each card shows a number, with three flaps lying on top of it. When the number changes, Svelte draws a new card and CSS plays the flip: the top of the old number falls, then the bottom of the new one lands. The time left always comes from the real clock, so it stays right even if the laptop has been asleep.';
 </script>
 
 <svelte:head>
 	<title>Countdown — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Animated countdown timer with cards, labels, and compact formats. Configurable units, completion callback, accessible."
-	/>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Time', 'A11y', 'Zero deps']}
-	codeExplanation="Countdown ticks once a second, recomputing the time remaining and slicing it into the requested unit list. Three formats — cards, labels, compact — share the same numeric core. ARIA live regions announce the changing values politely, and prefers-reduced-motion suppresses the digit-flip animation."
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'CSS animation', 'Time', 'Flip clock']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="cd-demo">
-			<p class="cd-demo__lede">
-				Each section below mounts a Countdown with different <code>format</code> and
-				<code>units</code> combinations. The interactive demo at the bottom triggers a real
-				<code>onComplete</code> callback when its 10-second timer hits zero.
-			</p>
-
-			<section class="cd-section">
-				<h4>Event countdown · cards format · all four units · 31 Dec 2026</h4>
-				<p class="cd-section__hint">
-					The default — each unit in a dark gradient card with a flip animation on every change.
-					Best used for marquee event hero sections.
-				</p>
-				<div class="cd-stage cd-stage--dark">
-					<Countdown targetDate={eventDate} format="cards" />
+		<div class="cdd">
+			<section class="kitchen">
+				<h3>Toast</h3>
+				<div class={['toaster', { popped }]} aria-hidden="true">
+					<div class="slice"></div>
+					<div class="body"></div>
 				</div>
-			</section>
-
-			<section class="cd-section">
-				<h4>Digital format · compact · minutes &amp; seconds only · pomodoro timer</h4>
-				<p class="cd-section__hint">
-					<code>format="compact"</code> with just two units gives a clean digital-clock look —
-					ideal for short timers like Pomodoro intervals or lap counters.
-				</p>
-				<div class="cd-stage">
+				<div class="wait">
 					<Countdown
-						targetDate={pomodoroEnd}
-						format="compact"
-						units={['minutes', 'seconds']}
-						separator=":"
-					/>
+						to={toast}
+						units={['seconds']}
+						ondone={() => {
+							popped = true;
+							slices++;
+						}}
+					>
+						<p class="ready">Ding! {slices === 1 ? 'Breakfast.' : slices === 2 ? 'Second breakfast.' : `That's ${slices} slices.`}</p>
+					</Countdown>
 				</div>
+				<button type="button" onclick={moreToast}>{popped ? 'More toast' : 'Start again'}</button>
 			</section>
 
-			<section class="cd-section">
-				<h4>Labels format · large numbers · quieter than cards</h4>
-				<p class="cd-section__hint">
-					Numbers without the card chrome — works in marketing pages where the countdown should
-					not dominate visually.
-				</p>
-				<div class="cd-stage">
-					<Countdown targetDate={eventDate} format="labels" />
-				</div>
+			<section>
+				<h3>Until Friday, five o'clock</h3>
+				<Countdown to={nextFriday()}>
+					<p class="ready">Close the laptop.</p>
+				</Countdown>
 			</section>
 
-			<section class="cd-section">
-				<h4>Far-future · cards format · big numbers · year 2099</h4>
-				<p class="cd-section__hint">
-					Pointing at a date decades away exercises the layout — five-digit days fit cleanly thanks
-					to <code>tabular-nums</code>.
-				</p>
-				<div class="cd-stage cd-stage--dark">
-					<Countdown targetDate={farFuture} format="cards" />
-				</div>
-			</section>
-
-			<section class="cd-section">
-				<h4>Custom units · pick which segments appear</h4>
-				<p class="cd-section__hint">
-					Pass any subset and order of <code>['days', 'hours', 'minutes', 'seconds']</code> via
-					the <code>units</code> prop. The remaining time still calculates correctly — only the
-					display narrows.
-				</p>
-				<div class="cd-grid">
-					<div class="cd-stage">
-						<h5>Days only</h5>
-						<Countdown targetDate={eventDate} format="cards" units={['days']} />
-					</div>
-					<div class="cd-stage">
-						<h5>Hours &amp; minutes</h5>
-						<Countdown targetDate={threeDaysFromNow} format="cards" units={['hours', 'minutes']} />
-					</div>
-					<div class="cd-stage">
-						<h5>Just seconds</h5>
-						<Countdown targetDate={threeDaysFromNow} format="cards" units={['seconds']} />
-					</div>
-				</div>
-			</section>
-
-			<section class="cd-section">
-				<h4>onComplete callback · 10s timer with toast</h4>
-				<p class="cd-section__hint">
-					This countdown lasts ten seconds. When it hits zero, the
-					<code>onComplete</code> callback fires once and updates the toast. Press the button to
-					reset and watch it fire again.
-				</p>
-				<div class="cd-stage cd-stage--interactive">
-					{#key resetTrigger}
-						<Countdown
-							targetDate={demoTarget}
-							format="cards"
-							units={['minutes', 'seconds']}
-							onComplete={handleComplete}
-							completedMessage="Done!"
-						/>
-					{/key}
-					<button type="button" class="cd-restart" onclick={restartDemoTimer}>Restart 10s timer</button>
-					{#if completionToast}
-						<div class="cd-toast" role="status" aria-live="polite">{completionToast}</div>
-					{/if}
-				</div>
-			</section>
-
-			<section class="cd-section">
-				<h4>Completion message · past date renders the message</h4>
-				<p class="cd-section__hint">
-					When the target is already in the past, the component skips the digits entirely and
-					renders <code>completedMessage</code> with a bounce animation.
-				</p>
-				<div class="cd-stage">
-					<Countdown
-						targetDate={pastDate}
-						format="labels"
-						completedMessage="🎉 This event has already happened!"
-					/>
-				</div>
+			<section class="cat">
+				<h3>Until the cat is starving again</h3>
+				<Countdown to={dinner} units={['minutes', 'seconds']} ondone={() => (dinner = soon(60))} />
 			</section>
 		</div>
 	{/snippet}
@@ -169,109 +78,138 @@
 				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr><td><code>targetDate</code></td><td><code>Date | number | string</code></td><td>required</td><td>When to count down to.</td></tr>
-				<tr><td><code>units</code></td><td><code>CountdownUnit[]</code></td><td>days/hours/min/sec</td><td>Which units appear.</td></tr>
-				<tr><td><code>format</code></td><td><code>"cards" | "labels" | "compact"</code></td><td><code>"cards"</code></td><td>Display preset.</td></tr>
-				<tr><td><code>showLabels</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Show unit labels.</td></tr>
-				<tr><td><code>separator</code></td><td><code>string</code></td><td><code>":"</code></td><td>Separator for compact format.</td></tr>
-				<tr><td><code>padZeros</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Pad single digits with zeros.</td></tr>
-				<tr><td><code>completedMessage</code></td><td><code>string</code></td><td><code>"Time's up!"</code></td><td>Message at completion.</td></tr>
-				<tr><td><code>onComplete</code></td><td><code>() => void</code></td><td><code>undefined</code></td><td>Callback fired once when reaching zero.</td></tr>
-				<tr><td><code>hideOnComplete</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Hide entirely when complete.</td></tr>
+				<tr><td><code>to</code></td><td><code>Date | number | string</code></td><td>required</td><td>The moment to count down to.</td></tr>
+				<tr><td><code>units</code></td><td><code>CountdownUnit[]</code></td><td>all four</td><td>Any of <code>'days'</code>, <code>'hours'</code>, <code>'minutes'</code> and <code>'seconds'</code>, biggest first.</td></tr>
+				<tr><td><code>children</code></td><td><code>Snippet</code></td><td>—</td><td>What to show when the time comes. Without it, the clock stays at zero.</td></tr>
+				<tr><td><code>ondone</code></td><td><code>() =&gt; void</code></td><td>—</td><td>Called when the time comes.</td></tr>
+				<tr><td><code>--countdown-size</code></td><td>CSS</td><td><code>3.5rem</code>, or less on a phone</td><td>The size of the numbers.</td></tr>
+				<tr><td><code>--countdown-card</code>, <code>--countdown-digits</code></td><td>CSS</td><td><code>#3f3f46</code>, <code>#fafafa</code></td><td>The colours of the cards and their numbers.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.cd-demo {
+	.cdd {
 		display: grid;
-		gap: 1.5rem;
-	}
-	.cd-demo__lede {
-		margin: 0;
-		font-size: 0.95rem;
-		color: var(--fg-2);
-		line-height: 1.6;
-	}
-	.cd-demo__lede code,
-	.cd-section__hint code {
-		font-family: 'SF Mono', SFMono-Regular, Menlo, monospace;
-		font-size: 0.825em;
-		padding: 1px 5px;
-		background: color-mix(in srgb, var(--fg-1) 8%, var(--surface));
-		border-radius: 4px;
-	}
-	.cd-section {
-		display: grid;
-		gap: 0.625rem;
-	}
-	.cd-section h4 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 600;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3rem;
 		color: var(--fg-1);
 	}
-	.cd-section__hint {
-		margin: 0;
-		font-size: 0.875rem;
-		color: var(--fg-2);
-		line-height: 1.5;
-		max-width: 70ch;
+
+	h3 {
+		margin: 0 0 1rem;
+		font: 400 1.5rem/1.25 Georgia, serif;
 	}
-	.cd-stage {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
-		gap: 0.75rem;
-		padding: 2.5rem 1rem;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		color: var(--fg-1);
-	}
-	.cd-stage h5 {
-		margin: 0;
-		font-size: 0.85rem;
-		font-weight: 600;
-		color: var(--fg-2);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
-	.cd-stage--dark {
-		background: linear-gradient(135deg, #1a202c 0%, #2d3748 100%);
-		border-color: #1e293b;
-		color: #f1f5f9;
-	}
-	.cd-stage--interactive {
+
+	.kitchen {
+		display: grid;
+		justify-items: center;
 		gap: 1rem;
+		padding: 1.5rem 1rem;
+		border: 1px solid #d8cfbd;
+		border-radius: 0.5rem;
+		background: #fbf7ee;
+		color: #10151f;
+		--countdown-size: 5rem;
+		--countdown-card: #10151f;
 	}
-	.cd-restart {
+	.kitchen h3 {
+		margin: 0;
+	}
+
+	.toaster {
+		position: relative;
+		width: 11rem;
+		height: 11rem;
+	}
+	.body {
+		position: absolute;
+		inset: 45% 0 0;
+		border: 1.5px solid #a87b2d;
+		border-radius: 1.5rem 1.5rem 0.5rem 0.5rem;
+		background: #10151f;
+	}
+	/* Its fine gold trim. */
+	.body::before {
+		content: '';
+		position: absolute;
+		inset: 1rem 1.25rem;
+		border: 1px solid #d9b45b;
+		border-radius: 0.75rem 0.75rem 0.25rem 0.25rem;
+	}
+	/* The little lever on the side. */
+	.body::after {
+		content: '';
+		position: absolute;
+		right: -0.9rem;
+		top: 60%;
+		width: 1.4rem;
+		height: 0.7rem;
+		border: 1.5px solid #a87b2d;
+		border-radius: 0.35rem;
+		background: #10151f;
+		transition: top 0.2s;
+	}
+	.slice {
+		position: absolute;
+		left: 20%;
+		top: 38%;
+		width: 60%;
+		height: 58%;
+		box-sizing: border-box;
+		border: 1.5px solid #a87b2d;
+		border-radius: 1.75rem 1.75rem 0.4rem 0.4rem;
+		background: #ecd9ae;
+		box-shadow: inset 0 0 0 0.35rem #fbf7ee, inset 0 0 0 calc(0.35rem + 1px) #a87b2d;
+	}
+	.popped .slice {
+		top: 4%;
+	}
+	.popped .body::after {
+		top: 20%;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.popped .slice {
+			animation: pop 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+		}
+	}
+	@keyframes pop {
+		from {
+			top: 38%;
+		}
+		45% {
+			top: -22%;
+			rotate: 8deg;
+		}
+	}
+
+	/* The same height all the time, so nothing jumps when the toast is ready. */
+	.wait {
+		display: grid;
+		place-items: center;
+		min-height: 9.5rem;
+	}
+
+	.ready {
+		margin: 0;
+		font: italic 1.75rem/1.3 Georgia, serif;
+		text-align: center;
+	}
+
+	.kitchen button {
 		padding: 0.625rem 1.25rem;
-		background: var(--accent);
-		color: #fff;
-		border: none;
-		border-radius: var(--r-1);
+		border: 1px solid;
+		border-radius: 0.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
-		font-size: 0.875rem;
 	}
-	.cd-restart:hover {
-		filter: brightness(1.1);
-	}
-	.cd-toast {
-		padding: 0.625rem 1rem;
-		background: color-mix(in srgb, #10b981 15%, var(--surface));
-		border: 1px solid #10b981;
-		border-radius: var(--r-2);
-		color: var(--fg-1);
-		font-size: 0.875rem;
-		font-weight: 500;
-	}
-	.cd-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-		gap: 1rem;
+
+	.cat {
+		--countdown-card: #7a5c18; /* Dark gold, so the white numbers are easy to read. */
 	}
 </style>

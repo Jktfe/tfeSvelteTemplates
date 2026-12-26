@@ -1,317 +1,201 @@
+<!--
+  OrbitalRing: things going round in a circle.
+
+    <OrbitalRing items={moons} label="Moons">
+      {#snippet item(moon)}{moon}{/snippet}
+    </OrbitalRing>
+
+  Copy this file. It needs nothing else. OrbitalRing.md has the rest.
+-->
 <script lang="ts" module>
-	// ============================================================
-	// OrbitalRing — pure helpers + types
-	//
-	// Layout maths and validation live here so the test suite can
-	// assert distribution, transforms, counter-rotation, clamping,
-	// and direction validation without rendering. The component
-	// body is the rAF dispatcher and DOM lifecycle; everything
-	// below is deterministic, pure, and DOM-free.
-	// ============================================================
+	import type { Snippet } from 'svelte';
 
-	export type Direction = 'clockwise' | 'counter-clockwise';
-
-	const VALID_DIRECTIONS: readonly Direction[] = ['clockwise', 'counter-clockwise'];
-
-	/**
-	 * Distribute N positions evenly around a circle, in degrees.
-	 *
-	 * Returns an array of length `count` with angles starting at
-	 * `startDeg` and stepping by 360/count. Non-finite or sub-1
-	 * counts return an empty array so the component never iterates
-	 * over NaN entries.
-	 */
-	export function distributeAngles(count: number, startDeg = 0): number[] {
-		if (!Number.isFinite(count) || count < 1) return [];
-		const safeStart = Number.isFinite(startDeg) ? startDeg : 0;
-		const step = 360 / count;
-		const angles: number[] = [];
-		for (let i = 0; i < count; i += 1) {
-			angles.push(safeStart + i * step);
-		}
-		return angles;
-	}
-
-	/**
-	 * Position transform that pins a slot to the ring at `angleDeg`
-	 * and `radius`. Output is the CSS `transform` string applied to
-	 * the slot wrapper — note this does NOT include any counter-
-	 * rotation; that lives on the inner content.
-	 *
-	 * Translation order: translate the slot to the centre, rotate by
-	 * its angle, walk outward by `radius`. The leading translate
-	 * keeps top-left anchoring centred on the ring.
-	 */
-	export function slotTransform(angleDeg: number, radius: number): string {
-		if (!Number.isFinite(angleDeg) || !Number.isFinite(radius)) {
-			return 'translate(-50%, -50%)';
-		}
-		const r = Math.max(0, radius);
-		return `translate(-50%, -50%) rotate(${angleDeg}deg) translateY(${-r}px)`;
-	}
-
-	/**
-	 * Counter-rotation that keeps a slot's content readable.
-	 *
-	 *  - `upright = true`  → world-frame upright. Compensates the
-	 *    slot angle AND the ring rotation, so a face stays facing
-	 *    the viewer regardless of where the ring has spun to.
-	 *  - `upright = false` → ring-frame upright. Compensates only
-	 *    the slot angle, so content rotates with the ring (a clock
-	 *    face's numbers travel with the dial).
-	 */
-	export function contentRotation(
-		angleDeg: number,
-		ringRotationDeg: number,
-		upright: boolean
-	): number {
-		const a = Number.isFinite(angleDeg) ? angleDeg : 0;
-		const r = Number.isFinite(ringRotationDeg) ? ringRotationDeg : 0;
-		const rotation = upright ? -(a + r) : -a;
-		// Normalise -0 to +0 so toBe(0) tests don't trip on Object.is.
-		return rotation === 0 ? 0 : rotation;
-	}
-
-	/**
-	 * Validate a direction string. Falls back to 'clockwise' for
-	 * unknown input so consumers passing user data never crash.
-	 */
-	export function pickDirection(name: string): Direction {
-		if (VALID_DIRECTIONS.includes(name as Direction)) return name as Direction;
-		return 'clockwise';
-	}
-
-	/**
-	 * Defensive radius clamp. Non-finite or invalid bounds return
-	 * `minPx` so the inline style never receives `NaNpx`.
-	 */
-	export function clampRadius(value: number, minPx = 20, maxPx = 2000): number {
-		if (!Number.isFinite(value)) return minPx;
-		if (!Number.isFinite(minPx) || !Number.isFinite(maxPx) || maxPx <= minPx) {
-			return Number.isFinite(minPx) ? minPx : 0;
-		}
-		if (value < minPx) return minPx;
-		if (value > maxPx) return maxPx;
-		return value;
-	}
-
-	/**
-	 * SSR-safe wrapper around matchMedia('(prefers-reduced-motion:
-	 * reduce)'). Returns false on the server; on the client honours
-	 * the user's pref.
-	 */
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined') return false;
-		return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+	export interface OrbitalRingProps<T> {
+		/** What goes round. */
+		items: T[];
+		/** Draws one item. */
+		item: Snippet<[T, number]>;
+		/** Stays in the middle. */
+		center?: Snippet;
+		/** What the items are. Screen readers say this. */
+		label?: string;
+		/** How long once round takes. */
+		seconds?: number;
+		/** Goes the other way. */
+		reverse?: boolean;
 	}
 </script>
 
 <script lang="ts" generics="T">
-	import { onMount, onDestroy, type Snippet } from 'svelte';
+	let { items, item, center, label, seconds = 20, reverse = false }: OrbitalRingProps<T> = $props();
 
-	type Props = {
-		items: T[];
-		radius?: number;
-		autoSpin?: boolean;
-		spinDurationMs?: number;
-		direction?: Direction | string;
-		pauseOnHover?: boolean;
-		counterRotateItems?: boolean;
-		itemSize?: number;
-		startAngleDeg?: number;
-		class?: string;
-		item?: Snippet<[T, number]>;
-		center?: Snippet;
-	};
-
-	const {
-		items,
-		radius = 160,
-		autoSpin = true,
-		spinDurationMs = 20000,
-		direction = 'clockwise',
-		pauseOnHover = true,
-		counterRotateItems = true,
-		itemSize = 80,
-		startAngleDeg = 0,
-		class: extraClass = '',
-		item,
-		center
-	}: Props = $props();
-
-	const safeDirection = $derived(pickDirection(typeof direction === 'string' ? direction : 'clockwise'));
-	const safeRadius = $derived(clampRadius(radius));
-	const angles = $derived(distributeAngles(items?.length ?? 0, startAngleDeg));
-
-	let ringRotation = $state(0);
-	let reduced = $state(false);
-	let hovered = $state(false);
-	let visible = $state(true);
-	let containerEl = $state<HTMLDivElement | null>(null);
-	let rafId: number | null = null;
-	let lastTs: number | null = null;
-	let observer: IntersectionObserver | null = null;
-
-	function tick(now: number) {
-		if (lastTs === null) lastTs = now;
-		const elapsed = now - lastTs;
-		lastTs = now;
-
-		const degPerMs = 360 / Math.max(spinDurationMs, 1);
-		const sign = safeDirection === 'clockwise' ? 1 : -1;
-		ringRotation = (ringRotation + sign * elapsed * degPerMs) % 360;
-
-		rafId = requestAnimationFrame(tick);
-	}
-
-	function start() {
-		if (rafId !== null) return;
-		if (typeof window === 'undefined') return;
-		if (reduced || !autoSpin) return;
-		if (pauseOnHover && hovered) return;
-		if (!visible) return;
-		lastTs = null;
-		rafId = requestAnimationFrame(tick);
-	}
-
-	function stop() {
-		if (rafId !== null) cancelAnimationFrame(rafId);
-		rafId = null;
-		lastTs = null;
-	}
-
-	$effect(() => {
-		if (autoSpin && !reduced && !(pauseOnHover && hovered) && visible) {
-			start();
-		} else {
-			stop();
-		}
-	});
-
-	onMount(() => {
-		reduced = isReducedMotion();
-		if (containerEl && typeof IntersectionObserver !== 'undefined') {
-			observer = new IntersectionObserver(
-				(entries) => {
-					for (const entry of entries) {
-						visible = entry.isIntersecting;
-					}
-				},
-				{ threshold: 0 }
-			);
-			observer.observe(containerEl);
-		}
-	});
-
-	onDestroy(() => {
-		stop();
-		observer?.disconnect();
-	});
-
-	function handleEnter() {
-		hovered = true;
-	}
-
-	function handleLeave() {
-		hovered = false;
-	}
+	const time = $derived(seconds > 0 ? seconds : 20);
+	let paused = $state(false);
 </script>
 
-<div
-	bind:this={containerEl}
-	role="list"
-	class="orbital-ring {extraClass}"
-	style:--orbital-radius={`${safeRadius}px`}
-	style:--orbital-size={`${safeRadius * 2 + itemSize}px`}
-	style:--orbital-item-size={`${itemSize}px`}
-	style:--orbital-ring-rotation={`${ringRotation}deg`}
-	data-direction={safeDirection}
-	data-reduced={reduced ? 'true' : 'false'}
-	onmouseenter={handleEnter}
-	onmouseleave={handleLeave}
->
-	<div class="orbital-ring__track">
+<div class={['orbital-fit', { paused, reverse }]} style:--time="{time}s">
+	<div class="circle">
+		<!--
+			Each item sits at the top of an invisible arm, which turns. The item turns back
+			by the same amount, so it stays the right way up. A negative delay starts each
+			one part of the way round, which spaces them out.
+		-->
+		<!-- Safari forgets a list is one without its bullets, unless told. -->
+		<ul class="orbital-ring" role="list" aria-label={label}>
+			<!-- A new number of items means new spacing, so they all start again together. -->
+			{#key items.length}
+				{#each items as data, i (i)}
+					<li style:--delay="{i ? (-time * i) / items.length : 0}s">
+						<div class="orbital-ring__slot">{@render item(data, i)}</div>
+					</li>
+				{/each}
+			{/key}
+		</ul>
 		{#if center}
-			<div class="orbital-ring__center" role="presentation">
-				{@render center()}
-			</div>
+			<div class="center">{@render center()}</div>
 		{/if}
-		{#each items as data, i (i)}
-			<div
-				role="listitem"
-				class="orbital-ring__slot"
-				style:--orbital-slot-angle={`${angles[i] ?? 0}deg`}
-			>
-				<div
-					class="orbital-ring__content"
-					class:orbital-ring__content--upright={counterRotateItems}
-				>
-					{@render item?.(data, i)}
-				</div>
-			</div>
-		{/each}
 	</div>
+	<!-- In the corner, where the circle never reaches. -->
+	<button type="button" aria-label="Pause" aria-pressed={paused} onclick={() => (paused = !paused)}>
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d={paused ? 'M7 4l13 8-13 8z' : 'M6 4h4v16H6zM14 4h4v16h-4z'} /></svg>
+	</button>
 </div>
 
 <style>
-	.orbital-ring {
+	.orbital-fit {
 		position: relative;
-		width: var(--orbital-size, 400px);
-		height: var(--orbital-size, 400px);
+		width: 100%;
+		max-width: var(--orbit-size, 25rem);
+		aspect-ratio: 1;
+		height: fit-content; /* Or a row with something tall beside it stretches it into an oval. */
 		margin: 0 auto;
+		overflow: hidden; /* For Safari 15 and older, which doesn't know the next line. */
+		overflow: clip; /* The corners of the turning arms mustn't widen the page. */
 	}
 
-	.orbital-ring__track {
+	.circle {
+		position: absolute;
+		inset: 1.5rem; /* Room for a shadow or glow on an item at the edge. Padding here made an oval in Safari. */
+	}
+
+	/* A line for them to go round, if you set --orbit-path. It runs through the middle of each item. */
+	.circle::before {
+		content: '';
+		position: absolute;
+		inset: calc(min(var(--orbit-item, 5rem), 30%) / 2);
+		border: var(--orbit-path, none);
+		border-radius: 50%;
+	}
+
+	ul {
 		position: absolute;
 		inset: 0;
-		transform: rotate(var(--orbital-ring-rotation, 0deg));
-		transform-origin: 50% 50%;
-		will-change: transform;
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 
-	.orbital-ring__center {
+	li {
 		position: absolute;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%) rotate(calc(var(--orbital-ring-rotation, 0deg) * -1));
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		pointer-events: none; /* The arms lie on top of each other. Only the items can be pressed. */
 	}
 
 	.orbital-ring__slot {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		width: min(var(--orbit-item, 5rem), 30%);
+		aspect-ratio: 1;
+		min-height: 0; /* Stays square, so long words spill evenly and it keeps to the circle. */
+		text-align: center;
+		pointer-events: auto;
+	}
+
+	li,
+	.orbital-ring__slot {
+		animation: turn var(--time) var(--delay) linear infinite;
+	}
+
+	.orbital-ring__slot,
+	.reverse li {
+		animation-direction: reverse;
+	}
+
+	.reverse .orbital-ring__slot {
+		animation-direction: normal;
+	}
+
+	@keyframes turn {
+		from { rotate: 0turn; }
+		to { rotate: 1turn; }
+	}
+
+	.center {
 		position: absolute;
 		top: 50%;
 		left: 50%;
-		width: var(--orbital-item-size, 80px);
-		height: var(--orbital-item-size, 80px);
-		transform:
-			translate(-50%, -50%)
-			rotate(var(--orbital-slot-angle, 0deg))
-			translateY(calc(var(--orbital-radius, 160px) * -1));
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		translate: -50% -50%;
+		width: max-content;
+		max-width: 40%;
+		text-align: center;
 	}
 
-	.orbital-ring__content {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 100%;
-		height: 100%;
-		transform: rotate(calc(var(--orbital-slot-angle, 0deg) * -1));
+	/* Still for the button, and while somebody is on it, so nobody has to chase a link.
+	   Two rules on purpose: an older browser throws away the whole of a rule with :has in it. */
+	.paused :is(li, .orbital-ring__slot) {
+		animation-play-state: paused;
 	}
 
-	.orbital-ring__content--upright {
-		transform: rotate(calc(var(--orbital-slot-angle, 0deg) * -1 - var(--orbital-ring-rotation, 0deg)));
+	.circle:has(:global(:focus-visible)) :is(li, .orbital-ring__slot) { /* Global, as your items are not ours. */
+		animation-play-state: paused;
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.orbital-ring__track {
-			transform: none !important;
-			animation: none !important;
+	/* Only a mouse: a tap counts as pointing until you tap somewhere else. */
+	@media (hover: hover) {
+		.circle:hover :is(li, .orbital-ring__slot) {
+			animation-play-state: paused;
 		}
-		.orbital-ring__content--upright,
-		.orbital-ring__content {
-			transform: rotate(calc(var(--orbital-slot-angle, 0deg) * -1)) !important;
+	}
+
+	button {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		display: grid;
+		place-items: center;
+		width: 2.75rem; /* Big enough for a thumb. */
+		height: 2.75rem;
+		padding: 0;
+		border: 1px solid transparent; /* Shows the shape in high contrast. */
+		border-radius: 50%;
+		background: rgba(15, 17, 28, 0.78); /* Dark, with a pale picture, so it shows on anything. */
+		color: #f8fafc;
+		cursor: pointer;
+	}
+
+	svg {
+		width: 1.125rem;
+		fill: currentColor;
+	}
+
+	button:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -4px;
+	}
+
+	/* Less movement: everything stays where its delay put it, evenly spaced. */
+	@media (prefers-reduced-motion: reduce) {
+		li,
+		.orbital-ring__slot {
+			animation-play-state: paused !important;
+		}
+		button {
+			display: none;
 		}
 	}
 </style>

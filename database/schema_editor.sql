@@ -41,32 +41,32 @@ CREATE TRIGGER update_editor_data_updated_at
 INSERT INTO editor_data (heading, compact_text, expanded_text, image_url, image_alt, bg_color, category, display_order)
 VALUES
     (
-        'Mountain Wilderness',
-        'Explore the untamed beauty of mountain landscapes and discover nature at its finest.',
-        'The mountain wilderness offers breathtaking vistas, challenging trails, and an escape from the bustle of everyday life. From snow-capped peaks to alpine meadows, every season brings its own unique charm. Whether you''re an experienced mountaineer or a casual hiker, there''s something magical about standing atop a summit and viewing the world from above.',
-        'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&auto=format&fit=crop',
-        'Majestic mountain landscape with snow-capped peaks',
-        'bg-blue-100',
+        'Camping, day one',
+        'Spirits high. Tent mostly up.',
+        'We pitched it facing the view, as the leaflet said. The leaflet did not mention the wind, which also wanted the view. By supper the tent had moved two fields and we had named it.',
+        '/img/cardstack/mountain-vista.webp',
+        'Snowy peaks above a sea of cloud',
+        '#fbf7ee',
         'editor-demo',
         1
     ),
     (
-        'Ocean Serenity',
-        'Dive into the calming waves and peaceful shores of our coastal paradise.',
-        'The ocean has a way of putting everything into perspective. The rhythmic sound of waves, the endless horizon, and the salty breeze create a sense of peace that''s hard to find elsewhere. Whether you''re surfing the breaks, swimming in crystal-clear waters, or simply walking along the shore, the ocean offers renewal and inspiration. It''s a reminder of nature''s power and beauty.',
-        'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=800&auto=format&fit=crop',
-        'Peaceful ocean waves at sunset',
-        'bg-cyan-100',
+        'Camping, day two',
+        'A short walk before breakfast.',
+        'The path was clearly marked at the start and nowhere after that. We had breakfast at a quarter to four. Somebody had carried one boiled egg the whole way and would not say for whom.',
+        '/img/cardstack/forest-path.webp',
+        'A path between tall trees with sun coming through',
+        '#fbf7ee',
         'editor-demo',
         2
     ),
     (
-        'Urban Energy',
-        'Experience the vibrant pulse of city life where innovation meets culture.',
-        'Cities are living organisms, constantly evolving and buzzing with energy. From towering skyscrapers to hidden alleyways, every corner tells a story. The urban landscape is where cultures collide, ideas flourish, and opportunities abound. Street art, diverse cuisines, cutting-edge technology, and historic architecture all coexist in a beautiful chaos. It''s a place where you can reinvent yourself daily and find inspiration around every corner.',
-        'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=800&auto=format&fit=crop',
-        'Dynamic city skyline at night with lights',
-        'bg-purple-100',
+        'Home',
+        'Hot water. Nobody mentions the tent.',
+        'We could see the lights from the last hill, and the car went very quiet. The tent is in the garage, still wet, where it will remain until next August, when it will be a surprise.',
+        '/img/cardstack/city-lights.webp',
+        'City towers lit at dusk across the water',
+        '#fbf7ee',
         'editor-demo',
         3
     );

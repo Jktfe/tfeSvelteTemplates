@@ -1,85 +1,51 @@
-/**
- * ============================================================
- * DatePicker Tests
- * ============================================================
- *
- * Verifies the trigger renders, the popover opens on click, the
- * selected/today days expose the right ARIA, picking a day updates
- * the bound value and closes the popover, and Escape closes it.
- *
- * Run: bun run test -- DatePicker
- * ============================================================
- */
-
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 import DatePicker from './DatePicker.svelte';
 
+const says = (props: Record<string, unknown>) => {
+	const { unmount } = render(DatePicker, props);
+	const name = screen.getByRole('button').getAttribute('aria-label');
+	unmount();
+	return name;
+};
+
 describe('DatePicker', () => {
-	it('renders the trigger with its accessible label', () => {
-		render(DatePicker, { props: { label: 'Choose a date' } });
-		const trigger = screen.getByRole('button', { name: 'Choose a date' });
-		expect(trigger).toBeInTheDocument();
-		expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-		expect(trigger).toHaveAttribute('aria-expanded', 'false');
+	it('says what the day is for, and then the day', () => {
+		expect(says({ value: '2026-06-15', label: 'Dentist' })).toBe('Dentist: 15 June 2026');
+		expect(says({ label: 'Dentist' })).toBe('Dentist: Choose a day');
+		expect(says({ value: '2026-06-15', label: 'Dentiste', locale: 'fr-FR' })).toBe('Dentiste: 15 juin 2026');
 	});
 
-	it('shows the placeholder when there is no value', () => {
-		render(DatePicker, { props: { placeholder: 'Pick a day' } });
-		expect(screen.getByText('Pick a day')).toBeInTheDocument();
+	it('uses the same calendar in every language, so the words match the days', () => {
+		expect(says({ value: '2026-06-15', locale: 'th-TH' })).toContain('2026');
+		expect(says({ value: '2026-06-15', locale: 'fa-IR-u-nu-latn' })).toMatch(/15.*2026|2026.*15/);
+		expect(says({ value: '2026-06-15', locale: 'ar-SA-u-nu-latn' })).toMatch(/15.*2026/);
 	});
 
-	it('opens the popover (a grid) when the trigger is clicked', async () => {
-		render(DatePicker, { props: { value: '2026-06-15', today: '2026-06-06' } });
-		expect(screen.queryByRole('grid')).not.toBeInTheDocument();
-		await fireEvent.click(screen.getByRole('button', { name: 'Choose date' }));
-		expect(screen.getByRole('grid')).toBeInTheDocument();
+	it('knows which days are real', () => {
+		expect(says({ value: '2028-02-29' })).toBe('Date: 29 February 2028');
+		for (const value of ['2026-02-29', '2026-02-31', '2026-13-40', 'soon', '']) expect(says({ value })).toBe('Date: Choose a day');
 	});
 
-	it('marks the selected day with aria-selected and today with aria-current', async () => {
-		render(DatePicker, { props: { value: '2026-06-15', today: '2026-06-06' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Choose date' }));
-		const selected = screen.getByRole('gridcell', { selected: true });
-		expect(selected).toBeInTheDocument();
-		const today = document.querySelector('[aria-current="date"]');
-		expect(today).toBeTruthy();
-		expect(today).toHaveTextContent('6');
+	it('can be disabled', () => {
+		render(DatePicker, { disabled: true });
+		expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(true);
 	});
 
-	it('selecting a day updates the trigger text and closes the popover', async () => {
-		render(DatePicker, { props: { value: '2026-06-15' } });
-		const trigger = screen.getByRole('button', { name: 'Choose date' });
-		expect(trigger).toHaveTextContent('15 June 2026');
-		await fireEvent.click(trigger);
-		const day20 = screen.getByRole('button', {
-			name: 'Saturday, 20 June 2026'
-		});
-		await fireEvent.click(day20);
-		expect(screen.queryByRole('grid')).not.toBeInTheDocument();
-		expect(trigger).toHaveTextContent('20 June 2026');
-	});
-
-	it('disables out-of-range days', async () => {
-		render(DatePicker, { props: { value: '2026-06-15', min: '2026-06-10', max: '2026-06-20' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Choose date' }));
-		const day5 = screen.getByRole('button', { name: 'Friday, 5 June 2026' });
-		expect(day5).toBeDisabled();
-		expect(day5).toHaveAttribute('aria-disabled', 'true');
-	});
-
-	it('does not open when disabled', async () => {
-		render(DatePicker, { props: { disabled: true } });
-		const trigger = screen.getByRole('button', { name: 'Choose date' });
-		expect(trigger).toBeDisabled();
-		await fireEvent.click(trigger);
-		expect(screen.queryByRole('grid')).not.toBeInTheDocument();
-	});
-
-	it('closes the popover on Escape', async () => {
-		render(DatePicker, { props: { value: '2026-06-15' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Choose date' }));
-		const grid = screen.getByRole('grid');
-		await fireEvent.keyDown(grid, { key: 'Escape' });
-		expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+	it('a held Enter doesn’t carry on into it, or out of it, and nothing else on the page changes', async () => {
+		const { container } = render(DatePicker);
+		const box = container.querySelector('dialog')!;
+		const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('button')));
+		// These give back false when something has stopped the key from working.
+		const press = (where: Element) => fireEvent.keyDown(where, { key: 'Enter' });
+		const hold = (where: Element) => fireEvent.keyDown(where, { key: 'Enter', repeat: true });
+		await press(first);
+		expect(await hold(box)).toBe(false);
+		expect(await hold(second)).toBe(true);
+		await press(box);
+		expect(await hold(box)).toBe(true);
+		expect(await hold(first)).toBe(false);
+		first.remove();
+		second.remove();
 	});
 });

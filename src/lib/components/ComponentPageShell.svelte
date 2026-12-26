@@ -33,6 +33,7 @@
 	• Each section is a real <section> with an aria-labelledby
 	• Headings step h1 → h2 → h3 in document order
 	• Code blocks have role="region" + aria-label
+	• Hover transitions are disabled under prefers-reduced-motion
 
 	USAGE
 	<ComponentPageShell
@@ -67,7 +68,9 @@
 	| category         | yes      | Category label, e.g. 'Cards & Layout'  |
 	| description      | yes      | One-sentence summary                   |
 	| install          | no       | Shell command shown in install card    |
-	| dependencies     | no       | List of strings                        |
+	| dependencies     | no       | Lines shown in the Dependencies card   |
+	| packages         | no       | npm packages, for the agent prompt     |
+	| files            | no       | Other files to copy with the component |
 	| source           | no       | Path to source file (auto-resources)   |
 	| demoPath         | no       | Path to demo file                      |
 	| agentSteps       | no       | Numbered prose for the agent card      |
@@ -75,6 +78,9 @@
 	| resources        | no       | { label, href }[]                      |
 	| usageSnippet     | no       | Code inside the implementation block   |
 	| codeExplanation  | no       | Prose paragraph beneath the code       |
+	| docsPath         | no       | Sibling .md path; HTML comes from the  |
+	|                  |          | server via page.data.componentDocs     |
+	| docsHtml         | no       | Pre-rendered HTML (overrides docsPath) |
 
 	SNIPPETS
 	| name | what                                              |
@@ -96,7 +102,6 @@
 	export interface ShelfNavigationLink {
 		name: string;
 		href: string;
-		icon: string;
 		description: string;
 	}
 
@@ -114,6 +119,10 @@
 		description: string;
 		install?: string;
 		dependencies?: string[];
+		/** npm packages the agent prompt tells people to install. */
+		packages?: string[];
+		/** Other files that have to be copied with the component. */
+		files?: string[];
 		source?: string;
 		demoPath?: string;
 		agentSteps?: string[];
@@ -129,16 +138,24 @@
 		shelfNavigation?: ShelfNavigation;
 		/**
 		 * Pre-rendered, sanitised HTML for the "Logic explainer" section.
-		 * Comes from the sibling `<Component>.md` via `getDocsHtmlForPath`.
-		 * When omitted the section is hidden.
+		 * Takes precedence over `docsPath` when both are given.
 		 */
 		docsHtml?: string;
+		/**
+		 * Repo-relative path of the sibling `<Component>.md`. The root
+		 * `+layout.server.ts` renders that doc on the server and exposes it as
+		 * `page.data.componentDocs`; the shell only uses it when the paths
+		 * match, so a stray doc from another route can never leak in. When
+		 * neither this nor `docsHtml` resolves, the section is hidden.
+		 */
+		docsPath?: string;
 		demo?: import('svelte').Snippet;
 		api?: import('svelte').Snippet;
 	}
 </script>
 
 <script lang="ts">
+	import { page } from '$app/state';
 	import AgentPromptCopy from './AgentPromptCopy.svelte';
 	import CodeBlock from './CodeBlock.svelte';
 	import CopyButton from './CopyButton.svelte';
@@ -149,6 +166,8 @@
 		description,
 		install,
 		dependencies = [],
+		packages = [],
+		files = [],
 		source,
 		demoPath,
 		agentSteps = [],
@@ -160,58 +179,22 @@
 		codeLanguage = 'svelte',
 		shelfNavigation,
 		docsHtml,
+		docsPath,
 		demo,
 		api
 	}: ComponentPageShellProps = $props();
 
 	const resolvedFileName = $derived(codeFileName ?? `${name}.svelte`);
-</script>
 
-{#snippet shelfNavBlock(placement: 'header' | 'footer')}
-	{#if shelfNavigation && (shelfNavigation.previous || shelfNavigation.next)}
-		<nav
-			class="cp-shelf-nav cp-shelf-nav--{placement}"
-			aria-label={`${shelfNavigation.shelf} component navigation`}
-		>
-			<p class="cp-shelf-nav__meta">
-				<span>{placement === 'footer' ? 'Continue exploring' : shelfNavigation.shelf}</span>
-				<b>{shelfNavigation.index} / {shelfNavigation.total}</b>
-			</p>
-			<div class="cp-shelf-nav__links">
-				{#if shelfNavigation.previous}
-					<a
-						class="cp-shelf-nav__link cp-shelf-nav__link--prev"
-						href={shelfNavigation.previous.href}
-						aria-label={`Previous ${shelfNavigation.shelf} component: ${shelfNavigation.previous.name}`}
-					>
-						<span class="cp-shelf-nav__arrow" aria-hidden="true">←</span>
-						<span class="cp-shelf-nav__copy">
-							<span>Previous</span>
-							<b>{shelfNavigation.previous.icon} {shelfNavigation.previous.name}</b>
-						</span>
-					</a>
-				{:else}
-					<span class="cp-shelf-nav__placeholder" aria-hidden="true"></span>
-				{/if}
-				{#if shelfNavigation.next}
-					<a
-						class="cp-shelf-nav__link cp-shelf-nav__link--next"
-						href={shelfNavigation.next.href}
-						aria-label={`Next ${shelfNavigation.shelf} component: ${shelfNavigation.next.name}`}
-					>
-						<span class="cp-shelf-nav__copy">
-							<span>Next</span>
-							<b>{shelfNavigation.next.icon} {shelfNavigation.next.name}</b>
-						</span>
-						<span class="cp-shelf-nav__arrow" aria-hidden="true">→</span>
-					</a>
-				{:else}
-					<span class="cp-shelf-nav__placeholder" aria-hidden="true"></span>
-				{/if}
-			</div>
-		</nav>
-	{/if}
-{/snippet}
+	// Docs are rendered server-side so the markdown pipeline and the full doc
+	// corpus never ship to the browser; each page receives only its own HTML.
+	const resolvedDocsHtml = $derived.by(() => {
+		if (docsHtml) return docsHtml;
+		const serverDocs = page.data.componentDocs;
+		if (docsPath && serverDocs && serverDocs.path === docsPath) return serverDocs.html;
+		return undefined;
+	});
+</script>
 
 <article class="cp-page">
 	<div class="cp-wrap">
@@ -224,7 +207,6 @@
 			</div>
 			<h1 class="cp-title">{name}</h1>
 			<p class="cp-desc">{description}</p>
-			{@render shelfNavBlock('header')}
 		</header>
 
 		<!-- ===== Two-col body ===== -->
@@ -261,6 +243,8 @@
 								fileName={resolvedFileName}
 								copyable
 							/>
+							<!-- One line so the import path never surprises anyone: the snippets are written for a new project, where `#lib` is the default. -->
+							<p class="cp-impl-note">Imports use <code>#lib/…</code>, as a new SvelteKit&nbsp;3 project does. In a SvelteKit&nbsp;2 project, write <code>$lib/…</code> instead.</p>
 						{/if}
 						{#if codeExplanation}
 							<p class="cp-prose">{codeExplanation}</p>
@@ -269,15 +253,15 @@
 				{/if}
 
 				<!-- Logic explainer (rendered from the sibling .md doc) -->
-				{#if docsHtml}
+				{#if resolvedDocsHtml}
 					<section class="cp-card cp-explainer" aria-labelledby="cp-explainer-title">
 						<header class="cp-card__head">
 							<h2 id="cp-explainer-title">Logic explainer</h2>
 							<span class="cp-eyebrow">03</span>
 						</header>
-						<!-- docsHtml is sanitised by sanitize-html upstream in renderMarkdown -->
+						<!-- Docs HTML is sanitised by sanitize-html upstream in renderMarkdown -->
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-						<div class="cp-explainer__body">{@html docsHtml}</div>
+						<div class="cp-explainer__body">{@html resolvedDocsHtml}</div>
 					</section>
 				{/if}
 
@@ -301,6 +285,7 @@
 							<h3 id="cp-install-title">Installation</h3>
 							<CopyButton value={install} variant="icon" size="sm" ariaLabel="Copy install command" />
 						</header>
+						<p class="cp-install-hint">Run this in your project's folder.</p>
 						<pre class="cp-install"><code>{install}</code></pre>
 					</section>
 				{/if}
@@ -310,10 +295,19 @@
 						<header class="cp-card__head">
 							<h3 id="cp-deps-title">Dependencies</h3>
 						</header>
-						<ul class="cp-list">
+						<ul role="list" class="cp-list">
 							{#each dependencies as dep (dep)}
 								<li>{dep}</li>
 							{/each}
+							{#if files.length}
+								<li>
+									{#if files.length <= 4}
+										Copied with it: {files.map((file) => file.split('/').pop()).join(', ')}
+									{:else}
+										Copied with it: {files.length} more files
+									{/if}
+								</li>
+							{/if}
 						</ul>
 					</section>
 				{/if}
@@ -324,7 +318,7 @@
 							<h3 id="cp-agent-title">For your agent</h3>
 						</header>
 						{#if agentSteps.length}
-							<ol class="cp-steps">
+							<ol role="list" class="cp-steps">
 								{#each agentSteps as step, i (step)}
 									<li><b>{String(i + 1).padStart(2, '0')}</b><span>{step}</span></li>
 								{/each}
@@ -335,7 +329,8 @@
 							summary={description}
 							componentPath={source}
 							demoPath={demoPath}
-							deps={[]}
+							deps={packages}
+							{files}
 							usage={usageSnippet}
 							compact
 						/>
@@ -347,7 +342,7 @@
 						<header class="cp-card__head">
 							<h3 id="cp-res-title">Resources</h3>
 						</header>
-						<ul class="cp-list cp-list--links">
+						<ul role="list" class="cp-list cp-list--links">
 							{#each resources as r (r.href)}
 								<li>
 									<a href={r.href} rel={r.href.startsWith('http') ? 'noopener noreferrer' : undefined} target={r.href.startsWith('http') ? '_blank' : undefined}>
@@ -375,7 +370,50 @@
 			</aside>
 		</div>
 
-		{@render shelfNavBlock('footer')}
+		<!-- At the end, so the live demo gets the first screen. -->
+		{#if shelfNavigation && (shelfNavigation.previous || shelfNavigation.next)}
+			<nav
+				class="cp-shelf-nav"
+				aria-label={`${shelfNavigation.shelf} component navigation`}
+			>
+				<p class="cp-shelf-nav__meta">
+					<span>Continue exploring</span>
+					<b>{shelfNavigation.index} / {shelfNavigation.total}</b>
+				</p>
+				<div class="cp-shelf-nav__links">
+					{#if shelfNavigation.previous}
+						<a
+							class="cp-shelf-nav__link cp-shelf-nav__link--prev"
+							href={shelfNavigation.previous.href}
+							aria-label={`Previous ${shelfNavigation.shelf} component: ${shelfNavigation.previous.name}`}
+						>
+							<span class="cp-shelf-nav__arrow" aria-hidden="true">←</span>
+							<span class="cp-shelf-nav__copy">
+								<span>Previous</span>
+								<b>{shelfNavigation.previous.name}</b>
+							</span>
+						</a>
+					{:else}
+						<span class="cp-shelf-nav__placeholder" aria-hidden="true"></span>
+					{/if}
+					{#if shelfNavigation.next}
+						<a
+							class="cp-shelf-nav__link cp-shelf-nav__link--next"
+							href={shelfNavigation.next.href}
+							aria-label={`Next ${shelfNavigation.shelf} component: ${shelfNavigation.next.name}`}
+						>
+							<span class="cp-shelf-nav__copy">
+								<span>Next</span>
+								<b>{shelfNavigation.next.name}</b>
+							</span>
+							<span class="cp-shelf-nav__arrow" aria-hidden="true">→</span>
+						</a>
+					{:else}
+						<span class="cp-shelf-nav__placeholder" aria-hidden="true"></span>
+					{/if}
+				</div>
+			</nav>
+		{/if}
 	</div>
 </article>
 
@@ -440,10 +478,11 @@
 		margin: 0;
 	}
 	.cp-shelf-nav {
-		margin-top: 28px;
+		margin-top: 56px;
+		padding-top: 32px;
+		border-top: 1px solid var(--border);
 		display: grid;
 		gap: 12px;
-		max-width: 760px;
 	}
 	.cp-shelf-nav__meta {
 		margin: 0;
@@ -467,12 +506,11 @@
 	}
 	.cp-shelf-nav__link {
 		min-width: 0;
-		min-height: 74px;
+		min-height: 92px;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 		gap: 14px;
-		padding: 14px 16px;
+		padding: 18px 22px;
 		border: 1px solid var(--border);
 		border-radius: var(--r-2);
 		background: var(--surface);
@@ -494,6 +532,7 @@
 		outline-offset: 3px;
 	}
 	.cp-shelf-nav__link--next {
+		justify-content: flex-end;
 		text-align: right;
 	}
 	.cp-shelf-nav__copy {
@@ -510,7 +549,7 @@
 	}
 	.cp-shelf-nav__copy b {
 		min-width: 0;
-		font-size: 15px;
+		font-size: 18px;
 		line-height: 1.25;
 		color: var(--fg-1);
 		font-weight: 600;
@@ -518,8 +557,8 @@
 	}
 	.cp-shelf-nav__arrow {
 		flex: 0 0 auto;
-		width: 32px;
-		height: 32px;
+		width: 40px;
+		height: 40px;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -527,33 +566,13 @@
 		background: var(--surface-2);
 		color: var(--accent);
 		font-family: var(--font-mono);
-		font-size: 18px;
+		font-size: 22px;
 		line-height: 1;
 	}
 	.cp-shelf-nav__placeholder {
 		display: block;
 		min-width: 0;
 	}
-	.cp-shelf-nav--footer {
-		max-width: none;
-		margin-top: 56px;
-		padding-top: 32px;
-		border-top: 1px solid var(--border);
-	}
-	.cp-shelf-nav--footer .cp-shelf-nav__link {
-		min-height: 92px;
-		padding: 18px 22px;
-		font-size: 16px;
-	}
-	.cp-shelf-nav--footer .cp-shelf-nav__copy b {
-		font-size: 18px;
-	}
-	.cp-shelf-nav--footer .cp-shelf-nav__arrow {
-		width: 40px;
-		height: 40px;
-		font-size: 22px;
-	}
-
 	/* ===== Body ===== */
 	.cp-body {
 		display: grid;
@@ -590,7 +609,8 @@
 		   the content is visually clipped. */
 		max-width: 100%;
 		box-sizing: border-box;
-		overflow-x: hidden;
+		/* clip, not hidden: hidden makes this a scroll container, which stops sticky demos sticking. */
+		overflow-x: clip;
 		contain: paint;
 	}
 	.cp-card--side {
@@ -652,6 +672,11 @@
 
 	/* ===== Code blocks ===== */
 	/* Install command — small inline pre, copy is handled by <CopyButton /> in the header */
+	.cp-install-hint {
+		margin: 0 0 0.5rem;
+		font-size: 0.85rem;
+	}
+
 	.cp-install {
 		margin: 0;
 		padding: 12px 14px;
@@ -661,12 +686,25 @@
 		font-size: 12px;
 		line-height: 1.5;
 		border-radius: var(--r-2);
-		overflow-x: auto;
+		max-height: 14rem;
+		overflow: auto;
 		white-space: pre;
 	}
 	.cp-install code {
 		font: inherit;
 		color: inherit;
+	}
+
+	.cp-impl-note {
+		margin: 12px 0 0;
+		color: var(--fg-2);
+		font-size: 13px;
+		line-height: 1.5;
+	}
+
+	.cp-impl-note code {
+		font-family: var(--font-mono, ui-monospace, monospace);
+		font-size: 0.95em;
 	}
 
 	.cp-prose {
@@ -677,6 +715,10 @@
 	}
 
 	/* ===== API ===== */
+	/* Keep wide prop tables readable without widening the page. */
+	.cp-api {
+		overflow-x: auto;
+	}
 	.cp-api :global(table) {
 		width: 100%;
 		border-collapse: collapse;
@@ -708,6 +750,8 @@
 
 	/* ===== Logic explainer (renders sibling .md) ===== */
 	.cp-explainer__body {
+		grid-template-columns: minmax(0, 1fr);
+		overflow-wrap: anywhere;
 		color: var(--fg-2);
 		font-size: 15px;
 		line-height: 1.65;
@@ -802,7 +846,12 @@
 		color: inherit;
 	}
 	/* Tables (props reference, edge cases). */
+	.cp-explainer :global(.docs-table-scroll) {
+		min-width: 0;
+		overflow-x: auto;
+	}
 	.cp-explainer :global(table) {
+		overflow-wrap: normal;
 		width: 100%;
 		border-collapse: collapse;
 		font-size: 14px;
@@ -866,6 +915,7 @@
 		gap: 8px;
 	}
 	.cp-steps li {
+		overflow-wrap: anywhere; /* A long web address breaks, rather than running off the edge. */
 		display: grid;
 		grid-template-columns: 28px 1fr;
 		gap: 10px;
@@ -918,6 +968,17 @@
 		.cp-card {
 			padding: 18px;
 		}
+		/* A wide example should not stretch every other row in a demo grid. */
+		.cp-demo__shell > :global(div) {
+			grid-auto-columns: minmax(0, 1fr);
+		}
+		.cp-demo {
+			padding: 12px;
+		}
+		.cp-demo__shell {
+			padding: 12px 0;
+			border: 0;
+		}
 		.cp-card--side {
 			padding: 16px 18px;
 		}
@@ -931,7 +992,31 @@
 			min-height: 68px;
 		}
 		.cp-shelf-nav__link--next {
+			justify-content: space-between;
 			text-align: left;
+		}
+	}
+
+	/* Reduced motion: shelf links and breadcrumbs change colour instantly and
+	   the 1px hover lift is dropped so nothing nudges under the pointer. */
+	/* A small phone zoomed to 200% leaves about 160px. Give nearly all of it to the content. */
+	@media (max-width: 240px) {
+		.cp-wrap {
+			padding: 0 6px;
+		}
+		.cp-card,
+		.cp-demo {
+			padding-inline: 6px;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.cp-crumb a,
+		.cp-shelf-nav__link {
+			transition: none;
+		}
+		.cp-shelf-nav__link:hover {
+			transform: none;
 		}
 	}
 </style>

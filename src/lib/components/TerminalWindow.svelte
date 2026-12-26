@@ -1,329 +1,302 @@
 <!--
-  ============================================================
-  TerminalWindow - Animated CLI Simulation
-  ============================================================
+  TerminalWindow — a little show: somebody types, and something answers.
 
-  🎯 WHAT IT DOES
-  Simulates a macOS/Linux terminal window that "types" out a sequence
-  of commands and outputs. Perfect for developer tools, CLI landing
-  pages, or documentation.
+  It never runs anything. It types out the lines you give it, and people can copy the commands.
 
-  ✨ FEATURES
-  • macOS-style window controls (red, yellow, green dots)
-  • Typewriter animation for commands
-  • Instant reveal for output/results
-  • Support for multiple command sequences
-  • Blinking cursor effect
-
-  ♿ ACCESSIBILITY
-  • `aria-hidden` on the animated portions
-  • Screen-reader friendly fallback block containing the full text
-  • Honors prefers-reduced-motion (shows all text instantly)
-
-  📦 DEPENDENCIES
-  None. Pure Svelte 5 with timeouts.
-
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with <TerminalWindow lines={[{ type: 'command', text: 'make tea' }, { type: 'output', text: 'Kettle on' }]} />
 -->
+<script lang="ts" module>
+	export interface TerminalLine {
+		/** A command is typed out. An output or an error appears all at once. */
+		type: 'command' | 'output' | 'error';
+		text: string;
+	}
+
+	export interface TerminalWindowProps {
+		lines: TerminalLine[];
+		/** The words at the top of the window. */
+		title?: string;
+	}
+</script>
 
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	export type TerminalLine = {
-		type: 'command' | 'output' | 'error' | 'llm';
-		text: string;
-	};
+	let { lines, title = 'Terminal' }: TerminalWindowProps = $props();
 
-	interface Props {
-		title?: string;
-		lines: TerminalLine[];
-		typingSpeed?: number;
-		delayBetweenLines?: number;
-	}
+	// Everything can be read when it's still, so that's how it starts, and how it stays without JavaScript.
+	let show = $state<'still' | 'waiting' | 'playing' | 'done'>('still');
+	let said = $state('');
+	let endedAt = 0;
+	let list: HTMLElement;
 
-	let {
-		title = 'bash',
-		lines = [],
-		typingSpeed = 50,
-		delayBetweenLines = 400
-	}: Props = $props();
+	const commands = $derived(lines.filter((line) => line.type === 'command').map((line) => line.text));
 
-	// State for animation
-	let visibleLines = $state<{ type: string; text: string }[]>([]);
-	let currentLineIndex = $state(0);
-	let currentCharIndex = $state(0);
-	let isTyping = $state(false);
-	let isThinking = $state(false);
-	let reduceMotion = $state(false);
-
-	onMount(() => {
-		reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		
-		if (reduceMotion) {
-			// Show everything instantly, filter out backspaces
-			visibleLines = lines.map(l => ({
-				...l,
-				text: l.text.replace(/.\x08/g, '') // remove char + backspace
-			}));
-			currentLineIndex = lines.length;
-			return;
-		}
-		
-		// Start animation loop
-		animateNext();
+	// When each line starts, in seconds. CSS does the rest.
+	const script = $derived.by(() => {
+		let next = 0.4;
+		const timed = lines.map((line) => {
+			const starts = next;
+			const letters = line.type === 'command' ? Math.max(1, [...line.text].length) : 0;
+			next += letters * 0.05 + 0.4;
+			return { ...line, starts, letters };
+		});
+		return { timed, ends: next };
 	});
 
-	function animateNext() {
-		if (currentLineIndex >= lines.length) {
-			isTyping = false;
-			return;
-		}
+	onMount(() => {
+		if (matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+		show = 'waiting';
 
-		const currentLine = lines[currentLineIndex];
+		// Wait until the first line is 80px up the screen, or nobody would see the start. The buttons
+		// underneath are taller than that, so it starts even at the very bottom of a page.
+		const seen = new IntersectionObserver(
+			([entry]) => {
+				if (!entry.isIntersecting) return;
+				seen.disconnect();
+				if (show === 'waiting') show = 'playing';
+			},
+			{ rootMargin: '0px 0px -80px' }
+		);
+		seen.observe(list);
+		return () => seen.disconnect();
+	});
 
-		if (currentLine.type === 'command' || currentLine.type === 'llm') {
-			isTyping = true;
-			if (currentCharIndex === 0) {
-				visibleLines = [...visibleLines, { type: currentLine.type, text: '' }];
-			}
+	function finish() {
+		show = 'done';
+		endedAt = performance.now();
+	}
 
-			if (currentCharIndex < currentLine.text.length) {
-				const char = currentLine.text.charAt(currentCharIndex);
-				currentCharIndex++;
+	function skipOrPlay() {
+		if (show !== 'done') finish();
+		// Two quick presses on Skip shouldn't start it all again.
+		else if (performance.now() - endedAt > 500) show = 'playing';
+	}
 
-				// Handle backspace
-				if (char === '\b') {
-					visibleLines[currentLineIndex].text = visibleLines[currentLineIndex].text.slice(0, -1);
-				} else {
-					visibleLines[currentLineIndex].text += char;
-				}
-
-				// Simulate LLM "thinking" pauses
-				if (currentLine.type === 'llm' && Math.random() < 0.05) {
-					isThinking = true;
-					setTimeout(() => {
-						isThinking = false;
-						animateNext();
-					}, Math.random() * 800 + 400); // Pause for 400-1200ms
-				} else {
-					setTimeout(animateNext, typingSpeed + (Math.random() * 30 - 15)); // slight jitter
-				}
-			} else {
-				// Finished this line
-				currentCharIndex = 0;
-				currentLineIndex++;
-				setTimeout(animateNext, delayBetweenLines);
-			}
-		} else {
-			// Output or error - show instantly
-			isTyping = false;
-			visibleLines = [...visibleLines, { ...currentLine }];
-			currentLineIndex++;
-			setTimeout(animateNext, delayBetweenLines / 2);
+	async function copy() {
+		said = '';
+		try {
+			await navigator.clipboard.writeText(commands.join('\n'));
+			said = 'Copied';
+		} catch {
+			said = 'Couldn’t copy';
 		}
 	}
+
+	$effect(() => {
+		if (!said) return;
+		const timer = setTimeout(() => (said = ''), 3000);
+		return () => clearTimeout(timer);
+	});
 </script>
 
-<div class="terminal-container">
-	<!-- Screen reader fallback -->
-	<div class="sr-only">
-		Code snippet for {title}:
-		{#each lines as line}
-			{line.type === 'command' ? '> ' : ''}{line.text}
-		{/each}
-	</div>
+<figure class={['tfe-terminal', `tfe-terminal-${show}`]}>
+	<figcaption>
+		<span class="tfe-terminal-dots" aria-hidden="true"></span>
+		{title}
+	</figcaption>
 
-	<!-- Visual Terminal (Hidden from SRs to avoid stuttered reading during animation) -->
-	<div class="terminal-window" aria-hidden="true">
-		<div class="terminal-header">
-			<div class="window-controls">
-				<div class="dot red"></div>
-				<div class="dot yellow"></div>
-				<div class="dot green"></div>
-			</div>
-			
-			<div class="tabs">
-				<div class="tab active">
-					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"></path></svg>
-					{title}
-				</div>
-			</div>
-
-			<button class="copy-btn" aria-label="Copy code" onclick={() => navigator.clipboard.writeText(lines.map(l => l.text).join('\n'))}>
-				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-			</button>
-		</div>
-		
-		<div class="terminal-body">
-			{#each visibleLines as line, i}
-				<div class="line {line.type}">
-					{#if line.type === 'command'}
-						<span class="prompt">$</span>
-					{:else if line.type === 'llm'}
-						<span class="prompt ai">✨</span>
-					{/if}
-					<!-- Use @html for syntax highlighting support (assumes text is pre-highlighted, or we could add a simple highlighter) -->
-					<span class="text">{@html line.text}</span>
-					{#if i === visibleLines.length - 1 && isTyping}
-						<span class="cursor {isThinking ? 'thinking' : ''}"></span>
-					{/if}
-				</div>
+	<div class="tfe-terminal-screen">
+		<ol role="list" bind:this={list}>
+			{#each script.timed as { type, text, starts, letters }, i (i)}
+				<li class="tfe-terminal-{type}" style:--starts="{starts}s" style:--letters={letters}>
+					{#if type === 'command'}<span class="tfe-terminal-prompt" aria-hidden="true">$</span>{/if}
+					{#if type !== 'output'}<span class="tfe-terminal-unseen">{type === 'command' ? 'Command:' : 'Error:'}</span>{/if}
+					<span class="tfe-terminal-text">{text}</span>
+				</li>
 			{/each}
-			{#if !isTyping && currentLineIndex >= lines.length && !reduceMotion}
-				<div class="line command empty">
-					<span class="prompt">$</span>
-					<span class="cursor"></span>
-				</div>
-			{/if}
+		</ol>
+		<div class="tfe-terminal-last">
+			<!-- Ready for the next command. When this appears, the show is over. -->
+			<span class="tfe-terminal-ready" aria-hidden="true" style:--starts="{script.ends}s" onanimationend={() => show === 'playing' && finish()}>
+				<span class="tfe-terminal-prompt">$</span>
+				<span class="tfe-terminal-cursor"></span>
+			</span>
+			<span role="status">{said}</span>
 		</div>
 	</div>
-</div>
+
+	<div class="tfe-terminal-foot">
+		{#if show !== 'still'}
+			<button type="button" class="tfe-terminal-skip" onclick={skipOrPlay} onkeydown={(event) => event.repeat && event.preventDefault()}>
+				{show === 'done' ? 'Play again' : 'Skip'}
+			</button>
+		{/if}
+		{#if commands.length}
+			<button type="button" onclick={copy}>Copy<span class="tfe-terminal-unseen"> the commands</span></button>
+		{/if}
+	</div>
+</figure>
 
 <style>
-	.terminal-container {
+	.tfe-terminal {
+		--ink: #f8fafc;
+		--green: #34d399;
+		color-scheme: dark; /* A terminal is dark on a light page too. */
+		box-sizing: border-box;
 		width: 100%;
-		max-width: 600px;
-		margin: 0 auto;
-	}
-
-	.terminal-window {
-		background-color: #0f172a;
-		border-radius: 0.75rem;
-		border: 1px solid #1e293b;
+		min-width: 0;
+		margin: 0;
 		overflow: hidden;
-		box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.2);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-	}
-
-	.terminal-header {
-		display: flex;
-		align-items: center;
-		padding: 0.75rem 1rem;
-		background-color: #1e293b;
-		border-bottom: 1px solid #334155;
-		position: relative;
-	}
-
-	.window-controls {
-		display: flex;
-		gap: 0.5rem;
-		position: absolute;
-	}
-
-	.dot {
-		width: 12px;
-		height: 12px;
-		border-radius: 50%;
-	}
-
-	.dot.red { background-color: #ef4444; }
-	.dot.yellow { background-color: #f59e0b; }
-	.dot.green { background-color: #10b981; }
-
-	.tabs {
-		display: flex;
-		flex: 1;
-		margin-left: 1rem;
-		gap: 0.25rem;
-	}
-
-	.tab {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-		padding: 0.25rem 0.75rem;
-		background-color: #334155;
-		color: #f8fafc;
-		font-size: 0.75rem;
-		border-radius: 0.375rem;
-		border: 1px solid #475569;
-		user-select: none;
-	}
-
-	.copy-btn {
-		background: none;
-		border: none;
-		color: #94a3b8;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		padding: 0.25rem;
-		border-radius: 0.25rem;
-		transition: color 0.2s, background 0.2s;
-	}
-
-	.copy-btn:hover {
-		color: #f8fafc;
-		background: #334155;
-	}
-
-	.terminal-body {
-		padding: 1.25rem;
-		color: #f8fafc;
+		border: 1px solid #334155;
+		border-radius: 0.75rem;
+		background: #0f172a;
+		color: var(--ink);
+		font-family: ui-monospace, Menlo, Consolas, monospace;
 		font-size: 0.875rem;
-		line-height: 1.5;
-		min-height: 150px;
+		line-height: 1.6;
+		direction: ltr; /* Commands read left to right in every language. */
+		text-align: left;
 	}
 
-	.line {
+	figcaption {
 		display: flex;
-		margin-bottom: 0.25rem;
-		word-break: break-all;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.6rem 1rem;
+		background: #1e293b;
+		overflow-wrap: anywhere;
 	}
 
-	.line.output {
-		color: #94a3b8;
+	/* One red dot, and its two shadows. */
+	.tfe-terminal-dots {
+		flex: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin-right: 2.25rem;
+		border-radius: 50%;
+		background: #ef4444;
+		box-shadow: 1.15rem 0 #f59e0b, 2.3rem 0 #10b981;
 	}
 
-	.line.error {
-		color: #f87171;
+	.tfe-terminal-screen {
+		padding: 1rem 1rem 0.5rem;
 	}
 
-	.prompt {
-		color: #10b981;
-		margin-right: 0.75rem;
-		user-select: none;
+	ol {
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 
-	.cursor {
-		display: inline-block;
-		width: 8px;
-		height: 1.1em;
-		background-color: #f8fafc;
-		margin-left: 2px;
-		vertical-align: middle;
-		animation: blink 1s step-end infinite;
+	li {
+		position: relative; /* Keeps the unseen words inside a box that scrolls. */
+		margin: 0 0 0.25rem;
+		padding: 0;
+		list-style: none; /* Some sites number every li. */
+		overflow-wrap: anywhere;
 	}
 
-	.cursor.thinking {
-		animation: pulse 1s ease-in-out infinite alternate;
-		background-color: #818cf8;
+	.tfe-terminal-text {
+		white-space: pre-wrap; /* Keeps any spaces that line things up. */
 	}
 
-	.prompt.ai {
-		color: #a78bfa;
-		font-size: 0.9em;
+	.tfe-terminal-output { color: #a9b6c9; }
+	.tfe-terminal-error { color: #fca5a5; }
+	.tfe-terminal-prompt { color: var(--green); }
+
+	.tfe-terminal-prompt,
+	.tfe-terminal-unseen {
+		-webkit-user-select: none;
+		user-select: none; /* So copying by hand leaves them out. */
 	}
 
-	@keyframes blink {
-		0%, 100% { opacity: 1; }
-		50% { opacity: 0; }
-	}
-
-	@keyframes pulse {
-		0% { opacity: 0.4; transform: scaleY(0.8); }
-		100% { opacity: 1; transform: scaleY(1.1); }
-	}
-
-	.sr-only {
+	.tfe-terminal-unseen {
 		position: absolute;
 		width: 1px;
 		height: 1px;
-		padding: 0;
-		margin: -1px;
 		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
+		clip-path: inset(50%);
 		white-space: nowrap;
-		border-width: 0;
+	}
+
+	.tfe-terminal-cursor {
+		display: inline-block;
+		width: 1ch;
+		height: 1.2em;
+		background: var(--ink);
+		vertical-align: text-bottom;
+	}
+
+	/* There's always room beside the cursor, so "Copied" pushes nothing along. */
+	.tfe-terminal-last {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+
+	.tfe-terminal-foot {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.5rem;
+		min-height: 2.75rem;
+		padding: 0 0.5rem 0.5rem;
+	}
+
+	button {
+		position: relative;
+		min-height: 2.75rem;
+		padding: 0 0.75rem;
+		border: 1px solid #64748b;
+		border-radius: 0.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.tfe-terminal-skip {
+		min-width: 7.5rem; /* So it stays put when its words change. */
+	}
+
+	button:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -3px;
+	}
+
+	@media (hover: hover) {
+		button:hover { background: #1e293b; }
+	}
+
+	/* The show. Each line waits for its turn, but it's always there, so nothing moves. */
+	@media screen {
+		:is(.tfe-terminal-waiting, .tfe-terminal-playing) :is(li, .tfe-terminal-ready) {
+			animation: appear 0.01s var(--starts) both;
+		}
+
+		/* A command's letters are see-through, and a background paints them in, one step for each.
+		   A second background, one letter wide, is the cursor. */
+		@supports (background-clip: text) or (-webkit-background-clip: text) {
+			:is(.tfe-terminal-waiting, .tfe-terminal-playing) .tfe-terminal-command .tfe-terminal-text {
+				background:
+					linear-gradient(var(--ink), var(--ink)) 0 0 / 0% 100% no-repeat,
+					linear-gradient(var(--ink), var(--ink)) 0 0 / 1ch 100% no-repeat;
+				-webkit-background-clip: text, border-box;
+				background-clip: text, border-box;
+				color: transparent;
+				animation: type calc(var(--letters) * 0.05s) var(--starts) steps(var(--letters)) both;
+			}
+
+			/* See-through words would look blank when they're selected. */
+			.tfe-terminal-text::selection {
+				background: var(--ink);
+				color: #0f172a;
+			}
+		}
+
+		.tfe-terminal-waiting :is(li, .tfe-terminal-ready, .tfe-terminal-command .tfe-terminal-text) { animation-play-state: paused; }
+
+		.tfe-terminal-done .tfe-terminal-cursor { animation: blink 1s step-end 3; }
+	}
+
+	@keyframes appear { from { opacity: 0; } }
+	@keyframes type { to { background-size: 100% 100%, 1ch 100%; background-position: 0 0, calc(var(--letters) * 1ch + 1ch) 0; } }
+	@keyframes blink { 50% { opacity: 0; } }
+
+	@media print {
+		.tfe-terminal, .tfe-terminal * { background: none; box-shadow: none; color: black; }
+		.tfe-terminal-foot { display: none; }
 	}
 </style>

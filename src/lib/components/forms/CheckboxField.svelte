@@ -1,9 +1,14 @@
+<!--
+  CheckboxField: one check box. The label sits beside it and is printed once.
+  Use: <CheckboxField name="agree" label="I agree" bind:checked={agree} />
+-->
 <script lang="ts">
 	import FormField from './FormField.svelte';
-	import type { CheckboxFieldProps } from '$lib/types';
+	import type { CheckboxFieldProps } from './types';
 
 	let {
 		name,
+		id,
 		label,
 		checked = $bindable(false),
 		helpText = '',
@@ -16,188 +21,81 @@
 		oninput
 	}: CheckboxFieldProps = $props();
 
-	/**
-	 * Generate IDs for aria associations
-	 */
-	let fieldId = $derived(`field-${name}`);
-	let helpId = $derived(`${name}-help`);
-	let errorId = $derived(`${name}-error`);
-
-	/**
-	 * Determine if field has error state for styling
-	 */
+	const uid = $props.id();
+	let fieldId = $derived(id ?? `field-${uid}`);
+	let helpId = $derived(`${fieldId}-help`);
+	let errorId = $derived(`${fieldId}-error`);
 	let hasError = $derived(touched && !!error);
 
-	/**
-	 * Handle checkbox toggle
-	 * Updates bound checked value and triggers optional callback
-	 */
-	function handleChange(e: Event) {
-		if (readonly) return;
-		const target = e.target as HTMLInputElement;
-		checked = target.checked;
-		oninput?.(checked);
-	}
+	// Browsers ignore `readonly` on check boxes, so a read-only one is turned off and a
+	// hidden input sends its value.
+	let off = $derived(disabled || readonly);
 
-	/**
-	 * Handle blur event
-	 * Marks field as touched and triggers optional callback
-	 */
-	function handleBlur() {
-		onblur?.();
-	}
+	// Where the field started, so a form's reset button puts it back there.
+	const start = checked;
 </script>
 
-<FormField {name} {label} {required} {error} {touched} {helpText}>
-	<label class="checkbox-container" class:disabled class:readonly class:error={hasError}>
+<FormField id={fieldId} {label} hideLabel {required} {error} {touched} {helpText}>
+	<label class={['checkbox-container', { off, error: hasError }]}>
 		<input
 			type="checkbox"
 			id={fieldId}
-			{name}
-			{checked}
+			name={readonly ? undefined : name}
+			bind:checked
+			defaultChecked={start}
 			{required}
-			{disabled}
-			readonly={readonly}
+			disabled={off}
 			class="checkbox-input"
 			aria-invalid={hasError}
 			aria-describedby={helpText ? helpId : undefined}
 			aria-errormessage={hasError ? errorId : undefined}
 			aria-required={required}
-			onchange={handleChange}
-			onblur={handleBlur}
+			onchange={() => oninput?.(checked)}
+			onblur={() => onblur?.()}
 		/>
-		<span class="checkbox-custom" aria-hidden="true">
-			<!-- Checkmark SVG (only visible when checked) -->
-			{#if checked}
-				<svg
-					width="14"
-					height="11"
-					viewBox="0 0 14 11"
-					fill="none"
-					xmlns="http://www.w3.org/2000/svg"
-				>
-					<path
-						d="M1 5.5L5 9.5L13 1.5"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					/>
-				</svg>
-			{/if}
-		</span>
-		<span class="checkbox-label">{label}</span>
+		{#if readonly && !disabled && checked}
+			<input type="hidden" {name} value="on" />
+		{/if}
+		<span class="checkbox-label">{label}{#if required}<span class="checkbox-required" aria-hidden="true"> *</span>{/if}</span>
 	</label>
 </FormField>
 
 <style>
-	/**
-	 * Checkbox Field Styles
-	 * Provides consistent styling for single checkbox with custom indicator
-	 */
-
+	/* The whole row is the button, at least 44px tall. The box is the browser's own, drawn
+	   in the page's accent colour, so it matches light and dark without any extra work. */
 	.checkbox-container {
 		display: flex;
-		align-items: flex-start;
-		gap: 0.625rem;
+		align-items: center;
+		gap: 0.75rem;
+		min-block-size: 2.75rem;
 		cursor: pointer;
 		user-select: none;
-		padding: 0.5rem 0;
 	}
-
-	.checkbox-container.disabled {
-		opacity: 0.5;
+	.checkbox-container.off {
+		opacity: 0.6;
 		cursor: not-allowed;
 	}
-
-	.checkbox-container.readonly {
-		cursor: default;
-		pointer-events: none;
-	}
-
-	/* Hide native checkbox input */
 	.checkbox-input {
-		position: absolute;
-		opacity: 0;
-		width: 0;
-		height: 0;
-		pointer-events: none;
+		flex: none;
+		inline-size: 1.375rem;
+		block-size: 1.375rem;
+		margin: 0;
+		accent-color: var(--ff-focus, #146ef5);
+		cursor: inherit;
 	}
-
-	/* Custom checkbox indicator */
-	.checkbox-custom {
-		position: relative;
-		width: 1.25rem;
-		height: 1.25rem;
-		border: 2px solid #cbd5e0;
-		border-radius: 0.25rem;
-		background-color: #ffffff;
-		transition: all 0.15s ease-in-out;
-		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: #ffffff;
-		margin-top: 0.125rem; /* Align with first line of label text */
+	.checkbox-input:focus-visible {
+		outline: 2px solid var(--ff-focus, #146ef5);
+		outline-offset: 2px;
 	}
-
-	/* Checkbox label text */
+	.checkbox-container.error .checkbox-input {
+		outline: 2px solid var(--ff-error, #dc2626);
+		outline-offset: 2px;
+	}
 	.checkbox-label {
-		font-size: 0.9375rem;
-		line-height: 1.5;
-		color: #1a202c;
-		flex: 1;
+		font-size: 1rem;
+		line-height: 1.4;
 	}
-
-	/* Hover state */
-	.checkbox-container:not(.disabled):not(.readonly):hover .checkbox-custom {
-		border-color: #146ef5;
-	}
-
-	/* Focus state */
-	.checkbox-input:focus-visible + .checkbox-custom {
-		border-color: #146ef5;
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.1);
-	}
-
-	/* Checked state */
-	.checkbox-input:checked + .checkbox-custom {
-		border-color: #146ef5;
-		background-color: #146ef5;
-	}
-
-	/* Error state */
-	.checkbox-container.error .checkbox-custom {
-		border-color: #dc2626;
-	}
-
-	.checkbox-container.error .checkbox-input:checked + .checkbox-custom {
-		border-color: #dc2626;
-		background-color: #dc2626;
-	}
-
-	/* Disabled checked state */
-	.checkbox-container.disabled .checkbox-input:checked + .checkbox-custom {
-		background-color: #a0aec0;
-		border-color: #a0aec0;
-	}
-
-	/* Responsive adjustments */
-	@media (max-width: 640px) {
-		.checkbox-container {
-			gap: 0.5rem;
-			padding: 0.375rem 0;
-		}
-
-		.checkbox-custom {
-			width: 1.125rem;
-			height: 1.125rem;
-		}
-
-		.checkbox-label {
-			font-size: 0.875rem;
-		}
+	.checkbox-required {
+		color: var(--ff-error-text);
 	}
 </style>
-
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

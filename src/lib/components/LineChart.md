@@ -2,106 +2,37 @@
 
 ## What Does It Do? (Plain English)
 
-LineChart draws one or more lines over a shared X axis using nothing but inline
-SVG. You hand it an array of series — each with a name, a colour, and a list of
-`{ x, y }` points — and it works out a tidy value scale, lays out gridlines and
-tick labels, and renders a crisp, responsive chart that resizes with its
-container.
+Compare readings across a shared set of categories. Move the pointer or use Left and Right to compare lines. Home and End jump to the first and last readings. Tap to hold a reading, then tap again, tap outside or press Escape to release it.
 
-Hovering (or arrowing) across the plot snaps a vertical crosshair to the nearest
-X position and pops a tooltip listing every series' value at that point. For
-screen-reader users the same numbers are mirrored in a visually-hidden data
-table, so the chart is never a dead-end for assistive technology.
+**The horizontal axis uses equal spacing.** Values 1, 2 and 10 occupy three consecutive slots. For a daily record from Monday to Friday, include Wednesday and Thursday even if nobody took readings. Use `y: null` for those days. For irregular time intervals that need proportional spacing, use a continuous time scale elsewhere.
 
-It is deliberately dependency-free: no D3, no charting library, no icon set —
-just Svelte 5 runes, scoped CSS, and SVG geometry you can read and tweak.
+```svelte
+<script lang="ts">
+  import LineChart from './LineChart.svelte';
+
+  const series = [
+    { name: 'Cups of tea', colour: '#248eb6', points: [
+      { x: 8, y: 1 }, { x: 9, y: 3 }, { x: 10, y: null },
+      { x: 11, y: 7 }, { x: 12, y: 9 }
+    ] }
+  ];
+</script>
+
+<LineChart {series} formatX={hour => hour + ':00'} />
+```
 
 ## How It Works (Pseudo-Code)
 
-```
-on mount:
-  observe container width with ResizeObserver → containerWidth
-
-derive geometry:
-  width   = max(containerWidth, 240)
-  innerW  = width  − marginLeft − marginRight
-  innerH  = height − marginTop  − marginBottom
-
-derive xValues:
-  collect every point.x across all series → dedupe → sort ascending
-  (these are evenly-spaced categorical slots)
-
-derive yScale (nice-scaled):
-  find data min / max across all series
-  span  = niceNum(max − min)
-  step  = niceNum(span / (yTicks − 1), round=true)   // 1 / 2 / 5 × 10ⁿ
-  niceMin = floor(min / step) × step
-  niceMax = ceil (max / step) × step
-  ticks   = [niceMin, niceMin+step, … , niceMax]
-
-map to pixels:
-  xPos(x) = marginLeft + index(x)/(n−1) × innerW
-  yPos(y) = marginTop  + (1 − (y−min)/(max−min)) × innerH   // SVG y is inverted
-
-render:
-  for each yTick → gridline + Y label
-  draw the two axis baselines + X labels
-  for each series → <path d="M …" /> + optional dots
-  if active → crosshair line + HTML tooltip overlay
-  always → legend + visually-hidden <table>  // role="application", focusable surface
-
-interaction:
-  pointermove → activeIndex = nearest xValue to cursor
-  ArrowLeft/Right → step activeIndex; Home/End → first/last; Escape → clear
-```
-
-## The Core Concept: Nice-Scaled Axes
-
-A naive chart maps the raw data min/max straight onto the plot edges, which
-produces ugly axis labels like `13.7` or `1284`. LineChart instead runs a
-"nice number" algorithm (the same idea behind most plotting libraries): it
-rounds the data range out to the nearest `1`, `2`, `5` or `10` times a power of
-ten, then chooses a step that yields roughly `yTicks` gridlines. The result is
-human-friendly labels (`0, 5, 10, 15, 20`) and a baseline that snaps to zero
-when the data naturally includes it.
-
-## CSS Animation Strategy
-
-There is very little motion by design — charts should feel solid, not jittery.
-The only transition is the active data dot growing from `r=3` to `r=5`, which is
-suppressed under `prefers-reduced-motion: reduce`. Stroke widths use
-`vector-effect: non-scaling-stroke` so that lines, gridlines and the crosshair
-stay exactly 1–2px crisp no matter how the `viewBox` is stretched by the
-responsive container — the SVG scales geometry, not stroke pixels.
-
-## Performance
-
-The chart re-derives geometry only when its inputs change (`$derived`), and the
-ResizeObserver is the single source of width updates — there is no scroll or
-resize listener storm. Rendering cost is `O(points)` for the lines plus
-`O(points)` for the dots; with a few hundred points per series it stays well
-within a single frame. For very dense datasets, set `showDots={false}` to halve
-the node count, and consider down-sampling before passing data in.
+1. Sort all distinct X values. Each column holds one reading per series.
+2. Find the lowest and highest readings. For positive data the vertical axis starts at zero. Negative-only data uses its own range. A flat series gets padding on both sides. Grid lines use round steps such as 1, 2 or 5.
+3. Start a new stroke after a missing reading. Keep isolated points visible, even with dots turned off.
+4. On wide plots, label the ends directly when short names fit and the lines finish far enough apart. Otherwise use the legend. The four stroke patterns repeat after four lines.
+5. Print fewer X labels on small screens. The readout and the table retain every column.
 
 ## State Flow Diagram
 
-```
-          ┌──────────────────────────────┐
-          │   idle (activeIndex = null)   │
-          └──────────────────────────────┘
-              │ pointermove / ArrowRight        │ pointerleave / blur / Escape
-              ▼                                  ▲
-          ┌──────────────────────────────┐      │
-          │  active (activeIndex = i)     │──────┘
-          │  • crosshair at xValues[i]    │
-          │  • tooltip lists each series  │
-          │  • matching dot enlarges      │
-          └──────────────────────────────┘
-              │ ArrowLeft/Right → clamp(i ± 1)
-              │ Home → 0   •   End → last
-              ▼
-          (stays active, index moves)
-```
+    Series → sorted columns → paths, labels and table
+    Pointer or keyboard → column index → crosshair, values and announcement
 
 ## Props Reference
 
@@ -113,44 +44,33 @@ the node count, and consider down-sampling before passing data in.
 | `yLabel`     | `string`                 | `''`             | Title rendered rotated beside the Y axis.                          |
 | `yTicks`     | `number`                 | `5`              | Target number of Y gridlines; the nice-scale picks the real count. |
 | `showDots`   | `boolean`                | `true`           | Draw a marker at each data point.                                  |
-| `showLegend` | `boolean`                | `true`           | Show the colour-swatch legend below the chart.                     |
+| `showLegend` | `boolean`                | `true`           | Show names at the ends or in a patterned legend.                     |
 | `formatX`    | `(x: number) => string`  | `String`         | Formats X tick + tooltip labels.                                   |
 | `formatY`    | `(y: number) => string`  | compact (`12k`)  | Formats Y tick + tooltip values.                                   |
-| `ariaLabel`  | `string`                 | auto-generated   | Accessible name for the chart image + table caption.               |
+| `ariaLabel`  | `string`                 | auto-generated   | Accessible name for the interactive plot + table caption.               |
 | `class`      | `string`                 | `''`             | Extra class on the wrapper.                                        |
 
-`LineSeries` and `LinePoint` are declared inline in the component:
+`LineSeries` and `LinePoint` describe the data in the component:
 
 ```ts
-interface LinePoint { x: number; y: number; }
+interface LinePoint { x: number; y: number | null; }
 interface LineSeries { name: string; colour: string; points: LinePoint[]; }
 ```
 
 ## Edge Cases
 
-| Case                                   | Behaviour                                                                     |
-| -------------------------------------- | ----------------------------------------------------------------------------- |
-| `series` is empty                      | Renders a centred "No data to display." message; no SVG, legend or table.     |
-| A single point / single x-value        | The point is centred horizontally rather than pinned to the left edge.        |
-| All y-values identical (flat line)     | The scale pads above and below so the line sits mid-plot, not on an edge.     |
-| A series skips an x-value present in others | Its tooltip and table cell show `—`; the path simply omits that segment. |
-| Negative values                        | Handled by the nice-scale; the zero baseline is included when natural.        |
-| `ResizeObserver` unavailable           | Falls back to the initial 640px width; chart still renders (test-safe).       |
-| Cursor between two points              | Crosshair snaps to whichever x-pixel is nearest — never lands between slots.  |
+Use one reading per X value within each series. If a value repeats, the last entry wins. A missing reading in a shared column now breaks the line and shows a dash in the table. Earlier versions joined the points on either side. An empty chart never adds a Tab stop.
+
+The default formatter rounds to two decimal places and abbreviates thousands and millions. Pass `formatY` for small fractions or exact units.
 
 ## Dependencies
 
-Zero external dependencies. Pure Svelte 5 runes, scoped CSS, and inline SVG.
-The only platform API used is `ResizeObserver`, which is guarded so the
-component still renders where it is absent (e.g. SSR / jsdom).
+Svelte 5. No extra files or packages.
+
+## Theming
+
+The chart follows the system or the nearest supported light or dark theme. Choose series colours that stand out on both backgrounds.
 
 ## File Structure
 
-```
-src/lib/components/
-  LineChart.svelte      ← component (geometry, nice-scale, crosshair, a11y table)
-  LineChart.md          ← this explainer
-  LineChart.test.ts     ← vitest + @testing-library/svelte coverage
-src/routes/linechart/
-  +page.svelte          ← demo page wrapped in ComponentPageShell
-```
+Copy LineChart.svelte. LineChart.test.ts checks the data and keyboard behaviour. The browser tests in tests/linechart.spec.ts cover taps and labels.

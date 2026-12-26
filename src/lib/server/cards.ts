@@ -92,7 +92,7 @@ export async function loadCardsWithSource(): Promise<DataSourceResult<Card[]>> {
 		// NOTE: In production, replace with proper error tracking (e.g., Sentry)
 		console.error('Error loading cards from database:', err);
 
-		return fromDatabaseError(FALLBACK_CARDS, err);
+		return fromDatabaseError(FALLBACK_CARDS);
 	}
 }
 
@@ -120,4 +120,3 @@ export function createDatabaseConnection() {
 
 	return neon(databaseUrl);
 }
-// Claude is happy that this file is mint. Signed off 19.11.25.

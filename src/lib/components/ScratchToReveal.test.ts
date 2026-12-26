@@ -1,175 +1,58 @@
-/**
- * ============================================================
- * ScratchToReveal Tests
- * ============================================================
- *
- * These tests verify that ScratchToReveal renders and behaves correctly.
- *
- * What we're checking:
- *   - It renders without crashing
- *   - Wrapper and structure elements exist
- *   - Skip and reset buttons appear correctly
- *   - Accessibility attributes are correct
- *   - Props are applied correctly
- *   - Progress bar appears when enabled
- *
- * Note: Canvas scratching interactions are difficult to test in jsdom
- * as Canvas 2D context has limited support. These are tested manually.
- *
- * Run these tests:
- *   bun run test                        - Run once
- *   bun run test:watch                  - Watch mode
- *   bun run test -- ScratchToReveal     - Just this file
- *
- * ============================================================
- */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet, tick } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import ScratchToReveal, { distanceToLine } from './ScratchToReveal.svelte';
 
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
-import ScratchToReveal from './ScratchToReveal.svelte';
+// Real scratching, scrolling and fading are tested in real browsers: tests/scratch-to-reveal.spec.ts
+
+describe('distanceToLine', () => {
+	const from = { x: 0, y: 0 };
+	const to = { x: 10, y: 0 };
+
+	it.each([
+		['beside the middle', { x: 5, y: 3 }, 3],
+		['on the line', { x: 7, y: 0 }, 0],
+		['past the end', { x: 13, y: 4 }, 5],
+		['before the start', { x: -3, y: 4 }, 5]
+	])('measures a dot %s', (_, dot, distance) => expect(distanceToLine(dot, from, to)).toBeCloseTo(distance));
+
+	it('copes with a tap, which has no length', () => {
+		expect(distanceToLine({ x: 3, y: 4 }, from, from)).toBe(5);
+	});
+});
 
 describe('ScratchToReveal', () => {
-	// First things first - does it render at all?
-	it('renders without crashing', () => {
-		const { container } = render(ScratchToReveal);
-		expect(container).toBeTruthy();
+	const children = createRawSnippet(() => ({ render: () => '<a href="/prize">A biscuit</a>' }));
+
+	function setup(props = {}) {
+		const view = render(ScratchToReveal, { children, ...props });
+		const content = view.container.querySelector<HTMLElement>('.content')!;
+		return { ...view, content, covered: () => content.hasAttribute('inert') || content.inert === true };
+	}
+
+	it('keeps the prize out of reach until it is revealed', () => {
+		expect(setup().covered()).toBe(true);
 	});
 
-	// Wrapper should have correct role for accessibility
-	it('wrapper has role="application"', () => {
-		render(ScratchToReveal);
-		const wrapper = screen.getByRole('application');
-		expect(wrapper).toBeInTheDocument();
+	it('has a button for people who cannot scratch, and moves focus to the prize', async () => {
+		const { covered, content } = setup({ buttonLabel: 'I give up' });
+		await fireEvent.click(screen.getByRole('button', { name: 'I give up' }));
+		await tick();
+		expect(covered()).toBe(false);
+		expect(document.activeElement).toBe(content);
 	});
 
-	// Wrapper should have descriptive aria-label
-	it('wrapper has descriptive aria-label', () => {
-		render(ScratchToReveal);
-		const wrapper = screen.getByRole('application');
-		expect(wrapper).toHaveAttribute('aria-label');
-		expect(wrapper.getAttribute('aria-label')).toContain('Scratch');
+	it('can start open, and be covered again', async () => {
+		const { covered, rerender } = setup({ open: true });
+		expect(covered()).toBe(false);
+		await rerender({ open: false });
+		expect(covered()).toBe(true);
 	});
 
-	// Wrapper should be focusable for keyboard interaction
-	it('wrapper is focusable', () => {
-		render(ScratchToReveal);
-		const wrapper = screen.getByRole('application');
-		expect(wrapper).toHaveAttribute('tabindex', '0');
-	});
-
-	// Skip button should be present by default
-	it('shows skip button by default', () => {
-		const { container } = render(ScratchToReveal);
-		const skipButton = container.querySelector('.skip-button');
-		expect(skipButton).toBeInTheDocument();
-		expect(skipButton).toHaveTextContent('Skip');
-	});
-
-	// Skip button text should be customisable
-	it('uses custom skip button text', () => {
-		render(ScratchToReveal, { props: { skipText: 'Reveal Now' } });
-		expect(screen.getByText('Reveal Now')).toBeInTheDocument();
-	});
-
-	// Skip button should not appear when skipText is empty
-	it('hides skip button when skipText is empty', () => {
-		const { container } = render(ScratchToReveal, { props: { skipText: '' } });
-		const skipButton = container.querySelector('.skip-button');
-		expect(skipButton).not.toBeInTheDocument();
-	});
-
-	// Scratch area container should exist
-	it('has scratch-area container', () => {
-		const { container } = render(ScratchToReveal);
-		const scratchArea = container.querySelector('.scratch-area');
-		expect(scratchArea).toBeInTheDocument();
-	});
-
-	// Revealed content container should exist
-	it('has revealed-content container', () => {
-		const { container } = render(ScratchToReveal);
-		const revealedContent = container.querySelector('.revealed-content');
-		expect(revealedContent).toBeInTheDocument();
-	});
-
-	// Canvas should be present initially (before reveal)
-	it('has scratch canvas initially', () => {
-		const { container } = render(ScratchToReveal);
-		const canvas = container.querySelector('canvas');
-		expect(canvas).toBeInTheDocument();
-	});
-
-	// Canvas should have scratch-canvas class
-	it('canvas has scratch-canvas class', () => {
-		const { container } = render(ScratchToReveal);
-		const canvas = container.querySelector('.scratch-canvas');
-		expect(canvas).toBeInTheDocument();
-	});
-
-	// Progress bar should be hidden by default
-	it('hides progress bar by default', () => {
-		const { container } = render(ScratchToReveal);
-		const progressContainer = container.querySelector('.progress-container');
-		expect(progressContainer).not.toBeInTheDocument();
-	});
-
-	// Progress bar should appear when showProgress is true
-	it('shows progress bar when enabled', () => {
-		const { container } = render(ScratchToReveal, { props: { showProgress: true } });
-		const progressContainer = container.querySelector('.progress-container');
-		expect(progressContainer).toBeInTheDocument();
-	});
-
-	// Progress bar should use custom colour
-	it('applies custom progress colour', () => {
-		const { container } = render(ScratchToReveal, {
-			props: { showProgress: true, progressColor: '#ff0000' }
-		});
-		const progressBar = container.querySelector('.progress-bar') as HTMLElement;
-		expect(progressBar.style.backgroundColor).toMatch(/rgb\(255,\s*0,\s*0\)|#ff0000/i);
-	});
-
-	// Custom class should be applied to wrapper
-	it('applies custom class to wrapper', () => {
-		const { container } = render(ScratchToReveal, { props: { class: 'my-custom-class' } });
-		const wrapper = container.querySelector('.scratch-to-reveal-wrapper');
-		expect(wrapper).toHaveClass('my-custom-class');
-	});
-
-	// Disabled state should change cursor
-	it('applies not-allowed cursor when disabled', () => {
-		const { container } = render(ScratchToReveal, { props: { disabled: true } });
-		const canvas = container.querySelector('canvas') as HTMLElement;
-		expect(canvas.style.cursor).toBe('not-allowed');
-	});
-
-	// Screen reader announcement area should exist
-	it('has screen reader announcement area', () => {
-		const { container } = render(ScratchToReveal);
-		const srOnly = container.querySelector('.sr-only');
-		expect(srOnly).toBeInTheDocument();
-		expect(srOnly).toHaveAttribute('role', 'status');
-		expect(srOnly).toHaveAttribute('aria-live', 'polite');
-	});
-
-	// Controls section should exist
-	it('has scratch-controls section', () => {
-		const { container } = render(ScratchToReveal);
-		const controls = container.querySelector('.scratch-controls');
-		expect(controls).toBeInTheDocument();
-	});
-
-	// Actions container should exist
-	it('has actions container', () => {
-		const { container } = render(ScratchToReveal);
-		const actions = container.querySelector('.actions');
-		expect(actions).toBeInTheDocument();
-	});
-
-	// Skip button should have correct aria-label
-	it('skip button has correct aria-label', () => {
-		render(ScratchToReveal);
-		const skipButton = screen.getByRole('button', { name: /skip scratching/i });
-		expect(skipButton).toBeInTheDocument();
+	it('gives every card its own mask', () => {
+		setup();
+		setup();
+		const ids = [...document.querySelectorAll('mask')].map((mask) => mask.id);
+		expect(new Set(ids).size).toBe(2);
 	});
 });

@@ -1,56 +1,11 @@
-<!--
-	Test fixture for OrbitalRing — wraps the component with predictable
-	test items so render assertions can target stable selectors.
-
-	autoSpin defaults to false here so render tests don't kick off rAF.
-	The helper tests in OrbitalRing.test.ts exercise distribution and
-	transform maths directly through the module-script exports.
--->
+<!-- A ring of words for the tests to look at. -->
 <script lang="ts">
 	import OrbitalRing from './OrbitalRing.svelte';
 
-	type Props = {
-		items?: { id: number; label: string }[];
-		radius?: number;
-		autoSpin?: boolean;
-		spinDurationMs?: number;
-		direction?: 'clockwise' | 'counter-clockwise' | string;
-		pauseOnHover?: boolean;
-		counterRotateItems?: boolean;
-		itemSize?: number;
-		startAngleDeg?: number;
-	};
-
-	let {
-		items = [
-			{ id: 1, label: 'one' },
-			{ id: 2, label: 'two' },
-			{ id: 3, label: 'three' },
-			{ id: 4, label: 'four' }
-		],
-		radius = 100,
-		autoSpin = false,
-		spinDurationMs = 20000,
-		direction = 'clockwise',
-		pauseOnHover = true,
-		counterRotateItems = true,
-		itemSize = 60,
-		startAngleDeg = 0
-	}: Props = $props();
+	let { items = ['one', 'two', 'three', 'four'], seconds, reverse }: { items?: string[]; seconds?: number; reverse?: boolean } = $props();
 </script>
 
-<OrbitalRing
-	{items}
-	{radius}
-	{autoSpin}
-	{spinDurationMs}
-	{direction}
-	{pauseOnHover}
-	{counterRotateItems}
-	{itemSize}
-	{startAngleDeg}
->
-	{#snippet item(data, i)}
-		<div data-testid="orbital-item-{i}" data-label={data.label}>{data.label}</div>
-	{/snippet}
+<OrbitalRing {items} {seconds} {reverse} label="Words">
+	{#snippet item(word)}<span>{word}</span>{/snippet}
+	{#snippet center()}<b>middle</b>{/snippet}
 </OrbitalRing>

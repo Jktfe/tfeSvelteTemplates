@@ -1,167 +1,145 @@
-# KbdShortcut — Technical Logic Explainer
+# KbdShortcut
 
 ## What Does It Do? (Plain English)
 
-Renders one or more keys as styled `<kbd>` caps so users can see at a glance which key combo triggers an action. Auto-detects platform (Mac vs Windows/Linux) and substitutes the correct modifier glyphs — ⌘ on Mac, Ctrl/Win on Windows. Passing `keys={['Cmd', 'K']}` produces `⌘ K` on a Mac and `Win + K` on Windows; passing `keys={['G', 'S']}` with a custom `separator=" → "` produces a sequential combo like `G → S`.
+It draws a keyboard shortcut, with the right keys for whoever's looking. `Cmd K` is ⌘ K on a Mac, and Ctrl + K everywhere else.
 
-Think of it as a typographer's tool, not a wired-up shortcut handler. The component shows the combo; firing the action when the user actually presses it is wholly the consumer's job.
+**Which one do you need?**
+
+- **KbdShortcut:** the shortcut is different on a Mac, or you want it to look like keys.
+- **A plain `<kbd>`:** one key that's the same for everybody, such as `<kbd>Esc</kbd>`.
+
+**It only draws the keys.** Your own code still has to listen for them. CommandK does both for ⌘K.
+
+**Think of it like:** the picture on a flat-pack leaflet. It shows you which screw, but you still have to turn it.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  keys      = string | string[]
-  mac       = optional boolean override
+split the text at its spaces: "Cmd Shift P" is three keys
+look each one up: Cmd is ⌘ on a Mac, and Ctrl elsewhere
+if it isn't in the list, draw it just as it was typed
 
-derive isMac:
-  if mac prop is boolean: return mac (consumer wins)
-  if running on server (no navigator): return true (Mac is the safer SSR default)
-  return /Mac|iPod|iPhone|iPad/.test(navigator.platform)
-
-derive keyList = Array.isArray(keys) ? keys : [keys]
-derive renderedKeys = keyList.map(k => symbolFor(k, isMac))
-
-symbolFor(key, onMac):
-  switch key.toLowerCase():
-    case 'cmd' | 'command' | 'meta': → '⌘' on Mac, 'Win' on Windows
-    case 'ctrl' | 'control':         → '⌃' on Mac, 'Ctrl' on Windows
-    case 'alt' | 'option' | 'opt':   → '⌥' on Mac, 'Alt' on Windows
-    case 'shift':                    → '⇧' on Mac, 'Shift' on Windows
-    case 'enter' | 'return':         → '⏎' on Mac, 'Enter' on Windows
-    case 'esc':                      → 'esc' / 'Esc'
-    case 'tab' | 'backspace' | 'space' | arrow keys: → glyph or label
-    default: return key as-is
-
-derive computedAriaLabel:
-  ariaLabel ?? keyList.join(' plus ')
-  // "Cmd plus K" reads better than "command-K-symbol" via SR
-
-render:
-  <kbd aria-label={computedAriaLabel}>
-    for each rendered symbol:
-      if not first: <span aria-hidden>{separator}</span>
-      <span>{symbol}</span>
-  </kbd>
+if we don't know which computer it is yet:
+  keep the space, but show nothing
+  in the browser: find out, then show the right keys
+  if the JavaScript never comes: show a guess after a second
 ```
 
-The component is essentially a lookup table wrapped in pretty CSS. The clever bits are SSR-safe platform detection and the aria-label that spells out modifier names instead of their glyphs.
+## Cmd and Ctrl Are Different Keys on a Mac
 
-## The Core Concept: Platform-Aware Symbol Substitution
+- **`Cmd`** is the one most people want: ⌘ on a Mac, and Ctrl everywhere else.
+- **`Ctrl`** is always the key that says Control. On a Mac that's ⌃, which few shortcuts use.
 
-The same shortcut renders differently depending on platform:
+These names are swapped for you, in capitals or not: `Cmd`, `Ctrl`, `Alt`, `Shift`, `Enter`, `Backspace`, `Tab`, `Up`, `Down`, `Left` and `Right`. Anything else is drawn as you typed it, such as `K`, `Esc`, `F4` or `Win`.
 
-| Logical key | Mac glyph | Windows label |
-|-------------|-----------|---------------|
-| `Cmd`       | ⌘         | Win            |
-| `Ctrl`      | ⌃         | Ctrl           |
-| `Alt`       | ⌥         | Alt            |
-| `Shift`     | ⇧         | Shift          |
-| `Enter`     | ⏎         | Enter          |
-| `Tab`       | ⇥         | Tab            |
-| `Backspace` | ⌫         | Backspace      |
-| `Space`     | ␣         | Space          |
-| Arrow keys  | ↑ ↓ ← →   | ↑ ↓ ← →        |
+## Why It Waits a Moment
 
-The Mac column uses Unicode glyphs that match the keycaps Apple ships. The Windows column uses readable text labels because the Windows keyboard doesn't have a visual symbol for "Win" or "Ctrl" — Microsoft's design language is text-first.
+The server draws the page before it reaches anybody's computer. If it guessed, half the world would see the wrong keys, and then watch them change. So the keys keep their space and stay blank until we know. Nothing's read out early either.
 
-`navigator.platform` is the detection vector. It's been deprecated in favour of `navigator.userAgentData.platform` for a few years, but the new API is still gated by browser permission prompts (User-Agent Client Hints) on some configurations, so we stick with the legacy property — it's reliable for the Mac/non-Mac binary we actually need.
+**The space is as wide as the Ctrl keys.** So nothing moves on Windows. On a Mac, ⌘ is narrower than Ctrl, so words that come after it move along: about 24 pixels for `Cmd K`, and 54 for `Cmd Shift P`.
 
-## SSR-Safe Auto-Detection
+**To stop the movement,** give it a space of its own, wide enough for the Ctrl keys. That works on every site, even without a server.
 
-`navigator` is undefined on the server. A naïve `navigator.platform.includes('Mac')` would crash during SSR. The fix is a guard:
+**To get rid of the wait as well,** tell it which computer it is. The browser says so when it asks for the page:
 
-```
-const isMac = $derived.by(() => {
-  if (typeof mac === 'boolean') return mac;             // explicit prop wins
-  if (typeof navigator === 'undefined') return true;    // SSR: assume Mac
-  return /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+```ts
+// src/routes/+layout.server.ts
+export const load = ({ request }) => ({
+	mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '')
 });
 ```
 
-Why default to Mac on the server? Two reasons:
+```svelte
+<!-- any page -->
+<script lang="ts">
+	import KbdShortcut from '#lib/components/KbdShortcut.svelte';
 
-1. **Hydration mismatch is harmless either way.** The server renders one value; the client re-derives on hydration. If the user is on Windows, the kbd caps re-render from ⌘ to Ctrl on the first hydration tick — a flicker, but the underlying text content is correct after hydration.
-2. **Mac is the more common dev/laptop environment** for the audience this component primarily serves (early-2026 Svelte template gallery). Defaulting to Mac means most users see the right glyphs even before hydration completes.
+	let { data } = $props();
+</script>
 
-If you want to force a specific platform regardless of detection (e.g. a docs page that always shows Windows shortcuts), pass `mac={false}` explicitly. The `typeof mac === 'boolean'` check ensures the consumer's choice wins.
+<KbdShortcut keys="Cmd K" mac={data.mac} />
+```
 
-## Accessibility: Spelling Out the Combo
+**Don't do this if the page is saved and given to everybody,** by `prerender` or a cache. The first visitor's computer would decide for all the others.
 
-The default `aria-label` is `keyList.join(' plus ')`. So `<KbdShortcut keys={['Cmd', 'K']} />` gets `aria-label="Cmd plus K"`. AT users hear "*kbd, Cmd plus K*" — a clear, speakable shortcut.
+## On a Button
 
-Without this, the alternative is having AT read the literal glyphs, which produces output like "*kbd, command symbol K*" or worse, garbled depending on the SR's glyph dictionary. Words always beat glyphs for accessibility.
+Screen readers get words: "Command K", or "Control K". If the button does the same thing as the shortcut, tell them that too, with `aria-keyshortcuts`:
 
-The separator characters between keys (`+`, `→`, or whatever the consumer passes) are wrapped in `<span aria-hidden="true">` so AT skips them. The aria-label already encodes "plus" between keys; the visual separator is for the eye only.
+```svelte
+<script lang="ts">
+	import KbdShortcut from '#lib/components/KbdShortcut.svelte';
+</script>
 
-The whole combo is one `<kbd>` element rather than per-key `<kbd>`s. Screen readers announce the combo as a single unit ("kbd, Cmd plus K") rather than three separate kbd announcements ("kbd Cmd, plus, kbd K"). The semantic boundary matches the human concept of "one shortcut".
+<button aria-keyshortcuts="Meta+K Control+K">Search <KbdShortcut keys="Cmd K" /></button>
+```
+
+`Meta` is what browsers call ⌘. If the button has an `aria-label`, that's read out instead of what's inside it.
+
+## Colours and Size
+
+There's nothing to set. It takes its colour and size from the words around it, so it works in light, in dark, in a heading and on a coloured button.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `keys={['Cmd', 'Shift', 'P']}` | `keys="Cmd Shift P"` |
+| `Cmd` drew "Win" on Windows | It draws "Ctrl". **The old one was wrong:** the Windows key does something else on their computer |
+| `Cmd`, when you did mean the Windows key | `Win` |
+| `keys={['G', 'S']} separator=" → "` | `keys="G then S"` |
+| `Command`, `Meta`, `Control`, `Option`, `Return`, `Escape` | `Cmd`, `Cmd`, `Ctrl`, `Alt`, `Enter`, `Esc` |
+| `Delete` drew ⌫ on a Mac | It says "Delete". For ⌫, use `Backspace` |
+| `size` | The size of the words around it |
+| `ariaLabel`, `class` | Gone |
+| `--kbd-fg`, `--kbd-border` and the other colours | The colour of the words around it |
 
 ## State Flow Diagram
 
 ```
-   PROPS                                  RENDER
-
-   keys = ['Cmd', 'K']
-   mac  = undefined                       ┌─────────────────────┐
-                                           │  <kbd aria-label=    │
-                                           │   "Cmd plus K">      │
-   ───────────────────────────             │   <span>⌘</span>     │
-                                           │   <span +>+</span>   │  ← aria-hidden
-   isMac = navigator.platform              │   <span>K</span>     │
-       matches Mac?                        │  </kbd>              │
-       (server: true, client: real)       └─────────────────────┘
-
-   ───────────────────────────
-
-   renderedKeys = keyList.map(symbolFor)
-     'Cmd' on Mac → '⌘'
-     'K'           → 'K'
-
-   ───────────────────────────
-
-   On hydration mismatch (Windows user):
-     server rendered '⌘ K'
-     client re-derives → 'Win + K'
-     Svelte updates DOM in place
-
-   prefers-color-scheme = dark:
-     7 chrome tokens flip via @media block
-     no Pattern #67 split (no brand variant on a kbd)
+        you said which computer (mac)
+ start ──────────────────────────────────► the right keys
+   │                                             ▲
+   │ you didn't                                  │ the browser tells us
+   ▼                                             │
+ blank, but keeping its space ───────────────────┤
+   │                                             │
+   │ a second goes by                            │
+   ▼                                             │
+ a guess: Ctrl ──────────────────────────────────┘
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `keys` | `string \| string[]` | required | Single key (`"Esc"`) or combo array (`["Cmd", "K"]`). |
-| `mac` | `boolean \| undefined` | auto | Force Mac (`true`) or Windows (`false`) symbols. Auto-detects when omitted. |
-| `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Cap size and font scale. |
-| `separator` | `string` | `'+'` | Joiner between keys. Use `' → '` for sequential combos like `G → S`. Ignored if `keys` is a string. |
-| `ariaLabel` | `string` | auto | Override the SR-announced label. Default is keys joined by `" plus "`. |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `keys` | `string` | — | The keys, with spaces between them: `"Cmd Shift P"`. Put `then` between keys that are pressed one after the other. |
+| `mac` | `boolean` | finds out | Which computer it's for, if you know already. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| User on Windows, server rendered for Mac default | First paint shows ⌘; on hydration, Svelte re-renders to `Win + K`. Brief flicker, no error. To avoid the flicker, pass `mac` explicitly when SSR'ing. |
-| `keys` contains an unknown name (e.g. `"F4"`) | `symbolFor` falls through to the default case and returns the key as-is. So `["Cmd", "F4"]` renders as `⌘ F4`. |
-| `keys = []` (empty array) | Renders an empty `<kbd>`. Keyboard a11y not affected (the `<kbd>` is still semantic), but the visual output is just an empty pill. |
-| `separator` is a multi-character string | Rendered as-is between keys. `separator=" then "` produces `⌘ then K`. |
-| User has `prefers-color-scheme: dark` system preference | All seven `--kbd-*` chrome tokens flip via the media query. The whole cap reads on dark surfaces. |
-| Consumer overrides `--kbd-bg-top` at `:root` and uses dark mode | The system-pref media block writes to `.kbd` directly with ≥(0,2,0) specificity, beating the inherited `:root` token. To override in dark mode, target `body .kbd.kbd` or your own `.dark .kbd.kbd`. |
-| `navigator.platform` returns an empty string | The regex doesn't match; `isMac` returns `false`; Windows glyphs are used. |
-| Component used inside a Tooltip on a button | The `<kbd>` is inline-flex, so it sits naturally next to the button's text. No layout fights. |
+| Situation | What happens |
+|---|---|
+| A typing mistake, such as `Cdm K` | It draws "Cdm". |
+| `Ctrl Cmd F`, which only Macs have | Everybody else sees Ctrl twice. Set `mac`, and say it's for Macs. |
+| An iPad or an iPhone | It counts as a Mac. People do use keyboards with them. |
+| A page written from right to left | The keys stay in the order you press them. |
+| More keys than fit on the line | They wrap. |
+| No JavaScript | It guesses Ctrl, after a second. |
+| A slow phone | It may show Ctrl for a moment, then ⌘ if it turns out to be a Mac. |
+| Your page's CSS cuts every animation short | It still waits its second. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$derived.by` for the platform check, `$props` for the typed interface.
-- Zero external dependencies. Native `<kbd>`, scoped CSS, no icon library.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/KbdShortcut.svelte    # implementation
-src/lib/components/KbdShortcut.md        # this file (rendered inside ComponentPageShell)
-src/lib/components/KbdShortcut.test.ts   # vitest unit tests
-src/routes/kbdshortcut/+page.svelte      # demo page
+src/lib/components/KbdShortcut.svelte     the component
+src/lib/components/KbdShortcut.md         this guide
+src/lib/components/KbdShortcut.test.ts    quick tests
+src/routes/kbdshortcut/+page.svelte       the demo
+tests/kbdshortcut.spec.ts                 tests in real browsers
 ```

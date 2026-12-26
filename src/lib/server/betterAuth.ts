@@ -14,6 +14,9 @@ const placeholderSecret = 'replace_with_a_long_random_secret';
 export const isBetterAuthConfigured = (): boolean =>
 	!isPlaceholderDatabaseUrl(databaseUrl) && !!authSecret && authSecret !== placeholderSecret && !!authBaseUrl;
 
+/** New accounts are off unless you ask for them, so a public demo doesn't collect strangers' details. */
+export const isSignUpOpen = (): boolean => env.ALLOW_SIGN_UP === 'true';
+
 export const auth = betterAuth({
 	database: new Pool({
 		connectionString: databaseUrl || 'postgresql://disabled:disabled@localhost:5432/disabled'
@@ -21,7 +24,8 @@ export const auth = betterAuth({
 	secret: authSecret || 'development-only-better-auth-secret-change-me',
 	baseURL: authBaseUrl || 'http://localhost:5173',
 	emailAndPassword: {
-		enabled: true
+		enabled: true,
+		disableSignUp: !isSignUpOpen()
 	},
 	plugins: [sveltekitCookies(getRequestEvent)]
 });

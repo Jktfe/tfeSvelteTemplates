@@ -1,67 +1,50 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { asset } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import NotificationCentre from '$lib/components/NotificationCentre.svelte';
 
 	const shell = catalogShellPropsForSlug('/notificationcentre')!;
 
-	// Fixed reference time so relative timestamps are deterministic in the demo.
 	const NOW = '2026-06-06T12:00:00Z';
 
-	interface DemoNotification {
-		id: string;
-		title: string;
-		body?: string;
-		timestamp: string;
-		read: boolean;
-		icon?: string;
+	const messages = [
+		{ id: '1', title: 'Dad · Tea', body: 'The kettle’s on. Who’s having one?', timestamp: '2026-06-06T11:42:00Z', read: false },
+		{ id: '2', title: 'Mum · Still waiting', body: 'Dad, we’ve counted nineteen things you packed for two nights at the seaside. Is one of them the spare key to the toolbox?', timestamp: '2026-06-06T09:10:00Z', read: false },
+		{ id: '3', title: 'Dad · Weather', body: 'Good news. The rain stops on Thursday. Bad news. It’s next Thursday.', timestamp: '2026-06-03T08:00:00Z', read: true },
+		{ id: '4', title: 'Mum · Packing', body: 'Has anyone seen the toolbox key?', timestamp: '2026-06-01T16:30:00Z', read: true }
+	];
+
+	let live = $state([...messages]);
+	let ready = $state(false);
+	let reply: ReturnType<typeof setTimeout>;
+	let asked = $state(false);
+	onMount(() => {
+		ready = true;
+		return () => clearTimeout(reply);
+	});
+
+	function askDad() {
+		asked = true;
+		reply = setTimeout(() => {
+			live = [{
+				id: '5', title: 'Dad · Update', body: 'Found it! The other flip-flop. Both accounted for.',
+				timestamp: NOW, read: false
+			}, ...live];
+		}, 4000);
 	}
 
-	function seed(): DemoNotification[] {
-		return [
-			{
-				id: '1',
-				title: 'Ada commented on your draft',
-				body: '"Love this direction — can we ship by Friday?"',
-				timestamp: '2026-06-06T11:42:00Z',
-				read: false,
-				icon: '💬'
-			},
-			{
-				id: '2',
-				title: 'Deploy succeeded',
-				body: 'main → production in 48s',
-				timestamp: '2026-06-06T09:10:00Z',
-				read: false,
-				icon: '🚀'
-			},
-			{
-				id: '3',
-				title: 'Weekly summary ready',
-				body: '12 merged PRs, 3 open reviews',
-				timestamp: '2026-06-03T08:00:00Z',
-				read: true,
-				icon: '📊'
-			},
-			{
-				id: '4',
-				title: 'New follower',
-				timestamp: '2026-06-01T16:30:00Z',
-				read: true,
-				icon: '⭐'
-			}
-		];
+	function reset() {
+		clearTimeout(reply);
+		asked = false;
+		live = [...messages];
 	}
-
-	let live = $state<DemoNotification[]>(seed());
-	let lastEvent = $state('');
 
 	const liveUnread = $derived(live.filter((n) => !n.read).length);
 
-	let empty = $state<DemoNotification[]>([]);
-
 	const codeExplanation =
-		'NotificationCentre is a bell trigger with a dropdown inbox. The unread badge tracks how many items have read=false; the panel groups them into Today / Earlier by comparing each timestamp against a provided now prop (so relative time stays deterministic across SSR and tests). Clicking a row marks it read, "Mark all as read" clears every dot, and an optional × dismisses a row. notifications is bindable and onChange fires after each mutation for persistence.';
+		'The bell counts unread messages. Press a message to mark it read, or × to remove it. New arrivals wait behind “Show new” so nothing moves under your finger.';
 </script>
 
 <svelte:head>
@@ -71,49 +54,43 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Theme-aware', 'Zero-deps']}
+	tags={['Svelte 5', 'A11y', 'Native popover', 'Anchor positioning', 'Zero-deps']}
 	{codeExplanation}
 >
 	{#snippet demo()}
 		<div class="ncd">
-			<section class="ncd-section">
-				<h3>Bindable inbox with live state</h3>
-				<p class="ncd-hint">
-					Click the bell, then click items to mark them read or × to dismiss. The strip below
-					reflects the bound array.
-				</p>
+			<section class="ncd-section ncd-seaside" style:--photo="url({asset('/img/cardstack/ocean-waves.webp')})">
+				<h3>The family chat · Where’s the toolbox key?</h3>
+				<p class="ncd-hint">Dad has replied to everything except the question. Ask again, then open the bell. Give him four seconds.</p>
 				<div class="ncd-bar">
-					<NotificationCentre
-						bind:notifications={live}
-						now={NOW}
-						onChange={() => (lastEvent = `Updated · ${live.length} items, ${liveUnread} unread`)}
-					/>
-					<button type="button" class="ncd-reset" onclick={() => { live = seed(); lastEvent = ''; }}>
+					<NotificationCentre bind:notifications={live} now={NOW} />
+					<button type="button" class="ncd-reset" onclick={askDad} disabled={asked || !ready}>
+						Ask Dad
+					</button>
+					<button type="button" class="ncd-reset" disabled={!ready} onclick={reset}>
 						Reset demo
 					</button>
 				</div>
-				<p class="ncd-state" role="status" aria-live="polite">
+				<p class="ncd-state">
 					Unread: <code>{liveUnread}</code> · Total: <code>{live.length}</code>
-					{#if lastEvent}<span class="ncd-event"> — {lastEvent}</span>{/if}
 				</p>
 			</section>
 
 			<section class="ncd-section">
-				<h3>Empty state</h3>
-				<p class="ncd-hint">With no notifications the panel shows an "all caught up" message.</p>
+				<h3>A moment of peace</h3>
+				<p class="ncd-hint">Dad has put his phone down.</p>
 				<div class="ncd-bar">
-					<NotificationCentre bind:notifications={empty} now={NOW} label="Alerts" />
+					<NotificationCentre now={NOW} label="Alerts" />
 				</div>
 			</section>
 
 			<section class="ncd-section">
-				<h3>Dismiss disabled (read-only feed)</h3>
+				<h3>The family archive</h3>
 				<p class="ncd-hint">
-					Set <code>allowDismiss=&#123;false&#125;</code> for feeds where items should only be marked
-					read, never removed.
+					You can mark these as read. Mum won’t let you delete the evidence.
 				</p>
-				<div class="ncd-bar">
-					<NotificationCentre notifications={seed()} now={NOW} allowDismiss={false} />
+				<div class="ncd-bar ncd-clipped">
+					<NotificationCentre notifications={messages} now={NOW} allowDismiss={false} label="Feed" />
 				</div>
 			</section>
 		</div>
@@ -139,8 +116,8 @@
 				<tr>
 					<td><code>now</code></td>
 					<td><code>string</code> (ISO 8601)</td>
-					<td>— (required)</td>
-					<td>Reference time for relative timestamps and Today/Earlier grouping.</td>
+					<td>Reader’s clock</td>
+					<td>The date that counts as Today in the reader’s time zone.</td>
 				</tr>
 				<tr>
 					<td><code>label</code></td>
@@ -158,7 +135,7 @@
 					<td><code>onChange</code></td>
 					<td><code>(items) =&gt; void</code></td>
 					<td><code>undefined</code></td>
-					<td>Called after any read/dismiss mutation with the new array.</td>
+					<td>Save a read or dismissal without saving incoming messages again.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -180,6 +157,23 @@
 		margin: 0 0 0.35rem;
 		font-size: 1rem;
 	}
+	/* Two nights at the seaside. It's dark enough under the words, wherever the photo is bright. */
+	.ncd-seaside {
+		display: flex;
+		flex-direction: column;
+		justify-content: end;
+		min-height: 24rem;
+		border: 0;
+		background: linear-gradient(rgb(16 21 31 / 0.15), rgb(16 21 31 / 0.88) 55%), var(--photo) center / cover #10151f;
+		color: #f4f1ea;
+	}
+	.ncd-seaside h3 {
+		font: 400 clamp(1.6rem, 5vw, 2.25rem) / 1.15 Georgia, serif;
+		text-transform: none;
+	}
+	.ncd-seaside .ncd-hint { opacity: 1; font-size: 1rem; }
+	.ncd-seaside .ncd-reset { border-color: currentColor; }
+
 	.ncd-hint {
 		margin: 0 0 1rem;
 		font-size: 0.85rem;
@@ -187,11 +181,14 @@
 	}
 	.ncd-bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.75rem;
 		min-height: 48px;
 	}
+	.ncd-clipped { overflow: clip; padding: 4px; }
 	.ncd-reset {
+		min-height: 44px;
 		padding: 0.4rem 0.8rem;
 		border: 1px solid var(--cp-border, #e5e7eb);
 		border-radius: 8px;
@@ -200,9 +197,8 @@
 		font-size: 0.82rem;
 		cursor: pointer;
 	}
-	.ncd-reset:hover {
-		background: rgba(127, 127, 127, 0.12);
-	}
+	.ncd-reset:disabled { opacity: 0.65; cursor: default; }
+	@media (hover: hover) { .ncd-reset:enabled:hover { background: #80808020; } }
 	.ncd-reset:focus-visible {
 		outline: 2px solid #2563eb;
 		outline-offset: 2px;
@@ -216,8 +212,5 @@
 		border-radius: 5px;
 		background: rgba(127, 127, 127, 0.15);
 		font-size: 0.8rem;
-	}
-	.ncd-event {
-		opacity: 0.7;
 	}
 </style>

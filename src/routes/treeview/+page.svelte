@@ -4,76 +4,28 @@
 	import TreeView, { type TreeNode } from '$lib/components/TreeView.svelte';
 
 	const shell = catalogShellPropsForSlug('/treeview')!;
-
-	// A small file-system style tree used across the demos.
-	const fileTree: TreeNode[] = [
-		{
-			id: 'src',
-			label: 'src',
-			children: [
-				{
-					id: 'lib',
-					label: 'lib',
-					children: [
-						{ id: 'utils.ts', label: 'utils.ts' },
-						{ id: 'types.ts', label: 'types.ts' }
-					]
-				},
-				{
-					id: 'routes',
-					label: 'routes',
-					children: [
-						{ id: 'page', label: '+page.svelte' },
-						{ id: 'layout', label: '+layout.svelte' }
-					]
-				},
-				{ id: 'app.html', label: 'app.html' }
-			]
-		},
-		{
-			id: 'static',
-			label: 'static',
-			children: [
-				{ id: 'favicon', label: 'favicon.png' },
-				{ id: 'robots', label: 'robots.txt' }
-			]
-		},
-		{ id: 'readme', label: 'README.md' },
-		{ id: 'pkg', label: 'package.json' }
+	const essentials = ['Passports', 'Tickets', 'Sun cream', 'Toothbrushes', 'Phone charger', 'The front door key'];
+	const dad = [
+		'Travel kettle', 'Emergency teabags', 'Favourite mug', 'Folding chair', 'Spare folding chair',
+		'Binoculars', 'Bird book', 'Torch', 'Spare batteries', 'Tape measure', 'Ball of string',
+		'Waterproof trousers', 'Road atlas', 'Windbreak', 'Cricket bat', 'Bucket', 'Spade', 'Metal detector'
 	];
-
-	// Taxonomy used for the checkbox demo.
-	const categories: TreeNode[] = [
-		{
-			id: 'fruit',
-			label: 'Fruit',
-			children: [
-				{ id: 'apple', label: 'Apple' },
-				{ id: 'pear', label: 'Pear' },
-				{ id: 'mango', label: 'Mango' }
-			]
-		},
-		{
-			id: 'veg',
-			label: 'Vegetables',
-			children: [
-				{ id: 'carrot', label: 'Carrot' },
-				{ id: 'leek', label: 'Leek' }
-			]
-		}
+	const items = (names: string[]) => names.map(label => ({ id: label, label }));
+	const bags: TreeNode[] = [
+		{ id: 'need', label: "Things we’ll need", children: items(essentials) },
+		{ id: 'dad', label: 'Things Dad insists on', children: [
+			...items(dad),
+			{ id: 'case', label: 'Toolbox', children: [
+				{ id: 'tin', label: 'Biscuit tin', children: [
+					{ id: 'pocket', label: 'Tiny envelope', children: items(['Spare key to the toolbox']) }
+				] }
+			] }
+		] }
 	];
-
-	// Bindable selection for the checkbox demo + a live readout strip.
-	let selected = $state(new Set<string>(['apple']));
-	const selectedList = $derived([...selected].sort().join(', ') || '—');
-
-	let lastEvent = $state('—');
-	function logSelect(id: string, state: boolean) {
-		lastEvent = `${id} → ${state ? 'on' : 'off'}`;
-	}
-
-	const codeExplanation =
-		'TreeView follows the WAI-ARIA tree pattern: a role=tree container, role=treeitem rows, and role=group child lists, with a single roving tabindex so the whole widget is one Tab stop. Rendering is a self-referencing Svelte 5 snippet, so arbitrary depth needs no child component. The keyboard model walks a derived "visible order" flattening (depth-first, skipping collapsed subtrees) so Up/Down are a single index step. Tri-state checkboxes store only checked leaf ids; every branch state — checked, unchecked, indeterminate — is derived from its descendants, so parent and child can never drift apart.';
+	let expanded = $state.raw(new Set(['need']));
+	let selected = $state.raw(new Set([...essentials.slice(0, 4), ...dad, 'Spare key to the toolbox']));
+	const needed = $derived(essentials.filter(id => selected.has(id)).length);
+	const codeExplanation = 'The list stores only the items you pack. A branch gets a tick when everything inside is packed and a dash when only some things are packed. Closing a branch keeps all your choices.';
 </script>
 
 <svelte:head>
@@ -81,53 +33,20 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Theme-aware', 'Keyboard', 'WAI-ARIA tree']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Keyboard', 'Checkboxes']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="tv-demo">
-			<section>
-				<h3>File explorer</h3>
-				<p class="note">
-					A plain tree. Click a folder to toggle it, or focus a row and use the arrow keys:
-					Right opens / descends, Left collapses / ascends, Up/Down move, Home/End jump.
-				</p>
-				<div class="tv-stage">
-					<TreeView nodes={fileTree} label="Project files" />
+		<section class="packing">
+			<h3>Will it all fit in the boot?</h3>
+			<p>Tick a row to pack everything inside. Tap the arrow beside Dad’s list to see what he needs for two nights away.</p>
+			<div class="bag">
+				<div class="counts" role="status">
+					<span>Essentials <strong>{needed} of 6</strong></span>
+					<span>Dad’s extras <strong>{selected.size - needed} of 19</strong></span>
 				</div>
-			</section>
-
-			<section>
-				<h3>Fully expanded on mount</h3>
-				<p class="note">
-					Pass <code>defaultExpandAll</code> to open every branch on first render.
-				</p>
-				<div class="tv-stage">
-					<TreeView nodes={fileTree} defaultExpandAll label="Project files, expanded" />
-				</div>
-			</section>
-
-			<section>
-				<h3>Tri-state checkboxes</h3>
-				<p class="note">
-					With <code>checkboxes</code>, ticking a branch checks every leaf beneath it; ticking
-					some children leaves the parent indeterminate. Selected leaves:
-					<code>{selectedList}</code> · Last event: <code>{lastEvent}</code>
-				</p>
-				<div class="tv-stage">
-					<TreeView
-						nodes={categories}
-						checkboxes
-						bind:selected
-						defaultExpandAll
-						onselect={logSelect}
-						label="Categories"
-					/>
-				</div>
-			</section>
-		</div>
+				<TreeView nodes={bags} checkboxes bind:expanded bind:selected label="Holiday packing list" />
+			</div>
+			<p>Use the arrow keys to explore, type a letter to jump to a name, or press Space to pack it.</p>
+		</section>
 	{/snippet}
 
 	{#snippet api()}
@@ -181,7 +100,7 @@
 					<td><code>onselect</code></td>
 					<td><code>(id, state) =&gt; void</code></td>
 					<td>—</td>
-					<td>Fires when a node is activated (toggle or check).</td>
+					<td>Reports a tick change or a plain leaf choice. Use expanded for open branches.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -189,36 +108,18 @@
 </ComponentPageShell>
 
 <style>
-	.tv-demo {
-		display: grid;
-		gap: 2rem;
+	.packing { width: min(100%, 34rem); margin: auto; color: var(--fg-1); }
+	h3 { margin: 0; font-size: clamp(1.35rem, 4vw, 2rem); line-height: 1.2; }
+	p { color: var(--fg-2); margin: 0.8rem 0; text-wrap: pretty; }
+	.bag { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+	.counts {
+		display: flex;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		padding: 0.75rem;
+		background: light-dark(#e2f3ef, #173b39);
+		color: light-dark(#12443c, #b0f7e1);
 	}
-
-	.tv-demo h3 {
-		font-size: 0.95rem;
-		margin: 0 0 0.45rem;
-		color: var(--fg-1);
-	}
-
-	.note {
-		margin: 0 0 0.85rem;
-		color: var(--fg-2);
-		font-size: 0.88rem;
-		line-height: 1.5;
-	}
-
-	.note code {
-		background: var(--surface-2, var(--surface));
-		padding: 0.1rem 0.35rem;
-		border-radius: 0.25rem;
-		font-size: 0.875em;
-	}
-
-	.tv-stage {
-		border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
-		border-radius: 0.6rem;
-		padding: 0.6rem;
-		max-width: 22rem;
-		background: var(--surface-2, var(--surface));
-	}
+	strong { display: block; font-size: 1.25rem; }
 </style>

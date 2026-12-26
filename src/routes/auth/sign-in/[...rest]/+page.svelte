@@ -84,9 +84,11 @@
 				</button>
 			</form>
 
-			<p class="switch-link">
-				Need an account? <a href="/auth/sign-up?redirect_url={encodeURIComponent(redirectUrl)}">Sign up</a>
-			</p>
+			{#if data.isSignUpOpen}
+				<p class="switch-link">
+					Need an account? <a href="/auth/sign-up?redirect_url={encodeURIComponent(redirectUrl)}">Sign up</a>
+				</p>
+			{/if}
 		{:else}
 			<div class="not-configured">
 					<p>Better Auth needs <code>DATABASE_URL</code>, <code>BETTER_AUTH_SECRET</code>, and <code>BETTER_AUTH_URL</code> before sign-in is available.</p>
@@ -98,26 +100,31 @@
 
 <style>
 	.auth-page {
+		color-scheme: light dark;
 		min-height: calc(100vh - 200px);
 		display: grid;
 		place-items: center;
 		padding: 2rem;
-		background: #f7fafc;
+		background: light-dark(#f7fafc, #0f172a);
 	}
+	:global([data-theme='light']) .auth-page { color-scheme: light; }
+	:global([data-theme='dark']) .auth-page { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .auth-page { color-scheme: light; }
+
 
 	.auth-card {
 		width: min(100%, 28rem);
 		padding: 2rem;
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
-		box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+		box-shadow: 0 12px 30px light-dark(rgba(15, 23, 42, 0.08), rgba(0, 0, 0, 0.35));
 	}
 
 	h1 {
 		margin: 0 0 1.5rem;
 		font-size: 1.75rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 		form {
@@ -132,9 +139,9 @@
 			gap: 1rem;
 			padding: 1rem;
 			margin-bottom: 1rem;
-			border: 1px solid #bfdbfe;
+			border: 1px solid light-dark(#bfdbfe, rgba(96, 165, 250, 0.35));
 			border-radius: 0.5rem;
-			background: #eff6ff;
+			background: light-dark(#eff6ff, rgba(37, 99, 235, 0.18));
 		}
 
 		.demo-card h2,
@@ -144,12 +151,12 @@
 
 		.demo-card h2 {
 			font-size: 0.9375rem;
-			color: #1e3a8a;
+			color: light-dark(#1e3a8a, #bfdbfe);
 		}
 
 		.demo-card p {
 			margin-top: 0.25rem;
-			color: #1d4ed8;
+			color: light-dark(#1d4ed8, #cbd5e1);
 			font-size: 0.875rem;
 		}
 
@@ -157,13 +164,15 @@
 		display: grid;
 		gap: 0.375rem;
 		font-weight: 600;
-		color: #374151;
+		color: light-dark(#374151, #f8fafc);
 	}
 
 	input {
+		background: light-dark(#ffffff, #0f172a);
+		color: light-dark(#111827, #f8fafc);
 		width: 100%;
 		padding: 0.75rem 0.875rem;
-		border: 1px solid #d1d5db;
+		border: 1px solid light-dark(#d1d5db, #334155);
 		border-radius: 0.5rem;
 		font: inherit;
 	}
@@ -177,7 +186,7 @@
 		padding: 0.75rem 1rem;
 		border: 0;
 		border-radius: 0.5rem;
-		background: #007aff;
+		background: #0062cc;
 		color: #ffffff;
 		font: inherit;
 		font-weight: 700;
@@ -196,19 +205,23 @@
 
 	.error {
 		margin: 0;
-		color: #b91c1c;
+		color: light-dark(#b91c1c, #fca5a5);
 		font-size: 0.875rem;
+	}
+
+	code {
+		color: light-dark(#1e3a8a, #bfdbfe);
 	}
 
 	.switch-link,
 	.not-configured {
 		margin: 1rem 0 0;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.switch-link a,
 	.not-configured a {
-		color: #007aff;
+		color: light-dark(#0062cc, #60a5fa);
 		font-weight: 700;
 	}
 
@@ -228,45 +241,4 @@
 		}
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.auth-page {
-			background: #0f172a;
-		}
-
-		.auth-card {
-			background: #111827;
-			border-color: #334155;
-			box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-		}
-
-		h1,
-		label {
-			color: #f8fafc;
-		}
-
-		input {
-			background: #0f172a;
-			border-color: #334155;
-			color: #f8fafc;
-		}
-
-		.demo-card {
-			background: rgba(37, 99, 235, 0.18);
-			border-color: rgba(96, 165, 250, 0.35);
-		}
-
-		.demo-card h2 {
-			color: #bfdbfe;
-		}
-
-		.demo-card p,
-		.switch-link,
-		.not-configured {
-			color: #cbd5e1;
-		}
-
-		code {
-			color: #bfdbfe;
-		}
-	}
 </style>

@@ -1,9 +1,15 @@
+<!--
+  RadioGroup: pick one option from a few. The radios are the browser's own, so keyboard arrows,
+  touch and screen readers just work.
+  Use: <RadioGroup name="bed" label="Bed" bind:value={bed} options={[{ value: 'a', label: 'A' }]} />
+-->
 <script lang="ts">
 	import FormField from './FormField.svelte';
-	import type { RadioGroupProps } from '$lib/types';
+	import type { RadioGroupProps } from './types';
 
 	let {
 		name,
+		id,
 		label,
 		value = $bindable(''),
 		options,
@@ -18,215 +24,127 @@
 		oninput
 	}: RadioGroupProps = $props();
 
-	/**
-	 * Generate IDs for aria associations
-	 */
-	let groupId = $derived(`radio-group-${name}`);
-	let helpId = $derived(`${name}-help`);
-	let errorId = $derived(`${name}-error`);
-
-	/**
-	 * Determine if field has error state for styling
-	 */
+	const uid = $props.id();
+	let groupId = $derived(id ?? `radio-group-${uid}`);
+	let helpId = $derived(`${groupId}-help`);
+	let errorId = $derived(`${groupId}-error`);
+	let labelId = $derived(`${groupId}-label`);
 	let hasError = $derived(touched && !!error);
 
-	/**
-	 * Handle radio selection changes
-	 * Updates bound value and triggers optional callback
-	 */
-	function handleChange(optionValue: string | number) {
-		if (disabled || readonly) return;
-		value = String(optionValue);
-		oninput?.(value);
+	// Browsers ignore `readonly` on radios, so a read-only group is turned off and a hidden
+	// input sends the chosen value.
+	let off = $derived(disabled || readonly);
+
+	const rows = $derived(
+		options.map((option, index) => ({
+			option,
+			optionId: `${groupId}-${index}`,
+			isDisabled: off || option.disabled
+		}))
+	);
+
+	// `blur` does not travel up from the boxes inside, `focusout` does. Only report when focus has
+	// left the whole group, not when it moves from one option to the next.
+	function leftGroup(e: FocusEvent) {
+		if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) onblur?.();
 	}
 
-	/**
-	 * Handle blur event on radio group
-	 * Marks field as touched and triggers optional callback
-	 */
-	function handleBlur() {
-		onblur?.();
-	}
+	// Where the group started, so a form's reset button puts it back there. Svelte sends `null`
+	// when reset clears the radios.
+	const start = value;
+	const group = {
+		get picked() {
+			return String(value);
+		},
+		set picked(next: string | null) {
+			value = next ?? start;
+		}
+	};
 </script>
 
-<FormField {name} {label} {required} {error} {touched} {helpText}>
+<FormField id={groupId} group {label} {required} {error} {touched} {helpText}>
 	<div
 		role="radiogroup"
 		id={groupId}
-		class="radio-group"
-		class:horizontal={orientation === 'horizontal'}
-		class:vertical={orientation === 'vertical'}
-		class:error={hasError}
+		class={[
+			'radio-group',
+			{
+				horizontal: orientation === 'horizontal',
+				vertical: orientation === 'vertical',
+				error: hasError
+			}
+		]}
+		aria-labelledby={labelId}
 		aria-invalid={hasError}
 		aria-describedby={helpText ? helpId : undefined}
 		aria-errormessage={hasError ? errorId : undefined}
 		aria-required={required}
-		onblur={handleBlur}
+		onfocusout={leftGroup}
 	>
-		{#each options as option, index (option.value)}
-			{@const optionId = `${name}-${index}`}
-			{@const isDisabled = disabled || option.disabled}
-			{@const isChecked = String(value) === String(option.value)}
-
-			<label class="radio-option" class:disabled={isDisabled} class:readonly={readonly}>
+		{#each rows as { option, optionId, isDisabled } (option.value)}
+			<label class={['radio-option', { off: isDisabled }]}>
 				<input
 					type="radio"
 					id={optionId}
-					{name}
-					value={option.value}
-					checked={isChecked}
+					name={readonly ? undefined : name}
+					value={String(option.value)}
+					defaultChecked={String(option.value) === String(start)}
+					bind:group={group.picked}
+					{required}
 					disabled={isDisabled}
-					readonly={readonly}
 					class="radio-input"
-					onchange={() => handleChange(option.value)}
+					onchange={() => oninput?.(value)}
 				/>
-				<span class="radio-custom" aria-hidden="true"></span>
 				<span class="radio-label">{option.label}</span>
 			</label>
 		{/each}
+		{#if readonly && !disabled && value !== ''}
+			<input type="hidden" {name} {value} />
+		{/if}
 	</div>
 </FormField>
 
 <style>
-	/**
-	 * Radio Group Styles
-	 * Provides consistent styling for radio button groups with custom radio indicators
-	 */
-
+	/* Each row is the button, at least 44px tall. The radio is the browser's own, drawn in the
+	   page's accent colour. */
 	.radio-group {
 		display: flex;
-		gap: 0.75rem;
-	}
-
-	.radio-group.vertical {
 		flex-direction: column;
 	}
-
 	.radio-group.horizontal {
 		flex-direction: row;
 		flex-wrap: wrap;
+		column-gap: 1.5rem;
 	}
-
-	/* Radio Option Container */
 	.radio-option {
 		display: flex;
 		align-items: center;
-		gap: 0.625rem;
+		gap: 0.75rem;
+		min-block-size: 2.75rem;
 		cursor: pointer;
-		user-select: none;
-		position: relative;
-		padding: 0.5rem 0;
 	}
-
-	.radio-option.disabled {
-		opacity: 0.5;
+	.radio-option.off {
+		opacity: 0.6;
 		cursor: not-allowed;
 	}
-
-	.radio-option.readonly {
-		cursor: default;
-		pointer-events: none;
-	}
-
-	/* Hide native radio input */
 	.radio-input {
-		position: absolute;
-		opacity: 0;
-		width: 0;
-		height: 0;
-		pointer-events: none;
+		flex: none;
+		inline-size: 1.375rem;
+		block-size: 1.375rem;
+		margin: 0;
+		accent-color: var(--ff-focus, #146ef5);
+		cursor: inherit;
 	}
-
-	/* Custom radio indicator */
-	.radio-custom {
-		position: relative;
-		width: 1.25rem;
-		height: 1.25rem;
-		border: 2px solid #cbd5e0;
-		border-radius: 50%;
-		background-color: #ffffff;
-		transition: all 0.15s ease-in-out;
-		flex-shrink: 0;
+	.radio-input:focus-visible {
+		outline: 2px solid var(--ff-focus, #146ef5);
+		outline-offset: 2px;
 	}
-
-	/* Radio label text */
+	.radio-group.error .radio-input {
+		outline: 2px solid var(--ff-error, #dc2626);
+		outline-offset: 2px;
+	}
 	.radio-label {
-		font-size: 0.9375rem;
-		line-height: 1.5;
-		color: #1a202c;
-	}
-
-	/* Hover state */
-	.radio-option:not(.disabled):not(.readonly):hover .radio-custom {
-		border-color: #146ef5;
-	}
-
-	/* Focus state */
-	.radio-input:focus-visible + .radio-custom {
-		border-color: #146ef5;
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.1);
-	}
-
-	/* Checked state */
-	.radio-input:checked + .radio-custom {
-		border-color: #146ef5;
-		background-color: #146ef5;
-	}
-
-	/* Checked indicator (inner dot) */
-	.radio-input:checked + .radio-custom::after {
-		content: '';
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		width: 0.5rem;
-		height: 0.5rem;
-		border-radius: 50%;
-		background-color: #ffffff;
-	}
-
-	/* Error state */
-	.radio-group.error .radio-custom {
-		border-color: #dc2626;
-	}
-
-	.radio-group.error .radio-input:checked + .radio-custom {
-		border-color: #dc2626;
-		background-color: #dc2626;
-	}
-
-	/* Disabled checked state */
-	.radio-option.disabled .radio-input:checked + .radio-custom {
-		background-color: #a0aec0;
-		border-color: #a0aec0;
-	}
-
-	/* Responsive adjustments */
-	@media (max-width: 640px) {
-		.radio-group {
-			gap: 0.5rem;
-		}
-
-		.radio-option {
-			gap: 0.5rem;
-			padding: 0.375rem 0;
-		}
-
-		.radio-custom {
-			width: 1.125rem;
-			height: 1.125rem;
-		}
-
-		.radio-label {
-			font-size: 0.875rem;
-		}
-
-		/* Force vertical on mobile for horizontal groups */
-		.radio-group.horizontal {
-			flex-direction: column;
-		}
+		font-size: 1rem;
+		line-height: 1.4;
 	}
 </style>
-
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

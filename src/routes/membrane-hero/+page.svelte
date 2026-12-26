@@ -1,178 +1,71 @@
 <script lang="ts">
-	import MembraneHero from '$lib/components/MembraneHero/MembraneHero.svelte';
-	import type { MembranePalette } from '$lib/components/MembraneHero/types';
+	import MembraneHero from '$lib/components/MembraneHero.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
-
 	const shell = catalogShellPropsForSlug('/membrane-hero')!;
-
-	const palettes: MembranePalette[] = ['aurora', 'sunset', 'polar'];
-	const moods: Record<MembranePalette, string> = {
-		aurora: 'teal → violet → amber',
-		sunset: 'rose → amber → indigo',
-		polar: 'slate → sky → cyan'
-	};
-
-	const usageSnippet = `<script>
-  import MembraneHero from '$lib/components/MembraneHero/MembraneHero.svelte';
-</${'script'}>
-
-<MembraneHero
-  palette="aurora"
-  eyebrow="Now in beta"
-  headline="A new kind of canvas"
-  subhead="Hand-crafted Svelte 5 primitives. Zero runtime cost."
-  primaryCta="Start building"
-  secondaryCta="See the docs"
-/>`;
-
-	const codeExplanation =
-		'MembraneHero stacks a CSS conic-gradient base under an inline SVG <feTurbulence> + <feDisplacementMap> filter. SMIL animates the turbulence baseFrequency so the surface ripples like a fluid film. A Lissajous focal dot, per-glyph headline deal-in, and three palette presets layer on top. Reduced motion freezes the turbulence, drops the dot loop, and disables the deal-in.';
 </script>
 
 <svelte:head>
 	<title>MembraneHero — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Warped-fluid-mesh full-bleed editorial hero with SVG displacement, Lissajous focal dot, per-glyph deal-in, and three palette presets."
-	/>
+	<meta name="description" content="Press the wallpaper. Something presses back." />
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'SVG filter', 'Editorial', 'Reduced-motion safe']}
-	{usageSnippet}
-	{codeExplanation}
+	tags={['Svelte 5', 'CSS', 'Touch']}
+	codeExplanation="The wallpaper is a button. The wallpaper swells under the mouse. Press with a finger, Enter or Space and a little shape pushes back. The heading and link sit outside the button."
 >
 	{#snippet demo()}
-		<div class="mh-stack">
-			{#each palettes as p (p)}
-				<div class="mh-frame">
-					<div class="mh-label">
-						<span class="mh-label__name">{p}</span>
-						<span class="mh-label__mood">{moods[p]}</span>
-					</div>
-					{#if p === 'aurora'}
-						<MembraneHero
-							palette={p}
-							eyebrow="Now in beta"
-							headline="A new kind of canvas"
-							subhead="Hand-crafted Svelte 5 primitives. Zero runtime cost. Every animation respects prefers-reduced-motion."
-							primaryCta="Start building"
-							secondaryCta="See the docs"
-						/>
-					{:else if p === 'sunset'}
-						<MembraneHero
-							palette={p}
-							eyebrow="Launch week"
-							headline="Ship a story, not a stack"
-							subhead="Editorial layouts for product launches, season campaigns, and announcement pages."
-							primaryCta="Read the launch"
-							secondaryCta="Browse archives"
-						/>
-					{:else}
-						<MembraneHero
-							palette={p}
-							eyebrow="Field notes"
-							headline="Quiet light, deep focus"
-							subhead="A composition palette for documentation sites, technical journals, and quiet brand pages."
-							primaryCta="Read the journal"
-							secondaryCta="Subscribe"
-						/>
-					{/if}
-				</div>
-			{/each}
-		</div>
-	{/snippet}
-
-	{#snippet api()}
-		<table>
-			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr>
-					<td><code>palette</code></td>
-					<td><code>'aurora' | 'sunset' | 'polar'</code></td>
-					<td><code>'aurora'</code></td>
-					<td>Named gradient + accent preset.</td>
-				</tr>
-				<tr>
-					<td><code>eyebrow</code></td>
-					<td><code>string</code></td>
-					<td><code>'Now in beta'</code></td>
-					<td>Small uppercased pill above the headline.</td>
-				</tr>
-				<tr>
-					<td><code>headline</code></td>
-					<td><code>string</code></td>
-					<td><code>'A new kind of canvas'</code></td>
-					<td>Hero headline, animated per-glyph.</td>
-				</tr>
-				<tr>
-					<td><code>subhead</code></td>
-					<td><code>string</code></td>
-					<td><code>'Hand-crafted primitives, zero runtime cost.'</code></td>
-					<td>Supporting copy under the headline.</td>
-				</tr>
-				<tr>
-					<td><code>primaryCta</code> / <code>secondaryCta</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>Anchor labels for the two CTAs.</td>
-				</tr>
-				<tr>
-					<td><code>primaryHref</code> / <code>secondaryHref</code></td>
-					<td><code>string</code></td>
-					<td><code>'#'</code></td>
-					<td>Anchor targets.</td>
-				</tr>
-				<tr>
-					<td><code>showDot</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Show or hide the Lissajous focal dot.</td>
-				</tr>
-			</tbody>
-		</table>
+		<MembraneHero label="Press the wallpaper">
+			<p class="mh-sign">House rules · No. 9</p>
+			<h1>Please do not feed the wallpaper.</h1>
+			<p>Pickle’s behind it. He says there’s been no tea.</p>
+			<a href="/calendarheatmap">Check Pickle’s diary →</a>
+			{#snippet behind()}
+				<svg viewBox="0 0 100 100" width="72" height="72" fill="currentColor" aria-hidden="true">
+					<ellipse cx="18" cy="40" rx="10" ry="15" transform="rotate(-26 18 40)" />
+					<ellipse cx="38" cy="22" rx="10" ry="15" transform="rotate(-10 38 22)" />
+					<ellipse cx="62" cy="22" rx="10" ry="15" transform="rotate(10 62 22)" />
+					<ellipse cx="82" cy="40" rx="10" ry="15" transform="rotate(26 82 40)" />
+					<path d="M50 44C33 44 12 75 23 85S40 84 50 84S68 95 77 85S67 44 50 44" />
+				</svg>
+			{/snippet}
+		</MembraneHero>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.mh-stack {
-		display: grid;
-		gap: 1.5rem;
-	}
-	.mh-frame {
-		border-radius: var(--r-2);
-		overflow: hidden;
-		border: 1px solid var(--border);
-	}
-	.mh-label {
-		display: flex;
-		gap: 0.75rem;
-		align-items: baseline;
-		padding: 0.6rem 1rem;
-		font-size: 0.78rem;
+	.mh-sign {
+		color: #ffda82;
 		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: var(--fg-2);
-		background: var(--surface);
-		border-bottom: 1px solid var(--border);
-	}
-	.mh-label__name {
+		letter-spacing: 0.16em;
 		font-weight: 700;
-		color: var(--fg-1);
+		font-size: 0.8rem;
 	}
-	.mh-label__mood {
-		text-transform: none;
-		letter-spacing: 0;
-		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-		font-size: 0.75rem;
+	h1 {
+		font:
+			bold clamp(1.8rem, 8cqi, 4.6rem)/1.02 Georgia,
+			serif;
+		max-width: 16ch;
+		margin: 0.35em auto;
+		letter-spacing: -0.035em;
+		text-wrap: balance;
+	}
+	p {
+		margin: auto;
+		max-width: 39ch;
+		line-height: 1.5;
+	}
+	a {
+		display: inline-block;
+		color: #ffda82;
+		text-decoration: underline;
+		text-underline-offset: 0.22em;
+		padding: 0.75rem 0;
+	}
+	svg {
+		color: #ffeab0;
+		rotate: -14deg;
+		filter: drop-shadow(0 3px 4px #003335);
 	}
 </style>

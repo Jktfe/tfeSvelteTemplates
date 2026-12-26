@@ -1,9 +1,14 @@
+<!--
+  RangeField: a slider with optional min/max labels and a live value. The slider is the browser's own.
+  Use: <RangeField name="volume" label="Volume" bind:value={volume} min={0} max={100} />
+-->
 <script lang="ts">
 	import FormField from './FormField.svelte';
-	import type { RangeFieldProps } from '$lib/types';
+	import type { RangeFieldProps } from './types';
 
 	let {
 		name,
+		id,
 		label,
 		value = $bindable(0),
 		helpText = '',
@@ -21,275 +26,137 @@
 		oninput
 	}: RangeFieldProps = $props();
 
-	/**
-	 * Generate IDs for aria associations
-	 */
-	let fieldId = $derived(`field-${name}`);
-	let helpId = $derived(`${name}-help`);
-	let errorId = $derived(`${name}-error`);
+	// Every instance gets its own id prefix from Svelte, so two forms with the
+	// same field names on one page never share ids. `name` stays the form
+	// submission key; pass `id` only when something outside needs to target
+	// the control (e.g. a skip link or an external <label for>).
+	const uid = $props.id();
+
+
+	let fieldId = $derived(id ?? `field-${uid}`);
+	let helpId = $derived(`${fieldId}-help`);
+	let errorId = $derived(`${fieldId}-error`);
 
 	/**
 	 * Determine if field has error state for styling
 	 */
 	let hasError = $derived(touched && !!error);
 
-	/**
-	 * Calculate percentage for visual indicator
-	 */
-	let percentage = $derived(((value - min) / (max - min)) * 100);
+	// Browsers ignore `readonly` on sliders, so a read-only slider is switched off and
+	// a hidden input sends its value instead.
+	let off = $derived(disabled || readonly);
 
-	/**
-	 * Handle input changes
-	 * Updates bound value and triggers optional callback
-	 */
-	function handleInput(e: Event) {
-		const target = e.target as HTMLInputElement;
-		value = parseFloat(target.value);
+	// Where the field started, so a form's reset button puts it back there.
+	const start = value;
+
+	// A finger moves the slider as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put the slider back where it was.
+	let landedAt = 0;
+
+	function putBack() {
+		if (value === landedAt) return;
+		value = landedAt;
 		oninput?.(value);
-	}
-
-	/**
-	 * Handle blur event
-	 * Marks field as touched and triggers optional callback
-	 */
-	function handleBlur() {
-		onblur?.();
 	}
 </script>
 
-<FormField {name} {label} {required} {error} {touched} {helpText}>
+<FormField id={fieldId} {label} {required} {error} {touched} {helpText}>
 	<div class="range-field-container">
-		<!-- Min/Max Labels -->
 		{#if showMinMax}
 			<div class="range-labels">
-				<span class="range-label-min">{min}</span>
-				<span class="range-label-max">{max}</span>
+				<span>{min}</span>
+				<span>{max}</span>
 			</div>
 		{/if}
 
-		<!-- Range Input with Custom Styling -->
 		<div class="range-input-wrapper">
+			<!-- The browser's own slider: keyboard, touch and screen readers all come for free. -->
 			<input
 				type="range"
 				id={fieldId}
-				{name}
-				{value}
+				name={readonly ? undefined : name}
+				bind:value
+				defaultValue={start}
 				{min}
 				{max}
 				{step}
 				{required}
-				{disabled}
-				readonly={readonly}
+				disabled={off}
 				class="range-input"
-				class:error={hasError}
-				style="--range-percentage: {percentage}%"
 				aria-invalid={hasError}
 				aria-describedby={helpText ? helpId : undefined}
 				aria-errormessage={hasError ? errorId : undefined}
-				aria-valuemin={min}
-				aria-valuemax={max}
-				aria-valuenow={value}
-				oninput={handleInput}
-				onblur={handleBlur}
+				oninput={() => oninput?.(value)}
+				onpointerdown={() => (landedAt = value)}
+				onpointercancel={putBack}
+				onblur={() => onblur?.()}
 			/>
+			{#if readonly && !disabled}
+				<input type="hidden" {name} {value} />
+			{/if}
 
-			<!-- Current Value Display -->
 			{#if showValue}
-				<div class="range-value" aria-live="polite" aria-atomic="true">
-					{value}
-				</div>
+				<!-- Not an <output>: Safari swaps the words in those when a form resets, and Svelte loses track of them. -->
+				<span class="range-value">{value}</span>
 			{/if}
 		</div>
 	</div>
 </FormField>
 
 <style>
-	/**
-	 * Range Field Styles
-	 * Provides custom styling for range slider with visual feedback
-	 */
-
 	.range-field-container {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		gap: 0.25rem;
 	}
 
 	.range-labels {
 		display: flex;
 		justify-content: space-between;
 		font-size: 0.8125rem;
-		color: #6b7280;
+		color: var(--ff-muted, inherit);
 	}
 
 	.range-input-wrapper {
-		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 1rem;
 	}
 
-	/* Range Input */
+	/* 44px tall so a thumb is easy to land on; the browser draws the track and thumb. */
 	.range-input {
 		flex: 1;
-		height: 0.5rem;
-		-webkit-appearance: none;
-		appearance: none;
-		background: transparent;
-		outline: none;
+		min-inline-size: 0;
+		block-size: 2.75rem;
+		margin: 0;
+		accent-color: var(--ff-focus, #146ef5);
 		cursor: pointer;
 	}
 
-	/* Track (Webkit/Blink) */
-	.range-input::-webkit-slider-runnable-track {
-		width: 100%;
-		height: 0.5rem;
-		background: linear-gradient(
-				to right,
-				#146ef5 0%,
-				#146ef5 var(--range-percentage),
-				#e2e8f0 var(--range-percentage),
-				#e2e8f0 100%
-			);
-		border-radius: 0.25rem;
-		transition: background 0.15s ease;
+	.range-input:focus-visible {
+		outline: 2px solid var(--ff-focus, #146ef5);
+		outline-offset: 2px;
 	}
 
-	/* Track (Firefox) */
-	.range-input::-moz-range-track {
-		width: 100%;
-		height: 0.5rem;
-		background: #e2e8f0;
-		border-radius: 0.25rem;
+	.range-input[aria-invalid='true'] {
+		accent-color: var(--ff-error, #dc2626);
 	}
 
-	/* Progress (Firefox) */
-	.range-input::-moz-range-progress {
-		height: 0.5rem;
-		background: #146ef5;
-		border-radius: 0.25rem;
-	}
-
-	/* Thumb (Webkit/Blink) */
-	.range-input::-webkit-slider-thumb {
-		-webkit-appearance: none;
-		appearance: none;
-		width: 1.25rem;
-		height: 1.25rem;
-		background: #146ef5;
-		border: 2px solid #ffffff;
-		border-radius: 50%;
-		cursor: pointer;
-		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-		transition: all 0.15s ease;
-	}
-
-	/* Thumb (Firefox) */
-	.range-input::-moz-range-thumb {
-		width: 1.25rem;
-		height: 1.25rem;
-		background: #146ef5;
-		border: 2px solid #ffffff;
-		border-radius: 50%;
-		cursor: pointer;
-		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-		transition: all 0.15s ease;
-	}
-
-	/* Hover State */
-	.range-input:not(:disabled):hover::-webkit-slider-thumb {
-		background: #0c5dd6;
-		transform: scale(1.1);
-	}
-
-	.range-input:not(:disabled):hover::-moz-range-thumb {
-		background: #0c5dd6;
-		transform: scale(1.1);
-	}
-
-	/* Focus State */
-	.range-input:focus-visible::-webkit-slider-thumb {
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.3);
-	}
-
-	.range-input:focus-visible::-moz-range-thumb {
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.3);
-	}
-
-	/* Error State */
-	.range-input.error::-webkit-slider-runnable-track {
-		background: linear-gradient(
-				to right,
-				#dc2626 0%,
-				#dc2626 var(--range-percentage),
-				#fee2e2 var(--range-percentage),
-				#fee2e2 100%
-			);
-	}
-
-	.range-input.error::-moz-range-progress {
-		background: #dc2626;
-	}
-
-	.range-input.error::-webkit-slider-thumb {
-		background: #dc2626;
-	}
-
-	.range-input.error::-moz-range-thumb {
-		background: #dc2626;
-	}
-
-	/* Disabled State */
 	.range-input:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
 
-	.range-input:disabled::-webkit-slider-thumb {
-		cursor: not-allowed;
-		background: #a0aec0;
-	}
-
-	.range-input:disabled::-moz-range-thumb {
-		cursor: not-allowed;
-		background: #a0aec0;
-	}
-
-	/* Current Value Display */
 	.range-value {
-		min-width: 3rem;
+		min-inline-size: 3rem;
 		padding: 0.375rem 0.75rem;
 		font-size: 0.875rem;
 		font-weight: 500;
-		color: #1a202c;
-		background-color: #f7fafc;
-		border: 1px solid #e2e8f0;
+		font-variant-numeric: tabular-nums;
+		color: var(--ff-text, inherit);
+		background-color: var(--ff-box-quiet, transparent);
+		border: 1px solid var(--ff-line, currentColor);
 		border-radius: 0.375rem;
 		text-align: center;
 	}
-
-	/* Responsive adjustments */
-	@media (max-width: 640px) {
-		.range-labels {
-			font-size: 0.75rem;
-		}
-
-		.range-input::-webkit-slider-thumb {
-			width: 1.125rem;
-			height: 1.125rem;
-		}
-
-		.range-input::-moz-range-thumb {
-			width: 1.125rem;
-			height: 1.125rem;
-		}
-
-		.range-value {
-			min-width: 2.5rem;
-			padding: 0.25rem 0.5rem;
-			font-size: 0.8125rem;
-		}
-	}
 </style>
-
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

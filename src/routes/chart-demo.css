@@ -1,0 +1,59 @@
+.chart-story {
+	width: min(100%, 46rem);
+	margin-inline: auto;
+	color: var(--fg-1);
+	text-align: center;
+}
+
+.chart-story h3 {
+	margin: 0;
+	font-size: clamp(1.35rem, 4vw, 2rem);
+	line-height: 1.15;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+.chart-story p {
+	margin: 0.65rem auto 1rem;
+	max-width: 48ch;
+	text-wrap: pretty;
+	color: var(--fg-2);
+}
+
+.chart-story .choices {
+	display: flex;
+	justify-content: center;
+	gap: 0.4rem;
+	flex-wrap: wrap;
+	margin-block: 1rem;
+}
+
+.chart-story .choices button {
+	padding: 0.55rem 0.8rem;
+	min-height: 44px;
+	border: 1px solid var(--border);
+	border-radius: 2em;
+	background: var(--surface);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.chart-story .choices button[aria-pressed='true'] {
+	background: var(--accent);
+	color: var(--accent-on);
+	border-color: transparent;
+	font-weight: 700;
+}
+
+.chart-story .choices button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 3px;
+}
+
+/* Let the demo panel show through without changing the standalone charts. */
+.cp-demo__shell .chart-story .bar-chart,
+.cp-demo__shell .chart-story .lc,
+.cp-demo__shell .chart-story .donut {
+	background: transparent;
+}

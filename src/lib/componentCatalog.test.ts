@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	componentCatalogEntries,
@@ -16,12 +18,12 @@ describe('componentCatalog agent metadata', () => {
 	});
 
 	it('finds component entries by route path without query strings or trailing slashes', () => {
-		const entry = getCatalogEntryByHref('/topologycolorgrid/?preview=true');
+		const entry = getCatalogEntryByHref('/paintchart/?preview=true');
 
-		expect(entry?.item.name).toBe('TopologyColorGrid');
-		expect(entry?.item.dependencies).toEqual(['three', 'gsap']);
+		expect(entry?.item.name).toBe('PaintChart');
+		expect(entry?.item.dependencies).toEqual([]);
 		expect(entry?.item.themeSupport).toBe('dual');
-		expect(isCatalogComponentPath('/topologycolorgrid')).toBe(true);
+		expect(isCatalogComponentPath('/paintchart')).toBe(true);
 		expect(isCatalogComponentPath('/not-a-template')).toBe(false);
 	});
 
@@ -56,7 +58,7 @@ describe('componentCatalog agent metadata', () => {
 		expect(forms?.item.docs).toBe('src/lib/components/forms/Forms.md');
 		expect(forms?.item.relatedFiles).toContain('src/lib/components/forms/TextField.svelte');
 		expect(maps?.item.dependencies).toEqual(['leaflet', '@types/leaflet']);
-		expect(maps?.item.usage).toContain('MapLive');
+		expect(maps?.item.usage).toContain('MapMarkers');
 	});
 
 	it('keeps audit-priority rows explicit enough for agent copy prompts', () => {
@@ -64,12 +66,12 @@ describe('componentCatalog agent metadata', () => {
 			{ href: '/readingtoc', usage: 'ReadingTOC', hint: /anchor links/i },
 			{ href: '/holdtoconfirm', usage: 'HoldToConfirm', hint: /keyboard parity/i },
 			{ href: '/codeblock', usage: 'CodeBlock', hint: /tokenizer/i },
-			{ href: '/confettiburst', usage: 'ConfettiBurst', hint: /decorative canvas/i },
-			{ href: '/cardstack', usage: 'CardStack', hint: /loadCardsWithSource/i },
+			{ href: '/confettiburst', usage: 'ConfettiBurst', hint: /it is decoration/i },
+			{ href: '/cardstack', usage: 'CardStack', hint: /copy the component by itself/i },
 			{ href: '/expandingcard', usage: 'ExpandingCard', hint: /reduced motion/i },
-			{ href: '/magiccard', usage: 'MagicCard', hint: /pointer spotlight/i },
+			{ href: '/magiccard', usage: 'MagicCard', hint: /follows the pointer/i },
 			{ href: '/marquee', usage: 'Marquee', hint: /loadTestimonialsWithSource/i },
-			{ href: '/sankey', usage: 'ExpandableSankey', hint: /keyboard node expansion/i }
+			{ href: '/sankey', usage: 'ExpandableSankey', hint: /smallest amounts/i }
 		];
 
 		for (const row of priorityRows) {
@@ -88,17 +90,17 @@ describe('componentCatalog agent metadata', () => {
 		expect(entry?.item.source).toBe('src/lib/components/CardStackMotionFlip.svelte');
 		expect(entry?.item.demo).toBe('src/routes/cardstackmotionflip/+page.svelte');
 		expect(entry?.item.themeSupport).toBe('dual');
-		expect(entry?.item.agentHint).toMatch(/scoped/i);
+		expect(entry?.item.agentHint).toMatch(/dragging either way/i);
 	});
 
-	it('records the Sankey library dependency and honest accessibility limitation', () => {
+	it('records that the Sankey is one file with nothing to install', () => {
 		const entry = getCatalogEntryByHref('/sankey');
 
 		expect(entry?.item.source).toBe('src/lib/components/ExpandableSankey.svelte');
 		expect(entry?.item.docs).toBe('src/lib/components/Sankey.md');
-		expect(entry?.item.dependencies).toEqual(['@unovis/svelte', '@unovis/ts']);
+		expect(entry?.item.dependencies).toEqual([]);
+		expect(entry?.item.files).toEqual([]);
 		expect(entry?.item.themeSupport).toBe('dual');
-		expect(entry?.item.agentHint).toMatch(/not implemented yet/i);
 	});
 
 	it('promotes data-backed card and editor rows to source-aware metadata', () => {
@@ -107,25 +109,76 @@ describe('componentCatalog agent metadata', () => {
 
 		expect(expandingCard?.item.relatedFiles).toContain('src/lib/server/expandingCards.ts');
 		expect(expandingCard?.item.themeSupport).toBe('dual');
-		expect(expandingCard?.item.agentHint).toMatch(/bgColor values/i);
+		expect(expandingCard?.item.agentHint).toMatch(/bgColor/);
 		expect(editor?.item.source).toBe('src/lib/components/Editor.svelte');
 		expect(editor?.item.relatedFiles).toContain('src/lib/server/editorData.ts');
-		expect(editor?.item.usage).toContain("mode={editingItem ? 'edit' : 'create'}");
+		// The example must work on a fresh app with no server behind it: the
+		// saved entry stays on the page instead of being posted to an API route.
+		expect(editor?.item.usage).toContain('onSave={handleSave}');
+		expect(editor?.item.usage).toContain('saved.push(data)');
+		expect(editor?.item.usage).not.toContain('fetch(');
 	});
 
 	it('provides the metadata needed by the shared AgentPromptCopy block', () => {
-		const entry = getCatalogEntryByHref('/gsap-suite');
+		const entry = getCatalogEntryByHref('/portfolio-photographer');
 
 		expect(entry).toBeDefined();
-		expect(entry?.item.source).toBe('src/lib/components/GsapSplitTextHero.svelte');
-		expect(entry?.item.demo).toBe('src/routes/gsap-suite/+page.svelte');
-		expect(entry?.item.dependencies).toEqual(['gsap']);
-		expect(entry?.item.usage).toContain('<GsapSplitTextHero');
-		expect(entry?.item.relatedFiles).toContain('src/lib/components/GsapRevealSequence.svelte');
+		expect(entry?.item.source).toBe('src/lib/components/PortfolioPhotographer.svelte');
+		expect(entry?.item.demo).toBe('src/routes/portfolio-photographer/+page.svelte');
+		expect(entry?.item.dependencies).toEqual([]);
+		expect(entry?.item.usage).toContain('<PortfolioPhotographer');
+		expect(entry?.item.files).toContain('src/lib/components/Marquee.svelte');
 	});
 
 	it('labels light-only and dual theme support for the visual audit trail', () => {
 		expect(themeSupportLabel('light')).toBe('Light mode');
 		expect(themeSupportLabel('dual')).toBe('Light and dark mode');
+	});
+
+	it('points every entry at a real WebP screenshot in static/ComponentScreenshots', () => {
+		// Hand-drawn SVG placeholders slipped into the catalogue once, and every
+		// capture has since been converted to WebP — real WebP captures only.
+		const problems = componentCatalogEntries.flatMap(({ item }) => {
+			const issues: string[] = [];
+			if (!item.screenshot.startsWith('/ComponentScreenshots/')) {
+				issues.push(`${item.name}: screenshot outside /ComponentScreenshots (${item.screenshot})`);
+			}
+			if (!/\.webp$/i.test(item.screenshot)) {
+				issues.push(`${item.name}: screenshot must be a WebP capture, not ${item.screenshot}`);
+			}
+			if (!existsSync(resolve('static', `.${item.screenshot}`))) {
+				issues.push(`${item.name}: missing file static${item.screenshot}`);
+			}
+			return issues;
+		});
+
+		expect(problems).toEqual([]);
+	});
+
+	it('shelves Lightbox with the other media components', () => {
+		expect(getCatalogEntryByHref('/lightbox')?.category.name).toBe('Media & Portfolio');
+	});
+
+	it('imports every component its example uses, so the example works when pasted', () => {
+		const missing = componentCatalogEntries
+			.filter(({ item }) => item.source.endsWith('.svelte') && !item.source.includes('/routes/'))
+			.flatMap(({ item }) => {
+				const example = item.usage.replace(/<!--[\s\S]*?-->/g, '');
+				const script = example.match(/<script[\s\S]*?<\/script>/)?.[0] ?? '';
+				const used = [...example.replace(script, '').matchAll(/<([A-Z]\w*)/g)].map(([, name]) => name);
+				return [...new Set(used)]
+					.filter((name) => !new RegExp(`import [^;]*\\b${name}\\b`).test(script))
+					.map((name) => `${item.name}: ${name}`);
+			});
+
+		expect(missing).toEqual([]);
+	});
+
+	it('points every entry at a docs file that exists on disk', () => {
+		const missing = componentCatalogEntries
+			.filter(({ item }) => !existsSync(resolve(item.docs)))
+			.map(({ item }) => `${item.name}: ${item.docs}`);
+
+		expect(missing).toEqual([]);
 	});
 });

@@ -205,7 +205,7 @@ describe('BubblePacking', () => {
 		const { container } = render(BubblePacking, {
 			props: { data: sampleData }
 		});
-		const tooltip = container.querySelector('.tooltip');
+		const tooltip = container.querySelector('.tfe-bubble-tip');
 		expect(tooltip).not.toBeInTheDocument();
 	});
 
@@ -217,4 +217,27 @@ describe('BubblePacking', () => {
 		const focusableCircles = container.querySelectorAll('.bubble-circle[tabindex="0"]');
 		expect(focusableCircles.length).toBe(4);
 	});
+});
+
+it('packs repeatably without overlap and preserves area ratios in a narrow chart', async () => {
+	const data = Array.from({ length: 32 }, (_, i) => ({
+		id: String(i), label: 'Item ' + i, value: i * i
+	}));
+	const { container, rerender } = render(BubblePacking, { props: { data, width: 220, height: 480 } });
+	const positions = () => Array.from(container.querySelectorAll('circle'), circle => {
+		const transform = circle.parentElement!.getAttribute('transform')!;
+		const [x, y] = transform.slice(10, -1).split(',').map(Number);
+		return { x, y, r: Number(circle.getAttribute('r')) };
+	});
+	const packed = positions();
+	expect(packed).toHaveLength(31);
+	for (const [i, { x, y, r }] of packed.entries()) {
+		expect(Math.min(x, y, 220 - x, 480 - y)).toBeGreaterThanOrEqual(r);
+		expect((r / packed[0].r) ** 2).toBeCloseTo(((31 - i) / 31) ** 2, 8);
+		for (const other of packed.slice(i + 1)) {
+			expect(Math.hypot(x - other.x, y - other.y)).toBeGreaterThan(r + other.r);
+		}
+	}
+	await rerender({ data: [...data], width: 220, height: 480 });
+	expect(positions()).toEqual(packed);
 });

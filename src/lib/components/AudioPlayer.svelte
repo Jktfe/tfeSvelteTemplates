@@ -1,374 +1,267 @@
 <!--
-  ============================================================
-  AudioPlayer - Custom HTML5 Audio Interface
-  ============================================================
+  AudioPlayer — plays a sound, with its name and a picture.
 
-  🎯 WHAT IT DOES
-  A custom styled Svelte audio player that replaces the native browser
-  <audio controls> with a consistent, themeable UI. Includes play/pause,
-  scrubbing timeline, volume control, and time formatting.
+  The browser does the playing. We only draw the buttons, so they look the same everywhere.
+  Until our JavaScript arrives, the browser shows buttons of its own.
 
-  ✨ FEATURES
-  • Custom progress slider with fill track
-  • Volume control with mute toggle
-  • Responsive layout (compacts on small screens)
-  • Time formatting (M:SS)
-  • Native HTMLAudioElement bindings via Svelte 5
+  Press play on one, and any other AudioPlayer stops.
 
-  ♿ ACCESSIBILITY
-  • Full keyboard navigation (tab to buttons and sliders)
-  • ARIA labels on all controls
-  • Semantic <audio> element fallback for screen readers
+  To change the colour, set --player-colour.
 
-  📦 DEPENDENCIES
-  None. Pure Svelte 5.
-
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with <AudioPlayer src="/my-song.mp3" title="My song" />.
 -->
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
+	import type { HTMLAudioAttributes } from 'svelte/elements';
 
-<script lang="ts">
-	interface Props {
+	/** Anything else, such as `loop` or `preload`, goes straight to the <audio>. */
+	export interface AudioPlayerProps extends Omit<HTMLAudioAttributes, 'src' | 'title' | 'controls'> {
+		/** Where the sound is. */
 		src: string;
-		title?: string;
+		title: string;
+		/** Who made it. */
 		artist?: string;
-		coverArt?: string;
-		/** Loop the track. */
-		loop?: boolean;
-		/** Native preload hint. */
-		preload?: 'none' | 'metadata' | 'auto';
-		/** Optional snippet to replace the cover-art region entirely. */
-		cover?: import('svelte').Snippet;
+		/** Where a square picture is. A phone's lock screen shows it too. */
+		picture?: string;
+		/** Draws something of your own in place of the picture. */
+		cover?: Snippet;
+		/** Starts with no sound. Use bind:muted to change it yourself. */
+		muted?: boolean;
 	}
 
-	let {
-		src,
-		title = 'Unknown Track',
-		artist = 'Unknown Artist',
-		coverArt = '',
-		loop = false,
-		preload = 'metadata',
-		cover
-	}: Props = $props();
-
-	let audioEl: HTMLAudioElement;
-	let paused = $state(true);
-	// Single source of truth: the <audio> element's own `paused` binding.
-	// `playing` derives from it — no event handlers keeping two states in sync.
-	let playing = $derived(!paused);
-	let currentTime = $state(0);
-	let duration = $state(0);
-	let volume = $state(1);
-	let muted = $state(false);
-	// Load/network failures surface here — announced via role=alert below.
-	let errorMessage = $state('');
-
-	function togglePlay() {
-		if (paused) {
-			// play() rejects when the browser blocks autoplay — surface it, don't crash
-			audioEl.play()?.catch(() => {
-				errorMessage = 'Playback was blocked by the browser — press play again.';
-			});
-		} else {
-			audioEl.pause();
-		}
-	}
-
-	function toggleMute() {
-		muted = !muted;
-	}
-
-	function formatTime(seconds: number) {
-		if (isNaN(seconds)) return '0:00';
-		const m = Math.floor(seconds / 60);
-		const s = Math.floor(seconds % 60);
-		return `${m}:${s.toString().padStart(2, '0')}`;
-	}
-
-	// Update audio element when volume/mute state changes
-	$effect(() => {
-		if (audioEl) {
-			audioEl.volume = volume;
-			audioEl.muted = muted;
-		}
-	});
+	/** The one that's playing. Every AudioPlayer on the page shares this. */
+	let playing: HTMLAudioElement | undefined;
 </script>
 
-<div class="audio-player">
-	<!-- Hidden native element for actual audio playback -->
-	<audio
-		bind:this={audioEl}
-		{src}
-		bind:currentTime
-		bind:duration
-		bind:paused
-		{loop}
-		{preload}
-		onerror={() => (errorMessage = 'This audio file failed to load.')}
-	></audio>
+<script lang="ts">
+	let { src, title, artist, picture, cover, muted = $bindable(false), ...rest }: AudioPlayerProps = $props();
 
-	<div class="track-info">
+	let audio: HTMLAudioElement;
+	// These start empty, so they're read from the <audio>. Somebody may have pressed play
+	// before our JavaScript arrived, and starting at 0 would send it back to the beginning.
+	let time = $state<number>();
+	let length = $state<number>();
+	let paused = $state<boolean>();
+	/** Our buttons need JavaScript, so the browser's own are there until it arrives. */
+	let ready = $state(false);
+	let waiting = $state(false);
+	let problem = $state('');
+
+	const now = $derived(time ?? 0);
+	/** How long it is. It's 0 until we know, and for a radio station, which never ends. */
+	const end = $derived(length && Number.isFinite(length) ? length : 0);
+
+	$effect(() => {
+		ready = true;
+		if (audio.error) failed(); // It may have gone wrong before we got here.
+	});
+
+	function failed() {
+		paused = true; // Or the button would still say Pause.
+		waiting = false;
+		problem = 'This sound won’t load.';
+	}
+
+	async function press() {
+		if (!paused) return audio.pause();
+		if (audio.error) audio.load(); // Their connection may be back, so try again.
+		problem = '';
+		try {
+			await audio.play();
+		} catch (error) {
+			// Browsers can refuse to start a sound. If it was the file, failed() says so.
+			if ((error as Error).name === 'NotAllowedError') problem = 'Your browser stopped this from playing. Try pressing play again.';
+		}
+	}
+
+	// When this one starts, stop the last one, and tell the phone's lock screen what's on.
+	$effect(() => {
+		if (paused !== false) return;
+		if (playing !== audio) playing?.pause();
+		playing = audio;
+		if (navigator.mediaSession) {
+			navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork: picture ? [{ src: picture }] : [] });
+		}
+	});
+
+	const goTo = (seconds: number) => (time = Math.min(end, Math.max(0, seconds)));
+
+	// The browser's own steps are too small to hear, so the arrow keys jump 5 seconds.
+	function onkeydown(event: KeyboardEvent) {
+		const jump = Math.min(5, end / 10); // Less, if it's a short sound.
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') goTo(now - jump);
+		else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') goTo(now + jump);
+		else return;
+		event.preventDefault();
+	}
+
+	// A finger moves the time as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put the time back.
+	let landedAt = 0;
+
+	/** 75 becomes 1:15. */
+	function clock(seconds: number) {
+		const [h, m, s] = [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(Math.floor);
+		const two = (n: number) => String(n).padStart(2, '0');
+		return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+	}
+</script>
+
+<div class="player" role="group" aria-label={title}>
+	<div class="top">
 		{#if cover}
-			{@render cover()}
-		{:else if coverArt}
-			<img src={coverArt} alt="{title} cover art" class="cover-art" />
-		{:else}
-			<div class="cover-placeholder">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-					<path d="M9 18V5l12-2v13"></path>
-					<circle cx="6" cy="18" r="3"></circle>
-					<circle cx="18" cy="16" r="3"></circle>
-				</svg>
-			</div>
+			<div class="picture">{@render cover()}</div>
+		{:else if picture}
+			<img class="picture" src={picture} alt="" />
 		{/if}
-		<div class="meta">
-			<h3 class="title">{title}</h3>
-			<p class="artist">{artist}</p>
+		<div class="words">
+			<p class="title">{title}</p>
+			{#if artist}<p class="artist">{artist}</p>{/if}
 		</div>
 	</div>
 
+	<div class="controls">
+		<!-- `capture` on the end of ours means that your own onplay or onerror runs as well. -->
+		<audio
+			preload="metadata"
+			{...rest}
+			bind:this={audio}
+			{src}
+			controls={!ready}
+			bind:currentTime={time}
+			bind:duration={length}
+			bind:paused
+			{muted}
+			onwaitingcapture={() => (waiting = true)}
+			onplayingcapture={() => (waiting = false)}
+			onpausecapture={() => (waiting = false)}
+			onloadstartcapture={() => (problem = '')}
+			onerrorcapture={failed}
+		></audio>
 
-	<div class="controls-wrapper">
-		<button 
-			class="play-btn" 
-			onclick={togglePlay}
-			aria-label={playing ? 'Pause' : 'Play'}
-		>
-			{#if playing}
-				<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-					<rect x="6" y="4" width="4" height="16"></rect>
-					<rect x="14" y="4" width="4" height="16"></rect>
+		{#if ready}
+			<button type="button" class="play" onclick={press} aria-label={paused ? 'Play' : 'Pause'}>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<path d={paused ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z'} />
 				</svg>
-			{:else}
-				<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-					<polygon points="5 3 19 12 5 21 5 3"></polygon>
-				</svg>
-			{/if}
-		</button>
-
-		<div class="timeline">
-			<span class="time">{formatTime(currentTime)}</span>
-			<input 
-				type="range" 
-				min="0" 
-				max={duration || 100} 
-				bind:value={currentTime}
-				class="progress-slider"
-				aria-label="Seek timeline"
-			/>
-			<span class="time">{formatTime(duration)}</span>
-		</div>
-
-		<div class="volume-control">
-			<button class="mute-btn" onclick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
-				{#if muted || volume === 0}
-					<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-						<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-						<line x1="23" y1="9" x2="17" y2="15"></line>
-						<line x1="17" y1="9" x2="23" y2="15"></line>
-					</svg>
-				{:else}
-					<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-						<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-						<path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-					</svg>
-				{/if}
 			</button>
-			<input 
-				type="range" 
-				min="0" 
-				max="1" 
-				step="0.05"
-				bind:value={volume}
-				class="volume-slider"
-				aria-label="Volume"
-			/>
-		</div>
+
+			{#if end}
+				<input
+					type="range"
+					max={end}
+					step="any"
+					value={now}
+					style:--heard="{(now / end) * 100}%"
+					aria-label="Time"
+					aria-valuetext="{clock(now)} of {clock(end)}"
+					oninput={(event) => goTo(event.currentTarget.valueAsNumber)}
+					{onkeydown}
+					onpointerdown={() => (landedAt = now)}
+					onpointercancel={() => goTo(landedAt)}
+				/>
+			{/if}
+
+			<button type="button" class="mute" onclick={() => (muted = !muted)} aria-label="Mute" aria-pressed={muted}>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<path d="M4 9v6h4l5 5V4L8 9z" />
+					<path class="line" d={muted ? 'm16 9 6 6m0-6-6 6' : 'M16 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13'} />
+				</svg>
+			</button>
+		{/if}
 	</div>
-	<!-- Load/autoplay failures are announced, not silent -->
-	{#if errorMessage}
-		<p class="error" role="alert">{errorMessage}</p>
-	{/if}
+
+	<div class="below">
+		<p role="status">{problem || (waiting ? 'Loading…' : '')}</p>
+		<!-- Screen readers get this from the bar. -->
+		{#if ready}<p class="time" aria-hidden="true">{clock(now)}{end ? ` / ${clock(end)}` : ''}</p>{/if}
+	</div>
 </div>
 
 <style>
-	.audio-player {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 1.5rem;
-		background: var(--ap-bg, #ffffff);
-		border: 1px solid var(--ap-border, #e5e7eb);
+	/* It follows the page's theme, or the computer's if the page hasn't got one. */
+	.player { color-scheme: light dark; }
+	:global([data-theme='light']) .player { color-scheme: light; }
+	:global([data-theme='dark']) .player { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .player { color-scheme: light; }
+
+	.player {
+		--colour: var(--player-colour, light-dark(#4f46e5, #a5b4fc));
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+		padding: 1rem 1rem 0.5rem;
+		border: 1px solid light-dark(#d5d9e2, #434959);
 		border-radius: 1rem;
-		padding: 1rem 1.5rem;
-		box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+		background: light-dark(#fff, #1d212b);
+		color: light-dark(#1f2430, #eceef4);
 	}
 
-	.track-info {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		min-width: 200px;
-	}
+	.top { display: flex; align-items: center; gap: 1rem; }
 
-	.cover-art, .cover-placeholder {
-		width: 48px;
-		height: 48px;
+	.picture {
+		flex: none;
+		width: 4.5rem;
+		height: 4.5rem;
 		border-radius: 0.5rem;
 		object-fit: cover;
+		overflow: hidden;
 	}
 
-	.cover-placeholder {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		background: var(--ap-surface, #f3f4f6);
-		color: var(--ap-muted, #9ca3af);
-	}
+	.words { min-width: 0; }
 
-	.cover-placeholder svg {
-		width: 24px;
-		height: 24px;
-	}
+	p { margin: 0; overflow-wrap: break-word; }
+	.title { font-weight: 600; }
+	.artist { font-size: 0.875em; opacity: 0.8; }
+	/* There's always room for a message, so nothing jumps when one comes. */
+	.below { display: flex; justify-content: space-between; gap: 1rem; min-height: 1.5em; font-size: 0.875em; line-height: 1.5; }
 
-	.meta .title {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 600;
-		color: var(--ap-text, #111827);
-	}
-
-	.meta .artist {
-		margin: 0;
-		font-size: 0.875rem;
-		color: var(--ap-subtle, #6b7280);
-	}
-
-	.controls-wrapper {
-		display: flex;
-		flex: 1;
-		align-items: center;
-		gap: 1rem;
-		min-width: 300px;
-	}
+	/* The same height with the browser's buttons or ours, so nothing jumps when they swap. */
+	.controls { display: flex; align-items: center; gap: 0.5rem; height: 3.5rem; }
+	audio { width: 100%; height: 100%; }
+	audio:not([controls]) { display: none; }
 
 	button {
-		background: none;
-		border: none;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--ap-control, #4b5563);
-		transition: color 0.2s;
-		padding: 0.5rem;
-		border-radius: 9999px;
-	}
-
-	button:hover {
-		color: var(--ap-text, #111827);
-		background: var(--ap-surface, #f3f4f6);
-	}
-
-	.play-btn {
-		background: var(--ap-accent, #3b82f6);
-		color: white;
-	}
-
-	.play-btn:hover {
-		background: var(--ap-accent-hover, #2563eb);
-		color: white;
-	}
-
-	.timeline {
-		display: flex;
-		flex: 1;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.time {
-		font-size: 0.75rem;
-		font-weight: 500;
-		color: var(--ap-subtle, #6b7280);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.volume-control {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	/* Custom Range Sliders */
-	input[type="range"] {
-		-webkit-appearance: none;
-		appearance: none;
-		background: transparent;
-		cursor: pointer;
-	}
-
-	.progress-slider {
-		flex: 1;
-	}
-
-	.volume-slider {
-		width: 80px;
-	}
-
-	input[type="range"]::-webkit-slider-runnable-track {
-		background: #e5e7eb;
-		height: 6px;
-		border-radius: 9999px;
-	}
-
-	input[type="range"]::-webkit-slider-thumb {
-		-webkit-appearance: none;
-		appearance: none;
-		height: 14px;
-		width: 14px;
-		background: var(--ap-accent, #3b82f6);
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 2.75rem;
+		height: 2.75rem;
+		padding: 0;
+		border: 1px solid transparent; /* High-contrast mode draws this in. */
 		border-radius: 50%;
-		margin-top: -4px;
-		transition: transform 0.1s;
+		background: none;
+		color: inherit;
+		cursor: pointer;
 	}
+	button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+	.play { background: var(--colour); color: light-dark(#fff, #14181f); }
+	.play:focus-visible { outline-color: light-dark(#1f2430, #eceef4); }
+	svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
+	.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
-	input[type="range"]:focus::-webkit-slider-thumb {
-		box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
-	}
+	.time { flex: none; margin-inline-start: auto; font-variant-numeric: tabular-nums; } /* Every digit is as wide as the next, so it doesn't wobble. */
+	.mute { margin-inline-start: auto; }
 
-	@media (prefers-color-scheme: dark) {
-		.audio-player {
-			background: #1f2937;
-			border-color: #374151;
-		}
-		.meta .title { color: #f9fafb; }
-		.meta .artist { color: var(--ap-muted, #9ca3af); }
-		button { color: #d1d5db; }
-		button:hover { color: #f9fafb; background: #374151; }
-		.time { color: var(--ap-muted, #9ca3af); }
-		input[type="range"]::-webkit-slider-runnable-track { background: #374151; }
-		.cover-placeholder { background: #374151; color: var(--ap-subtle, #6b7280); }
-	}
-	.error {
-		flex-basis: 100%;
+	/* A sound goes from left to right in every language, as it does on every other player. */
+	.controls { direction: ltr; }
+
+	input {
+		appearance: none;
+		flex: 1;
+		width: 0; /* It takes whatever room is left. */
+		height: 2.75rem; /* Easy to hit with a thumb. */
 		margin: 0;
-		font-size: 0.875rem;
-		color: var(--ap-error, #b91c1c);
+		background: linear-gradient(to right, var(--colour) var(--heard), var(--still-to-come, light-dark(#c3c9d6, #555c70)) 0) center / 100% 0.375rem no-repeat;
+		cursor: pointer;
+		touch-action: pan-y; /* Sideways moves the time. Up and down scrolls the page. */
 	}
-
-	/* Dark flip — every token re-points under prefers-color-scheme: dark */
-	@media (prefers-color-scheme: dark) {
-		.audio-player {
-			--ap-bg: #111827;
-			--ap-border: #374151;
-			--ap-surface: #1f2937;
-			--ap-text: #f9fafb;
-			--ap-subtle: #9ca3af;
-			--ap-muted: #6b7280;
-			--ap-control: #d1d5db;
-			--ap-accent: #60a5fa;
-			--ap-accent-hover: #93c5fd;
-			--ap-error: #f87171;
-		}
+	input:focus-visible { outline: 2px solid currentColor; border-radius: 0.5rem; }
+	@media (forced-colors: active) {
+		input { forced-color-adjust: none; --colour: Highlight; --still-to-come: GrayText; } /* High contrast would hide the line. */
 	}
+	/* The same handle twice, as browsers skip a rule if they don't know every name in it. */
+	input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 1.125rem; height: 1.125rem; border: 3px solid var(--colour); border-radius: 50%; background: #fff; }
+	input::-moz-range-thumb { box-sizing: border-box; width: 1.125rem; height: 1.125rem; border: 3px solid var(--colour); border-radius: 50%; background: #fff; }
 </style>

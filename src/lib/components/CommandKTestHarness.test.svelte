@@ -1,36 +1,14 @@
-<!--
-  Internal test harness for CommandK. Not exported, not used by the
-  real app. Renders CommandK with caller-supplied sections; tests
-  drive the dialog open/close via the global ⌘K keydown event (the
-  same way a user would).
--->
+<!-- A small list, for CommandK.test.ts. -->
 <script lang="ts">
-	import CommandK from './CommandK.svelte';
+	import CommandK, { type CommandItem } from './CommandK.svelte';
 
-	interface CommandKItem {
-		id: string;
-		label: string;
-		href?: string;
-		action?: () => void;
-		keywords?: string;
-	}
+	let { action }: { action: () => void } = $props();
 
-	interface CommandKSection {
-		id: string;
-		label: string;
-		icon?: string;
-		items: CommandKItem[];
-	}
-
-	interface HarnessProps {
-		placeholder?: string;
-		sections?: CommandKSection[];
-	}
-
-	let {
-		placeholder = 'Type to navigate…',
-		sections = []
-	}: HarnessProps = $props();
+	const items: CommandItem[] = $derived([
+		{ group: 'Pages', label: 'Home', href: '#home' },
+		{ group: 'Pages', label: 'About', href: '#about', description: 'Who we are' },
+		{ group: 'Actions', label: 'Wave', action }
+	]);
 </script>
 
-<CommandK {placeholder} {sections} />
+<CommandK {items} label="Find anything" />

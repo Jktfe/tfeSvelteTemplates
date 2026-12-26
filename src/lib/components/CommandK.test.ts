@@ -1,236 +1,105 @@
-/**
- * ============================================================
- * CommandK Tests
- * ============================================================
- *
- * Verifies the public contract:
- *  - dialog is not rendered when closed (default)
- *  - dialog opens on ⌘K / Ctrl+K keydown
- *  - dialog renders with role + aria-modal + aria-label when open
- *  - input is rendered with the placeholder
- *  - filtered sections: empty when query yields no matches
- *  - filtered sections: shrinks sections whose items don't match
- *  - filtered sections: drops empty sections
- *  - result count updates with filter
- *  - current-route badge appears for items whose href matches currentPath
- *  - items fire their handler on click
- *  - dark-mode chrome-token flip block present in source
- *  - reduced-motion CSS is present in source
- * ============================================================
- */
+import { fireEvent, render } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import CommandK, { search } from './CommandK.svelte';
+import Harness from './CommandKTestHarness.test.svelte';
 
-import { render, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
-import CommandK from './CommandK.svelte';
-import CommandKTestHarness from './CommandKTestHarness.test.svelte';
+// Focus, Escape, scrolling and colours are tested in real browsers: tests/commandk.spec.ts
 
-function openDialog(container: HTMLElement) {
-	// Trigger the global ⌘K keydown that CommandK listens for.
-	fireEvent.keyDown(window, { key: 'k', metaKey: true });
-	// Svelte will re-render synchronously in tests; the dialog
-	// should appear in the same container.
-	return container;
-}
+describe('search', () => {
+	const items = [
+		{ label: 'Kanban', description: 'Move a card along a board' },
+		{ label: 'StatCard' },
+		{ label: 'Settings', keywords: 'preferences' },
+		{ label: 'CardStack' }
+	];
+	const find = (typed: string) => search(items, typed).map(({ label }) => label);
+
+	it('puts names that start with the word first, then names that contain it, then descriptions', () => {
+		expect(find('card')).toEqual(['CardStack', 'StatCard', 'Kanban']);
+	});
+
+	it('takes words in any order, capitals and extra spaces', () => {
+		expect(find('  STACK   card ')).toEqual(['CardStack']);
+	});
+
+	it('needs every word', () => {
+		expect(find('card preferences')).toEqual([]);
+	});
+
+	it('finds hidden keywords', () => {
+		expect(find('pref')).toEqual(['Settings']);
+	});
+
+	it('ignores accents, either way round', () => {
+		expect(search([{ label: 'Café' }], 'cafe')).toHaveLength(1);
+		expect(search([{ label: 'Cafe' }], 'café')).toHaveLength(1);
+	});
+
+	it('treats symbols as ordinary letters', () => {
+		expect(search([{ label: 'C++ (fast)' }], '++ (')).toHaveLength(1);
+		expect(find('.*')).toEqual([]);
+	});
+});
 
 describe('CommandK', () => {
-	it('does NOT render the dialog when closed (default)', () => {
-		const { container } = render(CommandKTestHarness, { props: { sections: [] } });
-		expect(container.querySelector('[role="dialog"]')).toBeNull();
+	it('takes a capital hotkey, and says when the list is empty', async () => {
+		const { getByRole } = render(CommandK, { items: [], hotkey: 'J' });
+		await fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+		expect(getByRole('status').textContent).toContain('There’s nothing here yet.');
 	});
 
-	it('opens on ⌘K keydown', () => {
-		const { container } = render(CommandKTestHarness, { props: { sections: [] } });
-		openDialog(container);
-		expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+	async function openIt() {
+		const action = vi.fn();
+		const page = render(Harness, { action });
+		await fireEvent.keyDown(window, { key: 'k', metaKey: true });
+		return { ...page, action, input: page.getByRole('combobox') };
+	}
+
+	it('shows headings until someone types', async () => {
+		const { getAllByRole, queryByText, input } = await openIt();
+		expect(getAllByRole('group', { name: /Pages|Actions/ })).toHaveLength(2);
+		await fireEvent.input(input, { target: { value: 'a' } });
+		expect(queryByText('Pages')).toBeNull();
 	});
 
-	it('opens on Ctrl+K keydown (non-Mac)', () => {
-		const { container } = render(CommandKTestHarness, { props: { sections: [] } });
-		fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-		expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+	it('runs the highlighted action on Enter, and closes', async () => {
+		const { action, input, queryByRole } = await openIt();
+		await fireEvent.input(input, { target: { value: 'wave' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(action).toHaveBeenCalledOnce();
+		expect(queryByRole('dialog')).toBeNull();
 	});
 
-	it('renders the dialog with role + aria-modal + aria-label when open', () => {
-		const { container } = render(CommandKTestHarness, { props: { sections: [] } });
-		openDialog(container);
-		const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
-		expect(dialog).toBeTruthy();
-		expect(dialog.getAttribute('aria-modal')).toBe('true');
-		expect(dialog.getAttribute('aria-label')).toBeTruthy();
+	it.each([{ isComposing: true }, { keyCode: 229 }])('ignores the Enter that finishes a word: %o', async (how) => {
+		const { action, input } = await openIt();
+		await fireEvent.input(input, { target: { value: 'wave' } });
+		await fireEvent.keyDown(input, { key: 'Enter', ...how });
+		expect(action).not.toHaveBeenCalled();
 	});
 
-	it('renders the input with the placeholder', () => {
-		const { container } = render(CommandKTestHarness, {
-			props: { placeholder: 'Search…', sections: [] }
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		expect(input.getAttribute('placeholder')).toBe('Search…');
+	it('says when nothing is found', async () => {
+		const { getByRole, input } = await openIt();
+		await fireEvent.input(input, { target: { value: 'zebra' } });
+		expect(getByRole('status').textContent).toContain('Nothing found for “zebra”');
+		expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
 	});
 
-	it('renders the empty message when nothing matches', async () => {
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [{ id: '1', label: 'Alpha' }]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'ZzzzNoMatch' } });
-		const empty = container.querySelector('.commandk__empty');
-		expect(empty).toBeTruthy();
-		expect(empty?.textContent).toContain('No matches');
-	});
-
-	it('filters items by query (case-insensitive substring)', async () => {
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [
-							{ id: '1', label: 'Alpha' },
-							{ id: '2', label: 'Beta' },
-							{ id: '3', label: 'Gamma' }
-						]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'beta' } });
-		const items = container.querySelectorAll('.commandk__item');
-		expect(items.length).toBe(1);
-		expect(items[0].textContent).toContain('Beta');
-	});
-
-	it('searches across label AND keywords', async () => {
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [
-							{ id: '1', label: 'Settings', keywords: 'preferences config' },
-							{ id: '2', label: 'Profile' }
-						]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'preferences' } });
-		const items = container.querySelectorAll('.commandk__item');
-		expect(items.length).toBe(1);
-		expect(items[0].textContent).toContain('Settings');
-	});
-
-	it('updates the result count to reflect filter', async () => {
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [
-							{ id: '1', label: 'Alpha' },
-							{ id: '2', label: 'Beta' }
-						]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'alpha' } });
-		const count = container.querySelector('.commandk__count');
-		expect(count?.textContent).toContain('1 result');
-	});
-
-	it('uses singular "result" when count is 1', async () => {
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [{ id: '1', label: 'Alpha' }]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const input = container.querySelector('.commandk__input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'alpha' } });
-		const count = container.querySelector('.commandk__count');
-		expect(count?.textContent).toContain('1 result');
-		expect(count?.textContent).not.toContain('results');
-	});
-
-	it('items fire their handler on click', async () => {
-		let clicked = '';
-		const { container } = render(CommandKTestHarness, {
-			props: {
-				sections: [
-					{
-						id: 's',
-						label: 'Section',
-						items: [
-							{
-								id: '1',
-								label: 'Action',
-								action: () => {
-									clicked = 'fired';
-								}
-							}
-						]
-					}
-				]
-			}
-		});
-		openDialog(container);
-		const item = container.querySelector('.commandk__item') as HTMLElement;
-		await fireEvent.click(item);
-		expect(clicked).toBe('fired');
-	});
-
-	it('closes on Escape keydown', async () => {
-		const { container } = render(CommandKTestHarness, { props: { sections: [] } });
-		openDialog(container);
-		expect(container.querySelector('[role="dialog"]')).toBeTruthy();
-		// Esc while the dialog is focused.
-		await fireEvent.keyDown(container.querySelector('[role="dialog"]') as HTMLElement, {
-			key: 'Escape'
-		});
-		expect(container.querySelector('[role="dialog"]')).toBeNull();
-	});
-
-	it('includes a dark-mode chrome-token flip block in source', async () => {
-		const { readFile } = await import('node:fs/promises');
-		const { fileURLToPath } = await import('node:url');
-		const { resolve, dirname } = await import('node:path');
-		const here = dirname(fileURLToPath(import.meta.url));
-		const source = await readFile(resolve(here, 'CommandK.svelte'), 'utf8');
-		expect(source).toMatch(/@media\s*\(prefers-color-scheme:\s*dark\)/);
-		expect(source).toMatch(/--ck-bg/);
-	});
-
-	it('honours prefers-reduced-motion in source', async () => {
-		const { readFile } = await import('node:fs/promises');
-		const { fileURLToPath } = await import('node:url');
-		const { resolve, dirname } = await import('node:path');
-		const here = dirname(fileURLToPath(import.meta.url));
-		const source = await readFile(resolve(here, 'CommandK.svelte'), 'utf8');
-		expect(source).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+	it('a held Enter doesn’t carry on into it, or out of it, and nothing else on the page changes', async () => {
+		const { container } = render(CommandK, { items: [] });
+		const box = container.querySelector('dialog')!;
+		const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('button')));
+		// These give back false when something has stopped the key from working.
+		const press = (where: Element) => fireEvent.keyDown(where, { key: 'Enter' });
+		const hold = (where: Element) => fireEvent.keyDown(where, { key: 'Enter', repeat: true });
+		await press(first);
+		expect(await hold(box)).toBe(false);
+		expect(await hold(second)).toBe(true);
+		await press(box);
+		expect(await hold(box)).toBe(true);
+		expect(await hold(first)).toBe(false);
+		first.remove();
+		second.remove();
 	});
 });

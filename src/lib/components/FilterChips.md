@@ -1,166 +1,131 @@
-# FilterChips — Technical Logic Explainer
+# FilterChips
 
 ## What Does It Do? (Plain English)
 
-A row of small toggleable pills used to filter content — blog tags, product facets, search categories, active filters in a dashboard. Each chip is an independent boolean by default (multi-select), so users can combine filters freely. Switch the mode to single-select and chips behave like radio buttons. An optional "All" reset chip clears the selection in one tap, and an optional × on each chip lets users dismiss filters individually without scrolling back to the list.
+It's a row of chips above a list. People press the ones they want, as many as they like, and the list gets shorter. **Clear** lets them start again.
 
-Think of it as a row of light switches versus a single mode dial. By default, every chip is its own switch. In single mode, the row becomes one dial with N positions — the joined "you can only pick one" feel of SegmentedControl, but with un-joined chips that wrap onto multiple rows.
+**Think of it like:** describing something you've lost. "It's alive" narrows it down. "It's alive, and it's musical" narrows it down a lot.
+
+It only tells you what's chosen. Your page does the narrowing, in one line.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  selected[]   = bindable array of chip values currently active
-  options[]    = chip definitions
-  mode         = 'multi' | 'single'
+draw a row of real check boxes, with their squares hidden and their words in chips
 
-events:
-  on chip click(value):
-    if mode === 'single':
-      selected = isSelected(value) ? [] : [value]   // toggle or replace
-    else:
-      selected = isSelected(value)
-        ? selected.filter(v => v !== value)         // remove
-        : [...selected, value]                      // append
-    fire onChange(selected)
+when one is pressed:
+  add it to the chosen ones, or take it away
+  swap its plus for a tick
 
-  on × click(value):
-    event.stopPropagation                           // don't toggle the chip
-    selected = selected.filter(v => v !== value)
-    fire onRemove(value)
-    fire onChange(selected)
-
-  on 'All' chip click:
-    selected = []
-    fire onChange([])
-
-render:
-  for each option:
-    <button aria-pressed={isActive} onclick={() => toggle(value)}>
-      label, optional count, optional × (if removable && isActive)
+when Clear is pressed:
+  choose nothing
+  move the keyboard to the first chip, as Clear is about to hide
 ```
 
-The mode prop changes the toggle behaviour but not the rendering — both modes use the same chip layout. Single-mode behaves like radios that allow zero selection (clicking the active chip clears it).
+## Which One Do I Want?
 
-## The Core Concept: aria-pressed Over a Hidden Checkbox
+- **Several at once, above a list that changes:** FilterChips.
+- **A question in a form, with help and errors:** CheckboxGroup.
+- **Only one:** SegmentedControl.
+- **More than about a dozen:** Combobox with `multiple`. Forty chips would fill a phone's screen, and people can type to find one there.
+- **The cards as well as the buttons:** ShuffleGrid.
 
-A common mistake is to wrap a hidden `<input type="checkbox">` per chip. It works, but it's the wrong semantic. A checkbox implies a *form field* — the toggle is committing a value to be submitted later. Chips are *immediate filters* — toggling one re-renders the result list right now, no submit button.
+## Every One, or Any of Them?
 
-The right pattern is `<button aria-pressed>`:
+This is the one word to think about.
 
-```
-<button
-  type="button"
-  aria-pressed={isActive}
-  onclick={toggle}
->
-  {label}
-</button>
-```
+```js
+// Must match every chip. Each press makes the list shorter.
+things.filter((thing) => chosen.every((word) => thing.is.includes(word)));
 
-`aria-pressed` is the WAI-ARIA pattern for toggle buttons — buttons that flip between two states. AT announces "*Design, toggle button, pressed*" or "*Design, toggle button, not pressed*". The whole row is wrapped in `<div role="group" aria-label={ariaLabel}>` so AT users get context for what the buttons control.
-
-The trade-off: like Switch, you don't get free `<form>` submission. For modern apps that submit JSON, this is fine.
-
-## Inner × Without Bubbling
-
-The removable × is a tricky case: it's *inside* the chip's click target, but clicking it must *not* fire the chip's toggle. The standard fix is `event.stopPropagation()` inside the × handler:
-
-```
-function remove(value, event) {
-  event.stopPropagation();              // don't toggle the chip
-  selected = selected.filter(v => v !== value);
-  onRemove?.(value);
-  onChange?.(selected);
-}
+// Can match any chip. Each press makes the list longer, after the first.
+things.filter((thing) => !chosen.length || chosen.some((word) => thing.is.includes(word)));
 ```
 
-The × is rendered as a `<span role="button">` rather than a nested `<button>` because nested buttons are invalid HTML — the inner button would be parsed out of the outer one. Keyboard handling on the span is wired manually:
+Use `some` when a thing can only be one of the choices, such as its colour. Nothing is both red and blue, so `every` would leave you with an empty list. `some` also needs `!chosen.length`, or the list would be empty before anybody pressed anything.
 
-```
-onkeydown={(e) => {
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    remove(value, e);
-  }
-}}
+## Saying How Many Are Left
+
+Put the number in a `role="status"` line, and a screen reader says it when it changes. Keep that line on the page all the time, and only change its words.
+
+If people press several chips quickly, it can be kinder to wait until they stop:
+
+```svelte
+<script lang="ts">
+  let { howMany }: { howMany: string } = $props();
+  let said = $state('');
+
+  $effect(() => {
+    const words = howMany;
+    const timer = setTimeout(() => (said = words), 500);
+    return () => clearTimeout(timer);
+  });
+</script>
+
+<p role="status">{said}</p>
 ```
 
-Tab order: first the chip, then the ×. Users can Tab to a chip, Space to toggle, Tab again to reach its ×, Space to remove. The aria-label on the × is `"Remove {chip label}"` so AT users know which chip the × dismisses.
+## In a Form
+
+Give it a `name`, and each chosen chip is sent under it. On the server, `data.getAll('umbrella')` gives you the list. A reset button goes back to the ones it started with.
+
+## Colours and Size
+
+It follows the page's light or dark theme, and its words follow `font-size`. Set `--filter-chips-colour` for a chosen chip and `--filter-chips-ink` for the words on it, on anything around the chips. Set both together, so that the words are easy to read.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `ariaLabel` | `label`, which everybody can see |
+| `onChange` | Use `bind:selected`, and `$derived` or `$effect` if something should follow it |
+| `showAll`, `allLabel` | Gone. Clear does it |
+| `removable`, `onRemove` | Gone. Press the chip again |
+| `mode="single"` | SegmentedControl |
+| `activeBg`, `activeText` | `--filter-chips-colour`, `--filter-chips-ink` |
+| `size` | `font-size` on something around it |
+| `class` | Style something around it instead |
 
 ## State Flow Diagram
 
 ```
-            ┌─────────────────────────────┐
-            │   selected = []              │
-            │   no chips active            │
-            └────────────┬─────────────────┘
-                         │
-       ┌─────────────────┼──────────────────┐
-       │                 │                  │
-   click chip        click × on        click 'All'
-   (multi)           active chip       reset chip
-       │                 │                  │
-       ▼                 ▼                  ▼
-            ┌─────────────────────────────┐
-            │   selected = [...]           │
-            │   chips active per state     │
-            │   onChange(selected) fires   │
-            └────────────┬─────────────────┘
-                         │
-                         │  click another chip:
-                         │    multi → append/remove
-                         │    single → replace or clear
-                         ▼
-                    back to selected updated
-
-  Keyboard:
-    Tab     : move between chips and ×s
-    Space   : toggle chip / fire ×
-    Enter   : same as Space
+ nothing chosen ── press a chip ──► some chosen ── press more, or fewer ──┐
+   Clear hidden                      Clear showing ◄──────────────────────┘
+        ▲                                 │
+        └── Clear, or let go of the last ─┘
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `options` | `{ value: string; label: string; count?: number }[]` | required | Chip data. Optional `count` renders as a small badge next to the label. |
-| `selected` | `string[]` | `[]` | Active chip values. Use `bind:selected` for two-way sync. |
-| `mode` | `'multi' \| 'single'` | `'multi'` | Selection behaviour. Single replaces; multi toggles independently. |
-| `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Chip padding + font size. |
-| `removable` | `boolean` | `false` | Show × on each *active* chip. |
-| `onRemove` | `(value: string) => void` | — | Fires when × is clicked (in addition to `onChange`). |
-| `showAll` | `boolean` | `false` | Show 'All' reset chip at the start of the row. |
-| `allLabel` | `string` | `'All'` | Label for the reset chip. |
-| `activeBg` | `string` | `'#1f2937'` | Active chip background colour. |
-| `activeText` | `string` | `'#ffffff'` | Active chip text colour. |
-| `ariaLabel` | `string` | `'Filters'` | Group label. |
-| `onChange` | `(selected: string[]) => void` | — | Fires whenever selection changes (toggle or remove). |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `label` | `string` | needed | The words above the chips. |
+| `options` | `(string \| { value, label, count? })[]` | needed | Plain words, or a value and a label for each. A count goes after the words. Each value should be different. |
+| `selected` | `string[]` | `[]` | The ones that are chosen. Use `bind:selected`. |
+| `name` | `string` | none | The name to send them under, if they're in a form. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| `mode='single'` and user clicks the currently-active chip | `selected` becomes `[]` — the chip deselects. Single-mode allows zero selection (unlike a true radio group). |
-| `removable={true}` but a chip is not active | The × is hidden — only active chips show the × (a chip that's not selected has nothing to remove). |
-| 30+ chips on a narrow screen | The row wraps onto multiple lines (`flex-wrap: wrap`). Consider switching to a multi-select dropdown above ~12 chips. |
-| User has `prefers-reduced-motion: reduce` | The 150 ms hover/active transition is removed; state changes are instant. |
-| `options` includes a chip whose `value` already in `selected` is removed from `options` | The chip disappears from the row; the value stays in `selected` (component doesn't auto-prune). Parent can reconcile if needed. |
-| `count` is `0` | Renders as `0` next to the label. Pass `undefined` (omit) to hide the count badge entirely. |
-| User clicks the × via keyboard (Tab to it, Space) | `onkeydown` calls `preventDefault` so the page doesn't scroll on Space, then dispatches `remove`. |
-| Multiple FilterChips on the same page | Each has its own group; toggles don't cross-interfere. Use distinct `ariaLabel` so AT announces them clearly. |
+| What happens | What it does |
+|---|---|
+| Lots of chips | They go on to the next line. Nothing scrolls sideways. |
+| A very long word | It breaks inside its chip. |
+| A chosen value isn't in `options` | It stays chosen, with no chip to show for it, until somebody presses Clear. |
+| Nothing is chosen | Clear is hidden, from the keyboard too, but keeps its space so nothing moves. |
+| Somebody holds Enter on Clear | The first chip ignores it until they let go, or it would send the form. |
+| High contrast | A chosen chip has a tick and the others have a plus, so it never depends on colour. |
+| Less motion | The colours change at once. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$bindable`, `$props`. One toggle handler, one remove handler.
-- Zero external dependencies. Native `<button>`, scoped CSS, inline × SVG.
+None, beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/FilterChips.svelte    # implementation
-src/lib/components/FilterChips.md        # this file (rendered inside ComponentPageShell)
-src/lib/components/FilterChips.test.ts   # vitest unit tests
-src/routes/filterchips/+page.svelte      # demo page
+src/lib/components/FilterChips.svelte       the component
+src/lib/components/FilterChips.md           this guide
+src/lib/components/FilterChips.test.ts      quick tests
+tests/filterchips.spec.ts                   tests in a real browser
+src/routes/filterchips/+page.svelte         the demo
 ```

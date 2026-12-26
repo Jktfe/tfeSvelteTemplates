@@ -1,20 +1,6 @@
 /**
- * ============================================================
- * WaveformSeekBar Tests
- * ============================================================
- *
- * Covers the DOM/a11y contract + keyboard seek maths using a stubbed
- * audio element (happy-dom has no Web Audio API — the AnalyserNode
- * path is exercised in the browser demo).
- *   ✓ Renders a focusable role=slider with value attributes
- *   ✓ aria-valuetext speaks M:SS of M:SS
- *   ✓ Arrow keys seek ±5s, PageUp/Down ±30s, Home/End to bounds
- *   ✓ Seeking clamps at 0 and duration
- *   ✓ Shimmer placeholder shows while the context is suspended
- *
- * Run:
- *   bun run test -- WaveformSeekBar
- * ============================================================
+ * The slider and its keys, with a stubbed <audio>. happy-dom cannot decode sound,
+ * so the drawn shape and click-to-seek are tested in tests/waveform.spec.ts.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -30,11 +16,11 @@ function fakeAudio(durationSec = 120): HTMLAudioElement {
 }
 
 describe('WaveformSeekBar', () => {
-	it('renders a focusable role=slider with value attributes', () => {
+	it('is a real range input, so mouse, touch and screen readers work', () => {
 		render(WaveformSeekBar, { props: { audio: fakeAudio() } });
-		const slider = screen.getByRole('slider');
-		expect(slider.getAttribute('aria-valuemin')).toBe('0');
-		expect(slider.getAttribute('tabindex')).toBe('0');
+		const slider = screen.getByRole('slider', { name: 'Seek audio' }) as HTMLInputElement;
+		expect(slider.type).toBe('range');
+		expect(slider.min).toBe('0');
 	});
 
 	it('aria-valuetext speaks M:SS of M:SS once metadata loads', async () => {
@@ -42,7 +28,7 @@ describe('WaveformSeekBar', () => {
 		render(WaveformSeekBar, { props: { audio } });
 		await fireEvent(audio, new Event('loadedmetadata'));
 		const slider = screen.getByRole('slider');
-		expect(slider.getAttribute('aria-valuemax')).toBe('125');
+		expect(slider.getAttribute('max')).toBe('125');
 		expect(slider.getAttribute('aria-valuetext')).toContain('2:05');
 	});
 
@@ -76,10 +62,23 @@ describe('WaveformSeekBar', () => {
 		expect(audio.currentTime).toBe(0);
 	});
 
-	it('degrades gracefully without Web Audio — no shimmer, seek still works', () => {
-		// happy-dom has no AudioContext; the component must still mount a working slider
+	it('still seeks where the song cannot be read, with flat bars', () => {
 		const { container } = render(WaveformSeekBar, { props: { audio: fakeAudio() } });
-		expect(container.querySelector('.shimmer')).toBeNull();
+		expect(container.querySelectorAll('.bar').length).toBeGreaterThan(10);
 		expect(screen.getByRole('slider')).toBeTruthy();
+	});
+
+	it('puts the song back when a touch turns out to be a page scroll', async () => {
+		const audio = fakeAudio(120);
+		render(WaveformSeekBar, { props: { audio } });
+		await fireEvent(audio, new Event('loadedmetadata'));
+		audio.currentTime = 12;
+		await fireEvent(audio, new Event('timeupdate'));
+		const slider = screen.getByRole('slider') as HTMLInputElement;
+		await fireEvent.pointerDown(slider);
+		await fireEvent.input(slider, { target: { value: '80' } });
+		expect(audio.currentTime).toBe(80);
+		await fireEvent.pointerCancel(slider);
+		expect(audio.currentTime).toBe(12);
 	});
 });

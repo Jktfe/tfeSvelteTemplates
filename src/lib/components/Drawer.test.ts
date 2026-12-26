@@ -1,158 +1,113 @@
 /**
- * ============================================================
- * Drawer Tests
- * ============================================================
- *
- * Verifies the modal contract: render gating on `open`, ARIA
- * dialog semantics, position class mapping, size forwarding,
- * Escape + backdrop dismissal, persistent behaviour, and body
- * scroll lock with restore.
- *
- * The focus trap itself is hard to assert in jsdom (Tab key
- * behaviour is approximated, not real browser sequencing). We
- * assert the structural pieces — tabbable elements present, role
- * and aria-modal correctly set — and trust real-browser testing
- * for the live keyboard cycling.
- *
- * Children are passed via DrawerTestHarness.test.svelte so we can
- * exercise the focus-trap surface without snippet gymnastics.
- * ============================================================
+ * Drawer: what it renders, what closes it, and when it tells you.
+ * Focus, sliding, scrolling and themes need a real browser, so they are
+ * tested in tests/drawer.spec.ts.
  */
-
 import { render, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
-import { tick } from 'svelte';
 import DrawerTestHarness from './DrawerTestHarness.test.svelte';
 
+const getDrawer = (container: HTMLElement) =>
+	container.querySelector<HTMLDialogElement>('dialog.drawer')!;
+
+async function clickOutside(drawer: HTMLElement) {
+	await fireEvent.pointerDown(drawer, { clientX: 900, clientY: 300 });
+	await fireEvent.click(drawer, { clientX: 900, clientY: 300 });
+}
+
+const pressEscape = (drawer: HTMLElement) =>
+	fireEvent(drawer, new Event('cancel', { cancelable: true }));
+
 describe('Drawer', () => {
-	it('does not render any drawer DOM when closed', () => {
-		const { container } = render(DrawerTestHarness, { props: { open: false } });
-		expect(container.querySelector('.drawer')).toBeNull();
-		expect(container.querySelector('.drawer-backdrop')).toBeNull();
-		expect(container.querySelector('[role="dialog"]')).toBeNull();
-	});
+	it('renders no content until it is opened', async () => {
+		const { container, queryByTestId, getByTestId } = render(DrawerTestHarness);
+		expect(getDrawer(container).open).toBe(false);
+		expect(queryByTestId('drawer-heading')).toBeNull();
 
-	it('renders the drawer + backdrop when open', () => {
-		const { container } = render(DrawerTestHarness, { props: { open: true } });
-		expect(container.querySelector('.drawer')).toBeTruthy();
-		expect(container.querySelector('.drawer-backdrop')).toBeTruthy();
-		expect(container.querySelector('[role="dialog"]')).toBeTruthy();
-	});
-
-	it('exposes role="dialog" and aria-modal="true" while open', () => {
-		const { container } = render(DrawerTestHarness, { props: { open: true } });
-		const dialog = container.querySelector('.drawer') as HTMLElement;
-		expect(dialog.getAttribute('role')).toBe('dialog');
-		expect(dialog.getAttribute('aria-modal')).toBe('true');
-	});
-
-	it('uses ariaLabel as aria-label by default', () => {
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, ariaLabel: 'Settings panel' }
-		});
-		const dialog = container.querySelector('.drawer') as HTMLElement;
-		expect(dialog.getAttribute('aria-label')).toBe('Settings panel');
-	});
-
-	it('applies the right edge class for each position', () => {
-		for (const pos of ['left', 'right', 'top', 'bottom'] as const) {
-			const { container, unmount } = render(DrawerTestHarness, {
-				props: { open: true, position: pos }
-			});
-			const drawer = container.querySelector('.drawer') as HTMLElement;
-			expect(drawer.classList.contains(`drawer-${pos}`)).toBe(true);
-			unmount();
-		}
-	});
-
-	it('forwards a numeric size as a px width on left/right', () => {
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, position: 'right', size: 480 }
-		});
-		const drawer = container.querySelector('.drawer') as HTMLElement;
-		expect(drawer.getAttribute('style') ?? '').toContain('width: 480px');
-	});
-
-	it('forwards a numeric size as a px height on top/bottom', () => {
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, position: 'bottom', size: 240 }
-		});
-		const drawer = container.querySelector('.drawer') as HTMLElement;
-		expect(drawer.getAttribute('style') ?? '').toContain('height: 240px');
-	});
-
-	it('forwards a CSS string size verbatim', () => {
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, position: 'top', size: '70vh' }
-		});
-		const drawer = container.querySelector('.drawer') as HTMLElement;
-		expect(drawer.getAttribute('style') ?? '').toContain('height: 70vh');
-	});
-
-	it('calls onClose when the backdrop is clicked', async () => {
-		const onClose = vi.fn();
-		const { container } = render(DrawerTestHarness, { props: { open: true, onClose } });
-		const backdrop = container.querySelector('.drawer-backdrop') as HTMLElement;
-		await fireEvent.click(backdrop);
-		expect(onClose).toHaveBeenCalledTimes(1);
-	});
-
-	it('removes the drawer from the DOM after backdrop dismiss', async () => {
-		const { container } = render(DrawerTestHarness, { props: { open: true } });
-		const backdrop = container.querySelector('.drawer-backdrop') as HTMLElement;
-		await fireEvent.click(backdrop);
-		await tick();
-		expect(container.querySelector('.drawer')).toBeNull();
-	});
-
-	it('calls onClose when Escape is pressed', async () => {
-		const onClose = vi.fn();
-		render(DrawerTestHarness, { props: { open: true, onClose } });
-		await fireEvent.keyDown(window, { key: 'Escape' });
-		expect(onClose).toHaveBeenCalledTimes(1);
-	});
-
-	it('does not close on backdrop click when persistent=true', async () => {
-		const onClose = vi.fn();
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, persistent: true, onClose }
-		});
-		const backdrop = container.querySelector('.drawer-backdrop') as HTMLElement;
-		await fireEvent.click(backdrop);
-		expect(onClose).not.toHaveBeenCalled();
-		expect(container.querySelector('.drawer')).toBeTruthy();
-	});
-
-	it('does not close on Escape when persistent=true', async () => {
-		const onClose = vi.fn();
-		const { container } = render(DrawerTestHarness, {
-			props: { open: true, persistent: true, onClose }
-		});
-		await fireEvent.keyDown(window, { key: 'Escape' });
-		expect(onClose).not.toHaveBeenCalled();
-		expect(container.querySelector('.drawer')).toBeTruthy();
-	});
-
-	it('locks body scroll while open and restores it on close', async () => {
-		// Set a sentinel value so we can verify it's restored, not blanket-cleared.
-		document.body.style.overflow = 'auto';
-		const { container, rerender } = render(DrawerTestHarness, { props: { open: true } });
-		await tick();
-		expect(document.body.style.overflow).toBe('hidden');
-
-		await rerender({ open: false });
-		await tick();
-		expect(container.querySelector('.drawer')).toBeNull();
-		expect(document.body.style.overflow).toBe('auto');
-		// Cleanup
-		document.body.style.overflow = '';
-	});
-
-	it('contains the children (heading + form fields + close button)', () => {
-		const { getByTestId } = render(DrawerTestHarness, { props: { open: true } });
+		await fireEvent.click(getByTestId('trigger'));
+		expect(getDrawer(container).open).toBe(true);
 		expect(getByTestId('drawer-heading').textContent).toBe('Drawer content');
-		expect(getByTestId('first-input')).toBeTruthy();
-		expect(getByTestId('second-input')).toBeTruthy();
-		expect(getByTestId('close-btn')).toBeTruthy();
+	});
+
+	it('keeps what people typed after closing', async () => {
+		const { container, getByTestId } = render(DrawerTestHarness, { open: true });
+		await fireEvent.input(getByTestId('first-input'), { target: { value: 'Dear goose' } });
+		await fireEvent.click(getByTestId('close-btn'));
+		expect(getDrawer(container).open).toBe(false);
+		await fireEvent.click(getByTestId('trigger'));
+		expect(getByTestId('first-input')).toHaveProperty('value', 'Dear goose');
+	});
+
+	it('has a name for screen readers', () => {
+		const { container } = render(DrawerTestHarness, { open: true, ariaLabel: 'Settings panel' });
+		expect(getDrawer(container).getAttribute('aria-label')).toBe('Settings panel');
+	});
+
+	it.each(['left', 'right', 'top', 'bottom'] as const)('can sit on the %s edge', (position) => {
+		const { container } = render(DrawerTestHarness, { open: true, position });
+		expect(getDrawer(container).classList.contains(`drawer-${position}`)).toBe(true);
+	});
+
+	it.each([
+		[undefined, '320px'],
+		[480, '480px'],
+		['70vh', '70vh']
+	])('turns size %s into %s', (size, expected) => {
+		const { container } = render(DrawerTestHarness, { open: true, size });
+		expect(getDrawer(container).style.getPropertyValue('--drawer-size')).toBe(expected);
+	});
+
+	it.each([
+		['Esc', pressEscape],
+		['a click outside', clickOutside]
+	])('closes on %s and calls onClose once', async (_name, dismiss) => {
+		const onClose = vi.fn();
+		const { container } = render(DrawerTestHarness, { open: true, onClose });
+		await dismiss(getDrawer(container));
+		expect(getDrawer(container).open).toBe(false);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['Esc', pressEscape],
+		['a click outside', clickOutside]
+	])('ignores %s when persistent', async (_name, dismiss) => {
+		const onClose = vi.fn();
+		const { container } = render(DrawerTestHarness, { open: true, persistent: true, onClose });
+		await dismiss(getDrawer(container));
+		expect(getDrawer(container).open).toBe(true);
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('calls onClose when your own button closes it, but not before it has opened', async () => {
+		const onClose = vi.fn();
+		const { getByTestId } = render(DrawerTestHarness, { onClose });
+		expect(onClose).not.toHaveBeenCalled();
+		await fireEvent.click(getByTestId('trigger'));
+		await fireEvent.click(getByTestId('close-btn'));
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('stays open when a file picker inside it is cancelled', async () => {
+		const { container, getByTestId } = render(DrawerTestHarness, { open: true });
+		await fireEvent(getByTestId('first-input'), new Event('cancel', { bubbles: true }));
+		expect(getDrawer(container).open).toBe(true);
+	});
+
+	it('a held Enter doesn’t carry on into it, or out of it, and nothing else on the page changes', async () => {
+		const { container } = render(DrawerTestHarness);
+		const box = getDrawer(container);
+		const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('button')));
+		// These give back false when something has stopped the key from working.
+		const press = (where: Element) => fireEvent.keyDown(where, { key: 'Enter' });
+		const hold = (where: Element) => fireEvent.keyDown(where, { key: 'Enter', repeat: true });
+		await press(first);
+		expect(await hold(box)).toBe(false);
+		expect(await hold(second)).toBe(true);
+		await press(box);
+		expect(await hold(box)).toBe(true);
+		expect(await hold(first)).toBe(false);
+		first.remove();
+		second.remove();
 	});
 });

@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
 import { env as publicEnv } from '$env/dynamic/public';
-import { isBetterAuthConfigured, toAuthUser } from '$lib/server/betterAuth';
+import { isBetterAuthConfigured, isSignUpOpen, toAuthUser } from '$lib/server/betterAuth';
 
 const getDemoCredentials = () => {
 	if (publicEnv.PUBLIC_DEMO_AUTH !== 'true') return null;
@@ -21,6 +21,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		isConfigured: isBetterAuthConfigured(),
+		isSignUpOpen: isSignUpOpen(),
 		authUser: toAuthUser(locals.user),
 		redirectUrl,
 		demoCredentials: getDemoCredentials()

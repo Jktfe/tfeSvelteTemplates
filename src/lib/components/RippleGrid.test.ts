@@ -1,30 +1,10 @@
-/**
- * ============================================================
- * RippleGrid Tests
- * ============================================================
- *
- * Two layers:
- *  1. Pure helpers (gridDistance, delayForCell, cellIntensity,
- *     composeRipples, clampConcurrent, rippleLifetime,
- *     isReducedMotion) — exported from the module-script.
- *  2. Component render — mount the grid, confirm cell counts,
- *     ARIA roles, ripple layers on click, focus management,
- *     and the reduced-motion branch.
- *
- * 💡 Run `bun run test:ui` for a visual, filterable runner.
- * ============================================================
- */
-
 import { fireEvent, render, cleanup } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import RippleGrid, {
-	cellIntensity,
 	clampConcurrent,
-	composeRipples,
 	delayForCell,
 	gridDistance,
-	isReducedMotion,
 	rippleLifetime,
 	type Ripple
 } from './RippleGrid.svelte';
@@ -96,65 +76,11 @@ describe('RippleGrid helpers', () => {
 		});
 	});
 
-	describe('cellIntensity', () => {
-		const ripple: Ripple = {
-			id: 0,
-			origin: { row: 0, col: 0 },
-			startedAt: 0
-		};
-
-		it('is 0 before the wave arrives at the cell', () => {
-			const i = cellIntensity(ripple, { row: 0, col: 6 }, 100, 500, 12, 'euclidean');
-			expect(i).toBe(0);
-		});
-
-		it('is 0 after the wave passes', () => {
-			const i = cellIntensity(ripple, { row: 0, col: 0 }, 600, 500, 12, 'euclidean');
-			expect(i).toBe(0);
-		});
-
-		it('peaks at 1 in the middle of the active window', () => {
-			const i = cellIntensity(ripple, { row: 0, col: 0 }, 250, 500, 12, 'euclidean');
-			expect(i).toBeCloseTo(1, 5);
-		});
-
-		it('returns 0 when duration is 0 (defensive)', () => {
-			const i = cellIntensity(ripple, { row: 0, col: 0 }, 0, 0, 12, 'euclidean');
-			expect(i).toBe(0);
-		});
-	});
-
-	describe('composeRipples', () => {
-		it('returns 0 when there are no active ripples', () => {
-			const i = composeRipples([], { row: 0, col: 0 }, 100, 500, 12, 'euclidean');
-			expect(i).toBe(0);
-		});
-
-		it('takes the max across overlapping ripples', () => {
-			const a: Ripple = { id: 0, origin: { row: 0, col: 0 }, startedAt: 0 };
-			const b: Ripple = { id: 1, origin: { row: 0, col: 0 }, startedAt: 250 };
-			// at t=250: ripple a is at peak (sin(π/2)=1), ripple b just started (sin(0)=0)
-			const i = composeRipples([a, b], { row: 0, col: 0 }, 250, 500, 12, 'euclidean');
-			expect(i).toBeCloseTo(1, 5);
-		});
-
-		it('never exceeds 1 even with many overlapping ripples', () => {
-			const ripples: Ripple[] = Array.from({ length: 5 }, (_, idx) => ({
-				id: idx,
-				origin: { row: 0, col: 0 },
-				startedAt: 0
-			}));
-			const i = composeRipples(ripples, { row: 0, col: 0 }, 250, 500, 12);
-			expect(i).toBeLessThanOrEqual(1);
-		});
-	});
-
 	describe('clampConcurrent', () => {
 		const make = (n: number): Ripple[] =>
 			Array.from({ length: n }, (_, idx) => ({
 				id: idx,
-				origin: { row: 0, col: 0 },
-				startedAt: idx
+				origin: { row: 0, col: 0 }
 			}));
 
 		it('returns the array unchanged when at or below the cap', () => {
@@ -201,11 +127,6 @@ describe('RippleGrid helpers', () => {
 		});
 	});
 
-	describe('isReducedMotion', () => {
-		it('returns a boolean (jsdom defaults to false)', () => {
-			expect(typeof isReducedMotion()).toBe('boolean');
-		});
-	});
 });
 
 describe('RippleGrid component', () => {

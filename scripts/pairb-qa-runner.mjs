@@ -1,24 +1,23 @@
-// @ts-nocheck — QA tooling script, not product code
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
 const ROUTES = [
-	{ slug: 'specularsurface', name: 'SpecularSurface' },
+	{ slug: 'magiccard', name: 'MagicCard' },
 	{ slug: 'xraytext', name: 'XrayText' },
 	{ slug: 'commandk', name: 'CommandK' },
 	{ slug: 'splitview', name: 'SplitView' }
 ];
 
-const browser = await chromium.launch({
-	executablePath: '/Users/jamesking/Library/Caches/ms-playwright/chromium-1237/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
-});
+const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await context.newPage();
 
 const results = [];
 
 for (const route of ROUTES) {
+	/** @type {string[]} */
 	const consoleErrors = [];
+	/** @type {string[]} */
 	const pageErrors = [];
 
 	page.removeAllListeners('console');
@@ -58,7 +57,7 @@ for (const route of ROUTES) {
 			status: 'CRASH',
 			consoleErrors: consoleErrors.length,
 			pageErrors: pageErrors.length,
-			error: err.message,
+			error: err instanceof Error ? err.message : String(err),
 			consoleErrorTexts: consoleErrors,
 			pageErrorTexts: pageErrors,
 			screenshot: null

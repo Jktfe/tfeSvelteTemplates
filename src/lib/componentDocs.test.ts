@@ -2,7 +2,7 @@
  * Component documentation structural tests.
  *
  * Each component listed in `GOLD_STANDARD_DOCS` must:
- *   - load via the eager `import.meta.glob` in `componentDocs.ts`
+ *   - load via the eager `import.meta.glob` in `server/componentDocs.ts`
  *   - start with `# ` (an H1) — never YAML front-matter (`---`)
  *   - contain every required H2 string in `REQUIRED_H2_SECTIONS` verbatim
  *
@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { docsPaths, getDocsRawForPath } from './componentDocs';
+import { docsPaths, getDocsRawForPath } from './server/componentDocs';
 
 const REQUIRED_H2_SECTIONS = [
 	'## What Does It Do? (Plain English)',
@@ -29,9 +29,11 @@ const REQUIRED_H2_SECTIONS = [
 const GOLD_STANDARD_DOCS = [
 	// Navigation & Shell
 	'src/lib/components/Navbar.md',
+	'src/lib/components/FlowChart.md',
 	'src/lib/components/SpeedDial.md',
+	'src/lib/components/PathMarquee.md',
+	'src/lib/components/TextDiagram.md',
 	'src/lib/components/FloatingDock.md',
-	'src/lib/components/LiquidTabBar.md',
 	'src/lib/components/Drawer.md',
 	'src/lib/components/Breadcrumbs.md',
 	'src/lib/components/Pagination.md',
@@ -48,14 +50,13 @@ const GOLD_STANDARD_DOCS = [
 	// Overnight-build batch (Pair A) — 2026-08-26
 	'src/lib/components/GestureGate.md',
 	'src/lib/components/DotMatrixReveal.md',
-	'src/lib/components/VelocityCurl.md',
+	'src/lib/components/Wobble.md',
 	'src/lib/components/AudioPlayer.md',
 	'src/lib/components/WaveformSeekBar.md',
 	'src/lib/components/ScrollShadows.md',
 	'src/lib/components/NegativeDevelop.md',
 	'src/lib/components/CinematicPreloader.md',
 	'src/lib/components/ComicReader.md',
-	'src/lib/components/AgenticStepper.md',
 	'src/lib/components/LiquidGlassCard.md',
 	'src/lib/components/TactileButton.md',
 	'src/lib/components/TerminalWindow.md',
@@ -67,10 +68,11 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/Stepper.md',
 	'src/lib/components/Accordion.md',
 	'src/lib/components/Tabs.md',
-	'src/lib/components/CommandPalette.md',
 	'src/lib/components/ContextMenu.md',
 	'src/lib/components/CopyButton.md',
+	'src/lib/components/CookieBanner.md',
 	'src/lib/components/KbdShortcut.md',
+	'src/lib/components/Card.md',
 	'src/lib/components/Tooltip.md',
 
 	// Feedback & Identity
@@ -89,9 +91,13 @@ const GOLD_STANDARD_DOCS = [
 	// Text, Time & Content Motion
 	'src/lib/components/Typewriter.md',
 	'src/lib/components/ShinyText.md',
+	'src/lib/components/AnimatedText.md',
+	'src/lib/components/WaveText.md',
+	'src/lib/components/WordDrop.md',
 	'src/lib/components/ScrambledText.md',
 	'src/lib/components/TrueFocus.md',
-	'src/lib/components/VariableProximity.md',
+	'src/lib/components/Tiptoe.md',
+	'src/lib/components/HeavyWords.md',
 	'src/lib/components/GlitchText.md',
 	'src/lib/components/SplitFlap.md',
 	'src/lib/components/TickerTape.md',
@@ -108,8 +114,8 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/Divider.md',
 	'src/lib/components/ExpandingCard.md',
 	'src/lib/components/ScratchToReveal.md',
-	'src/lib/components/StreamShowcase.md',
 	'src/lib/components/Cardwall.md',
+	'src/lib/components/InteractiveCards.md',
 	'src/lib/components/MagicCard.md',
 	'src/lib/components/MorphingDialog.md',
 
@@ -118,6 +124,7 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/SwishButton.md',
 	'src/lib/components/MagneticButton.md',
 	'src/lib/components/ClickSpark.md',
+	'src/lib/components/FollowTheLeader.md',
 	'src/lib/components/LinkImageHover.md',
 	'src/lib/components/AnimatedBeam.md',
 	'src/lib/components/ScrollReveal.md',
@@ -127,6 +134,9 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/RippleGrid.md',
 	'src/lib/components/EqualizerBars.md',
 	'src/lib/components/ConfettiBurst.md',
+	'src/lib/components/FlipCard.md',
+	'src/lib/components/PhotoRing.md',
+	'src/lib/components/PhotoCube.md',
 	'src/lib/components/Tilt3D.md',
 	'src/lib/components/Pendulum.md',
 
@@ -140,26 +150,23 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/CRTScreen.md',
 	'src/lib/components/HoloCard.md',
 	'src/lib/components/ElectricBorder.md',
-	'src/lib/components/SpecularSurface.md',
 
 	// Data & Visualisation
-	'src/lib/components/DataGrid.md',
+	'src/lib/components/DataGridBasic.md',
+	'src/lib/components/DataGridAdvanced.md',
+	'src/lib/components/DataGridFilters.md',
 	'src/lib/components/CalendarHeatmap.md',
 	'src/lib/components/Gantt.md',
-	'src/lib/components/CinemaReel/CinemaReel.md',
-	'src/lib/components/ShapeTrail/ShapeTrailHero.md',
-	'src/lib/components/LiquidType/LiquidTypeHero.md',
-	'src/lib/components/DragGallery/DragGallery.md',
-	'src/lib/components/MomentumSlider/MomentumSlider.md',
-	'src/lib/components/Picasso/PicassoPortfolio.md',
-	'src/lib/components/GsapTimeline.md',
-	'src/lib/components/GsapGantt.md',
+	'src/lib/components/CinemaReel.md',
+	'src/lib/components/Kintsugi.md',
+	'src/lib/components/DragGallery.md',
+	'src/lib/components/MomentumSlider.md',
 	'src/lib/components/BubblePacking.md',
 	'src/lib/components/RadialCluster.md',
 	'src/lib/components/Sunburst.md',
 	'src/lib/components/WordCloud.md',
 	'src/lib/components/Sankey.md',
-	'src/lib/components/ExplainerCanvas/ExplainerCanvas.md',
+	'src/lib/components/ExplainerCanvas.md',
 
 	// Media & Portfolio
 	'src/lib/components/BeforeAfter.md',
@@ -194,7 +201,21 @@ const GOLD_STANDARD_DOCS = [
 	'src/lib/components/DonutChart.md',
 	'src/lib/components/Kanban.md',
 	'src/lib/components/Sidebar.md',
-	'src/lib/components/NotificationCentre.md'
+	'src/lib/components/NotificationCentre.md',
+
+	// Orphans brought to standard (previously undocumented / uncatalogued)
+	'src/lib/components/StaggeredMenu.md',
+	'src/lib/components/InfiniteCardSlider.md',
+
+	// Docs-headers batch: workflow tooling and QA surfaces
+	'src/lib/components/FanDeckCarousel.md',
+	'src/lib/components/ShuffleGrid.md',
+	'src/lib/components/OneByOne.md',
+	'src/lib/components/HoldToConfirm.md',
+	'src/lib/components/PaintChart.md',
+	'src/lib/components/DatabaseStatus.md',
+	'src/lib/components/CardStackMotionFlip.md',
+	'src/lib/components/Lightbox.md'
 ] as const;
 
 // UTF-8 BOM (U+FEFF) — constructed via String.fromCharCode so the literal
@@ -214,6 +235,13 @@ describe('componentDocs glob loader', () => {
 		expect(getDocsRawForPath('src/lib/components/__nope__.md')).toBeUndefined();
 		expect(getDocsRawForPath('')).toBeUndefined();
 	});
+});
+
+it('keeps template filler out of published guides', () => {
+	const unfinished = docsPaths.filter((path) =>
+		/^(?:Detailed explanation of |Setup component )/m.test(getDocsRawForPath(path) ?? '')
+	);
+	expect(unfinished).toEqual([]);
 });
 
 describe('Navigation & Shell — gold-standard docs', () => {

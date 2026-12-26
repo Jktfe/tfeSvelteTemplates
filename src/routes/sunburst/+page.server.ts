@@ -1,17 +1,27 @@
 import type { PageServerLoad } from './$types';
-import { FALLBACK_SUNBURST_DATA, FALLBACK_SUNBURST_SALES } from '$lib/constants';
+import { fromStatic } from '$lib/server/dataSource';
 
-/**
- * Server-side data loading for Sunburst demo page
- * Uses fallback data directly (database integration can be added later)
- */
-export const load: PageServerLoad = async () => {
-	// Check if using database (for future integration)
-	const usingDatabase = !!process.env.DATABASE_URL;
-
+export const load: PageServerLoad = () => {
+	const status = fromStatic(null);
 	return {
-		fileSystemData: FALLBACK_SUNBURST_DATA,
-		salesData: FALLBACK_SUNBURST_SALES,
-		usingDatabase
+		hunt: {
+			name: 'The biscuit hunt',
+			children: [
+				{ name: 'Hall', color: '#7742a1', children: [
+					{ name: 'Boot', value: 8, color: '#61358d' },
+					{ name: 'Mat', value: 4, color: '#8352ac' }
+				] },
+				{ name: 'Den', color: '#006c67', children: [
+					{ name: 'Sofa', value: 6, color: '#005752' },
+					{ name: 'Rug', value: 4, color: '#087c71' }
+				] },
+				{ name: 'Shed', color: '#ae401a', children: [
+					{ name: 'Pot', value: 5, color: '#96370e' },
+					{ name: 'Box', value: 3, color: '#ba4c21' }
+				] }
+			]
+		},
+		usingDatabase: status.usingDatabase,
+		dataSource: status.source
 	};
 };

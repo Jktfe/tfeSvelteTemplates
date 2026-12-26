@@ -1,132 +1,71 @@
-/**
- * ============================================================
- * LinkImageHover Tests
- * ============================================================
- *
- * These tests verify that LinkImageHover renders and behaves correctly.
- *
- * What we're checking:
- *   - It renders without crashing
- *   - Link has correct attributes (href, target, rel)
- *   - Props are applied correctly
- *   - Accessibility features work
- *   - Image preview structure is correct
- *
- * Note: Hover interactions and touch detection are difficult to test
- * in jsdom. Full interaction testing is done manually.
- *
- * Run these tests:
- *   bun run test                        - Run once
- *   bun run test:watch                  - Watch mode
- *   bun run test -- LinkImageHover      - Just this file
- *
- * ============================================================
- */
-
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 import LinkImageHover from './LinkImageHover.svelte';
 
+// Where the picture appears, and what a tap does, is tested in real browsers:
+// see tests/link-image-hover.spec.ts.
+
+const tokyo = { href: '/tokyo', text: 'Tokyo', imageSrc: '/tokyo.webp' };
+
+function show(props = {}) {
+	const { container, rerender } = render(LinkImageHover, { props: { ...tokyo, ...props } });
+	return {
+		link: screen.getByRole('link'),
+		preview: container.querySelector('.preview')!,
+		img: container.querySelector('img')!,
+		rerender
+	};
+}
+
+const point = (link: HTMLElement, pointerType: string) =>
+	fireEvent(link, new PointerEvent('pointerenter', { pointerType }));
+
 describe('LinkImageHover', () => {
-	// First things first - does it render at all?
-	it('renders without crashing', () => {
-		const { container } = render(LinkImageHover);
-		expect(container).toBeTruthy();
-	});
-
-	// Should render the link text
-	it('renders the link text', () => {
-		render(LinkImageHover, { props: { text: 'Test Link' } });
-		expect(screen.getByText('Test Link')).toBeInTheDocument();
-	});
-
-	// Should render as a link element
-	it('renders as an anchor element', () => {
-		render(LinkImageHover, { props: { text: 'Test Link' } });
-		const link = screen.getByRole('link');
-		expect(link).toBeInTheDocument();
-	});
-
-	// Should have correct href attribute
-	it('has correct href attribute', () => {
-		render(LinkImageHover, { props: { href: 'https://example.com/test' } });
-		const link = screen.getByRole('link');
-		expect(link).toHaveAttribute('href', 'https://example.com/test');
-	});
-
-	// Default target should be _blank
-	it('defaults to target="_blank"', () => {
-		render(LinkImageHover);
-		const link = screen.getByRole('link');
-		expect(link).toHaveAttribute('target', '_blank');
-	});
-
-	// Custom target should be applied
-	it('applies custom target', () => {
-		render(LinkImageHover, { props: { target: '_self' } });
-		const link = screen.getByRole('link');
-		expect(link).toHaveAttribute('target', '_self');
-	});
-
-	// Should have rel="noopener noreferrer" when target="_blank"
-	it('has security rel attribute for target="_blank"', () => {
-		render(LinkImageHover, { props: { target: '_blank' } });
-		const link = screen.getByRole('link');
-		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-	});
-
-	// Should NOT have rel when target is not _blank
-	it('does not have rel attribute when target is not _blank', () => {
-		render(LinkImageHover, { props: { target: '_self' } });
-		const link = screen.getByRole('link');
+	it('is an ordinary link that opens in the same tab', () => {
+		const { link } = show();
+		expect(link).toHaveAttribute('href', '/tokyo');
+		expect(link).toHaveAccessibleName('Tokyo');
+		expect(link).not.toHaveAttribute('target');
 		expect(link).not.toHaveAttribute('rel');
 	});
 
-	// Link should have underline class
-	it('link has underline class', () => {
-		render(LinkImageHover);
-		const link = screen.getByRole('link');
-		expect(link).toHaveClass('underline');
+	it('keeps the other page away from this one when it opens a new tab', () => {
+		expect(show({ target: '_blank' }).link).toHaveAttribute('rel', 'noopener');
 	});
 
-	// Link should have cursor-pointer class
-	it('link has cursor-pointer class', () => {
-		render(LinkImageHover);
-		const link = screen.getByRole('link');
-		expect(link).toHaveClass('cursor-pointer');
+	it('shows the picture for a mouse, and Escape puts it away', async () => {
+		const { link, preview } = show();
+		await point(link, 'mouse');
+		expect(preview).toHaveClass('open');
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		expect(preview).not.toHaveClass('open');
 	});
 
-	// Container should have relative positioning
-	it('container has relative positioning', () => {
-		const { container } = render(LinkImageHover);
-		const outer = container.querySelector('.relative');
-		expect(outer).toBeInTheDocument();
+	it('does not show the picture for a finger', async () => {
+		const { link, preview } = show();
+		await point(link, 'touch');
+		expect(preview).not.toHaveClass('open');
 	});
 
-	// Container should have z-50 for stacking
-	it('container has z-50 class', () => {
-		const { container } = render(LinkImageHover);
-		const outer = container.querySelector('.z-50');
-		expect(outer).toBeInTheDocument();
+	it('stays away if the picture is broken, and tries again with a new one', async () => {
+		const { link, preview, img, rerender } = show();
+		await point(link, 'mouse');
+		await fireEvent.error(img);
+		expect(preview).not.toHaveClass('open');
+		await rerender({ imageSrc: '/tokyo-2.webp' });
+		expect(preview).toHaveClass('open');
 	});
 
-	// Container should center content
-	it('container centers content', () => {
-		const { container } = render(LinkImageHover);
-		const outer = container.querySelector('.items-center');
-		expect(outer).toBeInTheDocument();
+	it('describes the picture only when there is something to say', () => {
+		const { link, preview } = show({ imageAlt: 'Neon signs at night' });
+		expect(link).toHaveAttribute('aria-describedby', preview.id);
 	});
 
-	// Default text should be applied
-	it('renders default text when not specified', () => {
-		render(LinkImageHover);
-		expect(screen.getByText('Link Text')).toBeInTheDocument();
+	it('leaves out the description when there is none', () => {
+		expect(show().link).not.toHaveAttribute('aria-describedby');
 	});
 
-	// Default href should be applied
-	it('has default href when not specified', () => {
-		render(LinkImageHover);
-		const link = screen.getByRole('link');
-		expect(link).toHaveAttribute('href', 'https://example.com');
+	it('takes its size from imageSize', () => {
+		expect((show({ imageSize: '20rem' }).preview as HTMLElement).style.getPropertyValue('--size')).toBe('20rem');
 	});
 });

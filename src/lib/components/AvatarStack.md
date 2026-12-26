@@ -197,7 +197,7 @@ If you're rendering one user, use Avatar. If you're rendering many overlapping u
 ## Dependencies
 
 - **Svelte 5.x** — `$props`, `$state`, `$derived`, `each` blocks with key.
-- **`$lib/utils`** — `cn()` for class merging (zero runtime cost).
+- Nothing else to copy — `AvatarStackProps` and `AvatarStackPerson` are declared at the top of the component file, and your `class` prop is appended to the component's own class list with Svelte's array syntax.
 - Zero external runtime dependencies. The hash, palette, and overflow logic are all in-component.
 
 ## File Structure
@@ -207,5 +207,5 @@ src/lib/components/AvatarStack.svelte         # component implementation
 src/lib/components/AvatarStack.md             # this file (rendered inside ComponentPageShell)
 src/lib/components/AvatarStack.test.ts        # vitest unit tests
 src/routes/avatarstack/+page.svelte           # demo page
-src/lib/types.ts                              # AvatarStackProps, AvatarStackPerson
+src/lib/components/AvatarStack.svelte                  # the component, with AvatarStackProps and AvatarStackPerson at its top
 ```

@@ -69,16 +69,20 @@
 		</defs>
 	</svg>
 
+	<!-- role="presentation": pointer-only glow, pure decoration; the content inside keeps its own roles. -->
 	<div
 		bind:this={cardEl}
 		class="liquid-card {className}"
+		role="presentation"
 		onpointerenter={() => isHovered = true}
 		onpointerleave={() => { isHovered = false; mouseX = 0.5; mouseY = 0.5; }}
 		onpointermove={handlePointerMove}
 		style:--mx="{mouseX * 100}%"
 		style:--my="{mouseY * 100}%"
 	>
-		<div class="glass-layer"></div>
+		<div class="liquid-surface" aria-hidden="true">
+			<div class="glass-layer"></div>
+		</div>
 		<div class="card-content">
 			{@render children()}
 		</div>
@@ -92,29 +96,29 @@
 	}
 
 	.liquid-card {
-		--lg-bg: rgba(255, 255, 255, 0.1);
-		--lg-border: rgba(255, 255, 255, 0.4);
-		--lg-shadow: rgba(0, 0, 0, 0.25);
-		--lg-highlight: rgba(255, 255, 255, 0.3);
-
 		position: relative;
-		overflow: hidden;
 		border-radius: 1.5rem;
 		padding: 2rem;
-		border: 1px solid var(--lg-border);
-		background: var(--lg-bg);
-		box-shadow: 0 25px 50px -12px var(--lg-shadow);
 		transition: transform 0.3s ease;
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.liquid-card {
-			--lg-bg: rgba(15, 23, 42, 0.4);
-			--lg-border: rgba(255, 255, 255, 0.1);
-			--lg-shadow: rgba(0, 0, 0, 0.5);
-			--lg-highlight: rgba(255, 255, 255, 0.1);
-		}
+	/* Theme the glass without changing the caller's content. */
+	.liquid-surface {
+		color-scheme: light dark;
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		overflow: hidden;
+		pointer-events: none;
+
+		border: 1px solid var(--lg-border, light-dark(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.1)));
+		background: var(--lg-bg, light-dark(rgba(255, 255, 255, 0.1), rgba(15, 23, 42, 0.4)));
+		box-shadow: 0 25px 50px -12px var(--lg-shadow, light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.5)));
 	}
+
+	:global([data-theme='light']) .liquid-surface { color-scheme: light; }
+	:global([data-theme='dark']) .liquid-surface { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .liquid-surface { color-scheme: light; }
 
 	/* The background pseudo-element that simulates the dynamic blur/light */
 	.glass-layer {
@@ -134,14 +138,14 @@
 	}
 
 	/* Dynamic specular highlight tracking the mouse */
-	.liquid-card::before {
+	.liquid-surface::before {
 		content: '';
 		position: absolute;
 		inset: 0;
 		z-index: 1;
 		background: radial-gradient(
 			800px circle at var(--mx, 50%) var(--my, 50%), 
-			var(--lg-highlight),
+			var(--lg-highlight, light-dark(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.1))),
 			transparent 40%
 		);
 		opacity: 0;
@@ -149,7 +153,7 @@
 		pointer-events: none;
 	}
 
-	.liquid-card:hover::before {
+	.liquid-card:hover .liquid-surface::before {
 		opacity: 1;
 	}
 

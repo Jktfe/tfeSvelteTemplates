@@ -2,104 +2,130 @@
 
 ## What Does It Do? (Plain English)
 
-A Combobox is a text input fused with a dropdown list. You start typing, and the list filters down to the options whose labels contain what you typed — case-insensitively. Pick one with the mouse, or drive the whole thing from the keyboard with the arrow keys and Enter. Flip the `multiple` prop and it becomes a tag picker: each chosen option turns into a removable chip, and the list hides anything you've already picked.
+It's a box you type in, with a list under it that gets shorter as you type. People can choose one thing, or several.
 
-The selection itself lives outside the component, in a `bind:value` prop. In single mode that's a `string | null`; in multiple mode it's a `string[]`. Everything else — the open/closed state, the query text, which row is highlighted — is internal UI plumbing the component manages for you.
+**Which one do you need?**
+
+- **The browser's own `<select>`:** for a short list. It needs no code, works everywhere, and is very good on phones.
+- **The browser's own `<datalist>`:** when any answer will do, and you only want to help with the typing. It only suggests. If somebody types "Narnia" in a list of countries, the form will send it.
+- **Combobox:** for a long list, when the answer has to be one that's on it.
+- **TagInput:** when people make up words of their own.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state: query = '', open = false, activeIndex = -1
-prop:  value (bindable)  -> string | null   (single)
-                          -> string[]        (multiple)
+when someone types:
+  show the choices with those letters anywhere in them
+  mark the first one
 
-selectedValues = normalise(value) into an array   # one code path for both modes
-labelByValue   = Map(option.value -> option.label) # for chips + single display
+when someone presses Up or Down:
+  mark the row above or below, and go round at the ends
 
-filtered = options.filter(o ->
-    (multiple AND already-selected(o)) ? drop
-    : query is empty ? keep
-    : o.label.toLowerCase().includes(query.toLowerCase())
-)
-
-filterText shown in the <input>:
-    multiple OR open -> the live query
-    else             -> label of the single chosen value (so it reads as "selected")
-
-on input        -> query = text; open = true; activeIndex = 0
-on ArrowDown/Up  -> wrap activeIndex within filtered
-on Enter         -> commit(filtered[activeIndex])
-on Escape        -> close, reset query (single)
-on Backspace     -> if multiple AND query empty -> remove last chip
-
-commit(option):
-    multiple -> push value (if absent), clear query, keep open, refocus input
-    single   -> set value, clear query, close
+when someone presses Enter, or clicks a row:
+  keep that choice
+  if they can only have one:
+    close the list, and show the choice in the box
 ```
 
-## Filtering & The `filterText` Trick
+## The Core Concept: The Keyboard Stays In The Box
 
-The dropdown is driven by one `$derived` list, `filtered`. It does double duty: substring-matching on the lowercased query, and — in multiple mode only — excluding options already in the selection so you never pick the same tag twice.
+If the keyboard moved into the list, you'd have to go back to the box to type another letter. So it never leaves. The list only marks one row, and `aria-activedescendant` tells screen readers which one.
 
-The subtle part is what the `<input>` displays. In multiple mode (or whenever the list is open) the input mirrors the raw `query`. But in single mode, once you've chosen and closed, the input should read like a settled value — so `filterText` falls back to the chosen option's label looked up via `labelByValue`. This is why selecting "France" leaves "France" sitting in the field rather than an empty box.
+Pressing the mouse on the list would normally take the keyboard out of the box. The list stops that, with `preventDefault()` on `mousedown`.
 
-## Keyboard Navigation & ARIA Wiring
+## Accessibility
 
-`activeIndex` tracks the highlighted row. ArrowDown/ArrowUp wrap with modulo arithmetic so you loop top-to-bottom; Home/End jump to the ends. The highlighted row's id is fed to `aria-activedescendant` on the input, which is the correct pattern for a combobox — focus stays on the input while screen readers announce the "active" option. The input carries `role="combobox"`, `aria-expanded`, `aria-controls` (pointing at the listbox id), `aria-autocomplete="list"`, and `aria-labelledby` (pointing at a visually-hidden label span). Each row is `role="option"` with `aria-selected`.
+- The label is a real `<label>`, and everybody can see it. Clicking it goes to the box.
+- Only one row is ever coloured, and it's the one Enter chooses. The mouse and the keyboard move the same mark.
 
-## Closing Behaviour
+| Key | What it does |
+|-----|--------------|
+| Up, Down | Opens the list, or moves through it |
+| Enter | Chooses the coloured row |
+| Escape | Closes the list, and changes nothing |
+| Backspace, in an empty box | Takes away the last choice. With only one, that leaves none |
+| Home, End | Move through what you've typed, as in any other box |
 
-Two independent escape hatches close the popup. A `focusout` handler checks `event.relatedTarget` — if focus is moving to something still inside the root element, it stays open; otherwise it closes. Separately, a `$effect` registers a document-level `pointerdown` listener only while open, closing the list on any click outside the root. The effect's cleanup removes the listener, so there's no leak when the popup closes.
+- While someone writes in Japanese or Chinese, these keys are left alone.
+
+## In a Form
+
+Give it a `name`, and it's sent with the form like any other box. With several choices, each is sent under the same name, so read them with `getAll`:
+
+```ts
+const data = await request.formData();
+const sauce = data.get('sauce');
+const toppings = data.getAll('topping');
+```
+
+A reset button puts back the choice it started with.
+
+It has no `required`, as browsers don't check the hidden boxes it sends its choices in. Check for a choice yourself, on the server too.
 
 ## State Flow Diagram
 
 ```
-                 focus / ArrowDown                 Enter (on active row)
-   [closed] ───────────────────────▶ [open] ──────────────────────────┐
-      ▲                                 │  │                           │
-      │  Escape / outside-click /        │  │ type                      │ single
-      │  focusout / select(single)       │  └──────▶ filter list        ▼
-      └──────────────────────────────────┘         (activeIndex=0)   [closed,
-                                                                       value set]
-   multiple: select ─▶ push chip, clear query, stay [open], refocus input
-   multiple: Backspace on empty query ─▶ pop last chip
+┌────────┐  click, Tab, or type   ┌────────┐ ──┐
+│ closed │ ─────────────────────► │  open  │   │ type, Up, Down
+└────────┘                        └────────┘ ◄─┘
+     ▲                                │
+     ├── choose (keeps it) ───────────┤   with several choices,
+     └── Escape, or leave the box ────┘   the list stays open
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
-| --- | --- | --- | --- |
-| `options` | `ComboOption[]` | `[]` | Selectable items, each `{ value, label }`. |
-| `value` | `string \| null \| string[]` (bindable) | `null` / `[]` | Selected value(s); a `string[]` when `multiple` is true, otherwise a single `string` or `null`. |
-| `multiple` | `boolean` | `false` | Enables multi-select chip mode. |
-| `placeholder` | `string` | `'Search…'` | Placeholder text for the input. |
-| `emptyMessage` | `string` | `'No matches'` | Shown inside the popup when the filter yields nothing. |
-| `disabled` | `boolean` | `false` | Disables the input and chip-remove buttons. |
-| `id` | `string` | auto-generated | Base id used to wire the ARIA relationships. Supply a stable one for testing. |
-| `label` | `string` | `'Combobox'` | Accessible name for the control (visually hidden, used by `aria-labelledby` and the listbox). |
-| `class` | `string` | `''` | Extra classes appended to the root for layout/positioning. |
+|------|------|---------|-------------|
+| `label` | `string` | Needed | The words above the box. |
+| `options` | `ComboboxOption[]` | Needed | The choices. Each has a `value` for your code, and a `label` for people. |
+| `value` | `string`, `string[]` or `null` | nothing chosen | The choice, or a list of them with `multiple`. Use `bind:value`. |
+| `multiple` | `boolean` | `false` | Lets people choose more than one. |
+| `name` | `string` | — | What to call the choice in a form. With several, each is sent under this name. |
+| `placeholder` | `string` | `'Search…'` | The hint in an empty box. |
+| `emptyMessage` | `string` | `'No matches'` | What the list says when nothing matches. |
+| `disabled` | `boolean` | `false` | Stops people from changing it. |
+
+To change the colour, set `--combobox-color` on whatever the box is inside.
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `label` was hidden, so you wrote your own above the box | It shows its own. Take yours away. |
+| Home and End went to the first and last row | They move through what you've typed. Up from the first row goes to the last. |
+| You couldn't go back to no choice, unless you used `multiple` | Backspace in an empty box does that. `value` becomes `null`. |
+| `id` and `class` | Gone. It shows its own label, so you don't need an `id`. To place it, put it inside something. |
+| Leaving the box kept half-typed words, with `multiple` | They're cleared. |
+| `--cb-border-focus` and the other colours | `--combobox-color` |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-| --- | --- |
-| `value` set but not in `options` | The chip / single display falls back to showing the raw value string (no label lookup match). |
-| Duplicate selection in multiple mode | `commit` checks `includes` before pushing, so the same value can't be added twice. |
-| All options already selected (multiple) | `filtered` is empty, so the popup shows `emptyMessage`. |
-| Backspace with text in the query | Normal text deletion — chip removal only triggers when the query is empty. |
-| Selecting in single mode | Closes the popup and resets `query` so the chosen label is shown, not stale text. |
-| Disabled | `openList`, `onKeydown` early-return; the input and every chip-remove button are disabled. |
-| Outside click vs. focusout | Both close the list; the `pointerdown` listener only exists while open, so there's no idle global handler. |
+| Situation | What happens |
+|-----------|--------------|
+| `value` isn't one of the options | The box shows it as it is. |
+| Nothing matches, or everything is already chosen | The list shows `emptyMessage`, and screen readers are pointed at it. |
+| Someone holds Backspace down | It clears what they typed, and leaves their choices alone. |
+| Someone presses Enter when nothing matches | Nothing. Their words stay, and the form isn't sent. |
+| Someone holds Enter a moment too long | It chooses once, and doesn't send the form. |
+| It's turned off, or in a `<fieldset>` that is | Nothing is sent. |
+| Your own `onreset` cancels the reset | The choice stays as it is. |
+| High-contrast mode | The row the keyboard is on has a line round it. |
+| Two options have the same `value` | That's a mistake, and Svelte stops with an error. |
+| There's no room below the box | The list opens above it. |
+| The browser can't put the list on top of the page | It opens just below the box, and something around it may cut it off. |
+| There are 1,000 options | That's fine, even on a slow phone. For many thousands, search on your server. |
 
 ## Dependencies
 
-Zero external dependencies. Pure Svelte 5 runes (`$state`, `$derived`, `$derived.by`, `$bindable`, `$effect`), scoped CSS, and inline SVG for the search, tick, and chip-remove icons. No icon library, no popover library, no positioning library — the listbox is absolutely positioned against the relatively-positioned root.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/Combobox.svelte    # the component (interface ComboOption + Props inline)
-src/lib/components/Combobox.md        # this document
-src/lib/components/Combobox.test.ts   # vitest + @testing-library/svelte
-src/routes/combobox/+page.svelte      # demo wrapped in ComponentPageShell
+src/lib/components/Combobox.svelte    the component
+src/lib/components/Combobox.md        this guide
+src/lib/components/Combobox.test.ts   unit tests
+src/routes/combobox/+page.svelte      the demo
+tests/combobox.spec.ts                browser tests
 ```

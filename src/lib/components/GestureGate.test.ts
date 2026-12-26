@@ -1,131 +1,126 @@
-/**
- * ============================================================
- * GestureGate Tests
- * ============================================================
- *
- * Covers the pure gesture-recognition maths (exported from the
- * component's module script so they're unit-testable in isolation):
- *   ✓ A well-drawn circle passes matchCircle
- *   ✓ An open arc fails closure
- *   ✓ A scribble fails roundness
- *   ✓ A straight-ish stroke passes matchLine, a wiggly one fails
- *   ✓ A check-mark stroke passes matchCheck
- *   ✓ matchCircle honours the tolerance prop
- *
- * Run:
- *   bun run test -- GestureGate
- * ============================================================
- */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import GestureGate, { isCircle, isTick, type Point } from './GestureGate.svelte';
 
-import { describe, it, expect } from 'vitest';
-import {
-	matchCircle,
-	matchLine,
-	matchCheck,
-	windingAngle,
-	roundnessCV,
-	centroid,
-	type Point
-} from './GestureGate.svelte';
+// Real drawing, scrolling and colours are tested in real browsers: tests/gesture-gate.spec.ts
 
-/* ---------- synthetic stroke helpers ---------- */
+/** Part of a circle, on a pad that's 100 wide. */
+function arc({ degrees = 360, radius = 35, steps = 40, squash = 1, wobble = 0 } = {}): Point[] {
+	return Array.from({ length: steps + 1 }, (_, i) => {
+		const angle = ((i / steps) * degrees * Math.PI) / 180;
+		const r = radius * (1 + wobble * Math.sin(angle * 5));
+		return { x: 50 + r * Math.cos(angle), y: 50 + r * squash * Math.sin(angle) };
+	});
+}
 
-/** A closed circle of radius r centred at (cx, cy), sampled n times. */
-function circlePoints(cx = 100, cy = 100, r = 50, n = 48): Point[] {
-	const pts: Point[] = [];
-	for (let i = 0; i <= n; i++) {
-		const a = (i / n) * Math.PI * 2;
-		pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+/** Straight lines from corner to corner. */
+function lines(...corners: [number, number][]): Point[] {
+	return corners.slice(1).flatMap(([x, y], n) => {
+		const [fromX, fromY] = corners[n];
+		return Array.from({ length: 11 }, (_, i) => ({ x: fromX + ((x - fromX) * i) / 10, y: fromY + ((y - fromY) * i) / 10 }));
+	});
+}
+
+describe('isCircle', () => {
+	it.each([
+		['a neat circle', arc()],
+		['one drawn the other way', arc().reverse()],
+		['a quick one, with only a few points', arc({ steps: 8 })],
+		['one that stops a little early', arc({ degrees: 320 })],
+		['one that goes past the start', arc({ degrees: 430 })],
+		['a wobbly one', arc({ wobble: 0.15 })],
+		['a squashed one', arc({ squash: 0.6 })],
+		['one drawn slowly at first, then quickly', [...arc({ degrees: 90, steps: 200 }), ...arc({ steps: 12 }).slice(4)]]
+	])('accepts %s', (_, points) => expect(isCircle(points)).toBe(true));
+
+	it.each([
+		['a tap', [{ x: 50, y: 50 }]],
+		['a tiny squiggle', arc({ radius: 5 })],
+		['half a circle', arc({ degrees: 200 })],
+		['a straight line', lines([10, 50], [90, 50])],
+		['a scribble', lines([10, 20], [90, 30], [10, 45], [90, 60], [10, 75])],
+		['a tick', lines([18, 52], [40, 78], [82, 22])]
+	])('turns down %s', (_, points) => expect(isCircle(points)).toBe(false));
+});
+
+describe('isTick', () => {
+	it.each([
+		['a neat tick', lines([18, 52], [40, 78], [82, 22])],
+		['a small one', lines([40, 50], [48, 60], [65, 38])],
+		['a flat one, that ends level with its start', lines([18, 40], [40, 78], [82, 40])],
+		['one with a flick at the start', lines([15, 48], [20, 52], [40, 78], [82, 22])]
+	])('accepts %s', (_, points) => expect(isTick(points)).toBe(true));
+
+	it.each([
+		['a tap', [{ x: 50, y: 50 }]],
+		['a swipe up', lines([50, 90], [52, 10])],
+		['a swipe down with a small flick', lines([20, 20], [60, 80], [75, 65])],
+		['a swipe across', lines([10, 50], [90, 48])],
+		['a circle', arc()],
+		['a scribble', lines([10, 40], [60, 60], [20, 70], [70, 90], [30, 50], [90, 20])]
+	])('turns down %s', (_, points) => expect(isTick(points)).toBe(false));
+});
+
+describe('GestureGate', () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+
+	const children = createRawSnippet(() => ({ render: () => '<a href="/cake">Cake</a>' }));
+
+	function setup(props = {}) {
+		const view = render(GestureGate, { children, ...props });
+		const content = view.container.querySelector<HTMLElement>('.content')!;
+		return {
+			...view,
+			content,
+			locked: () => content.hasAttribute('inert') || content.inert === true,
+			button: () => view.container.querySelector<HTMLButtonElement>('.veil button')!,
+			status: () => view.container.querySelector('[role="status"]')!.textContent
+		};
 	}
-	return pts;
-}
 
-/** An open arc (240°) — fails closure. */
-function arcPoints(): Point[] {
-	const pts: Point[] = [];
-	for (let i = 0; i <= 32; i++) {
-		const a = (i / 32) * Math.PI * 1.33;
-		pts.push({ x: 100 + 50 * Math.cos(a), y: 100 + 50 * Math.sin(a) });
-	}
-	return pts;
-}
-
-/** A zigzag scribble — fails roundness. */
-function scribblePoints(): Point[] {
-	const pts: Point[] = [];
-	for (let i = 0; i < 40; i++) {
-		pts.push({ x: 50 + i * 3, y: 100 + (i % 2 === 0 ? -30 : 30) });
-	}
-	return pts;
-}
-
-/** A mostly-straight horizontal stroke with small hand jitter. */
-function linePoints(): Point[] {
-	const pts: Point[] = [];
-	for (let i = 0; i <= 20; i++) {
-		pts.push({ x: 20 + i * 10, y: 100 + Math.sin(i) * 2 });
-	}
-	return pts;
-}
-
-/** A check mark: down-right, then up-right past the start height. */
-function checkPoints(): Point[] {
-	const pts: Point[] = [];
-	for (let i = 0; i <= 10; i++) pts.push({ x: 20 + i * 4, y: 60 + i * 5 }); // down
-	for (let i = 1; i <= 14; i++) pts.push({ x: 60 + i * 6, y: 110 - i * 8 }); // up past start
-	return pts;
-}
-
-describe('GestureGate recognition maths', () => {
-	it('accepts a well-drawn circle', () => {
-		expect(matchCircle(circlePoints())).toBe(true);
+	it('names the shape to draw', async () => {
+		const { status, rerender } = setup();
+		expect(status()).toBe('Draw a circle to open');
+		await rerender({ shape: 'tick' });
+		expect(status()).toBe('Draw a tick to open');
 	});
 
-	it('rejects an open arc (closure)', () => {
-		expect(matchCircle(arcPoints())).toBe(false);
+	it('opens with two presses, and moves focus inside', async () => {
+		const { button, status, locked, content } = setup();
+		await fireEvent.click(button());
+		expect(locked()).toBe(true);
+		expect(status()).toBe('Press the button again to open');
+		await vi.advanceTimersByTimeAsync(600);
+		await fireEvent.click(button());
+		await vi.advanceTimersByTimeAsync(0);
+		expect(locked()).toBe(false);
+		expect(document.activeElement).toBe(content);
 	});
 
-	it('rejects a scribble (roundness)', () => {
-		expect(matchCircle(scribblePoints())).toBe(false);
+	it('ignores a double-click', async () => {
+		const { button, locked } = setup();
+		await fireEvent.click(button());
+		await vi.advanceTimersByTimeAsync(200);
+		await fireEvent.click(button());
+		expect(locked()).toBe(true);
 	});
 
-	it('winding angle is ~2π for a full circle', () => {
-		const pts = circlePoints();
-		const { cx, cy } = centroid(pts);
-		expect(Math.abs(windingAngle(pts, cx, cy))).toBeGreaterThan(5.5);
+	it('forgets a first press after twenty seconds', async () => {
+		const { button, status, locked } = setup();
+		await fireEvent.click(button());
+		await vi.advanceTimersByTimeAsync(20_100);
+		expect(status()).toBe('Draw a circle to open');
+		await fireEvent.click(button());
+		expect(locked()).toBe(true);
 	});
 
-	it('roundness CV is near zero for a clean circle', () => {
-		const pts = circlePoints();
-		const { cx, cy } = centroid(pts);
-		expect(roundnessCV(pts, cx, cy)).toBeLessThan(0.05);
-	});
-
-	it('accepts a hand-drawn straight line', () => {
-		expect(matchLine(linePoints())).toBe(true);
-	});
-
-	it('rejects a circle as a line', () => {
-		expect(matchLine(circlePoints())).toBe(false);
-	});
-
-	it('accepts a check-mark stroke', () => {
-		expect(matchCheck(checkPoints())).toBe(true);
-	});
-
-	it('rejects a straight line as a check', () => {
-		expect(matchCheck(linePoints())).toBe(false);
-	});
-
-	it('tolerance widens acceptance for wobbly circles', () => {
-		// Radius oscillates ±40% — should fail strict, pass loose
-		const pts: Point[] = [];
-		for (let i = 0; i <= 48; i++) {
-			const a = (i / 48) * Math.PI * 2;
-			const r = 50 * (1 + 0.3 * Math.sin(a * 3));
-			pts.push({ x: 100 + r * Math.cos(a), y: 100 + r * Math.sin(a) });
-		}
-		expect(matchCircle(pts, 0.1)).toBe(false);
-		expect(matchCircle(pts, 0.5)).toBe(true);
+	it('can start open, and be closed again', async () => {
+		const { locked, rerender } = setup({ open: true });
+		expect(locked()).toBe(false);
+		await rerender({ open: false });
+		expect(locked()).toBe(true);
+		expect(screen.getByRole('status').textContent).toBe('Draw a circle to open');
 	});
 });

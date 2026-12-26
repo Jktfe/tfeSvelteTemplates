@@ -15,7 +15,8 @@ import {
 	isMissingTableError,
 	type DataSourceResult
 } from './dataSource';
-import type { GanttTask, GanttTaskRow } from '$lib/types';
+	import type { GanttTaskRow } from '$lib/types';
+	import type { GanttTask } from '$lib/components/Gantt.svelte';
 import { FALLBACK_GANTT } from '$lib/constants';
 
 interface GanttDependencyRow {
@@ -27,8 +28,8 @@ function rowToTask(row: GanttTaskRow, deps: string[]): GanttTask {
 	return {
 		id: row.task_key,
 		name: row.name,
-		start: typeof row.start_date === 'string' ? row.start_date : new Date(row.start_date).toISOString().slice(0, 10),
-		end: typeof row.end_date === 'string' ? row.end_date : new Date(row.end_date).toISOString().slice(0, 10),
+		start: row.start_date,
+		end: row.end_date,
 		progress: row.progress ?? undefined,
 		dependencies: deps.length > 0 ? deps : undefined,
 		isMilestone: row.is_milestone === true,
@@ -50,7 +51,9 @@ export async function loadGanttFromDatabase(): Promise<DataSourceResult<GanttTas
 		const sql = neon(databaseUrl);
 
 		const taskRows = (await sql`
-			SELECT id, task_key, name, start_date, end_date, progress, is_milestone,
+			SELECT id, task_key, name,
+			       to_char(start_date, 'YYYY-MM-DD') AS start_date,
+			       to_char(end_date, 'YYYY-MM-DD') AS end_date, progress, is_milestone,
 			       color, group_name, assignee, display_order, is_active,
 			       created_at, updated_at
 			FROM gantt_tasks
@@ -78,6 +81,6 @@ export async function loadGanttFromDatabase(): Promise<DataSourceResult<GanttTas
 			return fromMissingTable(FALLBACK_GANTT, 'schema_gantt.sql');
 		}
 		console.error('[ganttData] Error loading Gantt schedule:', err);
-		return fromDatabaseError(FALLBACK_GANTT, err);
+		return fromDatabaseError(FALLBACK_GANTT);
 	}
 }

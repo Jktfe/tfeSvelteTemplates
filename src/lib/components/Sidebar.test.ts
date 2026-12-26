@@ -1,79 +1,124 @@
 /**
- * ============================================================
- * Sidebar Tests
- * ============================================================
- * Verifies the rail renders, the active item is marked for
- * screen readers, nested groups toggle, the collapse control
- * flips state, and the mobile drawer responds to the hamburger.
- *
- *   bun run test -- Sidebar
- * ============================================================
+ * Sidebar: links, groups, folding and the phone menu.
+ * Sizes, scrolling, taps and life without JavaScript need a real browser, so
+ * they are tested in tests/sidebar.spec.ts.
  */
 
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
-import Sidebar from './Sidebar.svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { NavItem } from './Navbar.svelte';
+import Sidebar, { type SidebarItem } from './Sidebar.svelte';
 
-const items = [
-	{ label: 'Dashboard', href: '/dashboard', icon: '▤' },
-	{ label: 'Reports', href: '/reports', icon: '📊' },
+const links = [
+	{ label: 'Home', href: '/', icon: '🏠' },
+	{ label: 'Reports', href: '/reports' },
 	{
 		label: 'Settings',
 		icon: '⚙️',
-		children: [
-			{ label: 'Profile', href: '/settings/profile' },
-			{ label: 'Billing', href: '/settings/billing' }
+		links: [
+			{ label: 'Profile', href: '/profile' },
+			{ label: 'Billing', href: '/billing' }
 		]
 	}
 ];
 
+const rail = (container: HTMLElement) => container.querySelector('.rail')!;
+const group = (container: HTMLElement) => rail(container).querySelector('details')!;
+const menu = (container: HTMLElement) => container.querySelector('dialog')!;
+
 describe('Sidebar', () => {
-	it('renders the nav landmark with its accessible label', () => {
-		render(Sidebar, { items, ariaLabel: 'Primary' });
+	it('marks only the current page', () => {
+		const { container } = render(Sidebar, { links, activeHref: '/reports', title: 'Primary' });
 		expect(screen.getByRole('navigation', { name: 'Primary' })).toBeTruthy();
+		const current = rail(container).querySelectorAll('[aria-current="page"]');
+		expect([...current].map((link) => link.getAttribute('href'))).toEqual(['/reports']);
 	});
 
-	it('renders a link per top-level item', () => {
-		render(Sidebar, { items });
-		expect(screen.getByText('Dashboard')).toBeTruthy();
-		expect(screen.getByText('Reports')).toBeTruthy();
+	it('opens the group around the current page, and follows it', async () => {
+		const { container, rerender } = render(Sidebar, { links, activeHref: '/' });
+		expect(group(container).open).toBe(false);
+		await rerender({ activeHref: '/billing' });
+		expect(group(container).open).toBe(true);
 	});
 
-	it('marks the active item with aria-current="page"', () => {
-		render(Sidebar, { items, activeHref: '/reports' });
-		const active = screen.getByText('Reports').closest('a');
-		expect(active?.getAttribute('aria-current')).toBe('page');
+	it('does not treat a group as the current page', () => {
+		const { container } = render(Sidebar, { links: [{ label: 'Soon', links: [{ label: 'Report', href: '/report' }] }] });
+		expect(container.querySelector('[aria-current]')).toBeNull();
 	});
 
-	it('auto-expands the group that owns the active child', () => {
-		render(Sidebar, { items, activeHref: '/settings/billing' });
-		// Billing lives inside the Settings group; it should be visible.
-		expect(screen.getByText('Billing')).toBeTruthy();
+	it('folds and unfolds, keeping every name', async () => {
+		const { container } = render(Sidebar, { links });
+		await fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+		expect(rail(container).classList).toContain('collapsed');
+		expect(rail(container).textContent).toContain('Reports');
+		await fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+		expect(rail(container).classList).not.toContain('collapsed');
 	});
 
-	it('toggles a nested group via its group button (aria-expanded)', async () => {
-		render(Sidebar, { items });
-		const groupBtn = screen.getByRole('button', { name: /settings/i });
-		expect(groupBtn.getAttribute('aria-expanded')).toBe('false');
-		await fireEvent.click(groupBtn);
-		expect(groupBtn.getAttribute('aria-expanded')).toBe('true');
-		expect(screen.getByText('Profile')).toBeTruthy();
+	it('shows the first letter when there is no icon', () => {
+		const { container } = render(Sidebar, { links });
+		expect(rail(container).querySelector('.initial')?.textContent).toBe('R');
 	});
 
-	it('flips collapsed state when the collapse control is clicked', async () => {
-		render(Sidebar, { items, storageKey: '' });
-		const collapse = screen.getByRole('button', { name: /collapse sidebar/i });
-		await fireEvent.click(collapse);
-		expect(screen.getByRole('button', { name: /expand sidebar/i })).toBeTruthy();
+	it('opens a folded group by unfolding at it', async () => {
+		const { container } = render(Sidebar, { links, collapsed: true });
+		await fireEvent.click(rail(container).querySelector('summary')!);
+		expect(rail(container).classList).not.toContain('collapsed');
+		expect(group(container).open).toBe(true);
 	});
 
-	it('opens the mobile drawer when the hamburger is pressed', async () => {
-		render(Sidebar, { items, ariaLabel: 'Primary' });
-		const hamburger = screen.getByRole('button', { name: /open primary/i });
-		expect(hamburger.getAttribute('aria-expanded')).toBe('false');
-		await fireEvent.click(hamburger);
-		expect(hamburger.getAttribute('aria-expanded')).toBe('true');
-		// Drawer becomes a modal dialog while open.
-		expect(screen.getByRole('dialog', { name: 'Primary' })).toBeTruthy();
+	it('has its phone menu links on the page before it is opened, for life without JavaScript', () => {
+		const { container } = render(Sidebar, { links, title: 'Primary' });
+		expect(menu(container).querySelector('a[href="/reports"]')).toBeTruthy();
+		const button = screen.getByRole('button', { name: 'Open Primary' });
+		expect(button.getAttribute('command')).toBe('show-modal');
+		expect(button.getAttribute('commandfor')).toBe(menu(container).id);
 	});
+
+	it('closes the phone menu when a link is chosen or the page changes', async () => {
+		const { container, rerender } = render(Sidebar, { links, activeHref: '/', title: 'Primary' });
+		const open = screen.getByRole('button', { name: 'Open Primary' });
+		await fireEvent.click(open);
+		expect(menu(container).open).toBe(true);
+		await fireEvent.click(menu(container).querySelector('a')!);
+		expect(menu(container).open).toBe(false);
+		await fireEvent.click(open);
+		await rerender({ activeHref: '/reports' });
+		expect(menu(container).open).toBe(false);
+	});
+});
+
+it('omits empty groups from the rail and phone menu', () => {
+	const { container } = render(Sidebar, { links: [{ label: 'Empty', links: [] }] });
+	expect(container.querySelector('details')).toBeNull();
+});
+
+it('closes when the first current address arrives', async () => {
+	const { container, rerender } = render(Sidebar, { links, activeHref: '' });
+	menu(container).showModal();
+	await rerender({ activeHref: '/reports' });
+	expect(menu(container).open).toBe(false);
+});
+
+it('shares one level of links with Navbar', () => {
+	expectTypeOf<SidebarItem>().toEqualTypeOf<NavItem>();
+	expectTypeOf(links).toMatchTypeOf<NavItem[]>();
+	type Page = { label: string; href: string };
+	type Group = { label: string; links: Page[] };
+	expectTypeOf<{ label: string }>().not.toMatchTypeOf<SidebarItem>();
+	expectTypeOf<Page & Group>().not.toMatchTypeOf<SidebarItem>();
+	expectTypeOf<{ label: string; links: Group[] }>().not.toMatchTypeOf<SidebarItem>();
+});
+
+it('leaves an empty address unmarked until the app supplies a current page', () => {
+	const { container } = render(Sidebar, { links: [
+		{ label: 'Here', href: '' },
+		{ label: 'More', links: [{ label: 'Here too', href: '' }] }
+	] });
+	expect(container.querySelector('[aria-current], details[open]')).toBeNull();
+});
+
+it('has no phone trigger when there are no usable links', () => {
+	const { container } = render(Sidebar, { links: [{ label: 'Empty', links: [] }] });
+	expect(container.querySelector('.menu-button')).toBeNull();
 });

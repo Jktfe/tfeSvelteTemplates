@@ -1,81 +1,87 @@
-/**
- * ============================================================
- * AudioPlayer Tests
- * ============================================================
- *
- * Covers:
- *   ✓ Renders title / artist metadata
- *   ✓ Hidden native <audio> carries src, preload, loop
- *   ✓ Play button exposes the right aria-label state
- *   ✓ playing derives from the element's paused binding (single truth)
- *   ✓ Mute toggle flips aria-label
- *   ✓ Scrubber + volume are labelled range inputs (keyboard-native)
- *   ✓ Error state surfaces via role=alert
- *   ✓ Cover snippet overrides the default art region
- *
- * Run:
- *   bun run test -- AudioPlayer
- * ============================================================
- */
-
-import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/svelte';
+import { createRawSnippet, tick } from 'svelte';
 import AudioPlayer from './AudioPlayer.svelte';
 
-const base = { src: '/audio/demo.mp3', title: 'Midnight Run', artist: 'The Editors' };
+// The pretend browser can't play sounds. tests/audioplayer.spec.ts tries it in real ones.
+const setup = (props = {}) => {
+	const { container, rerender } = render(AudioPlayer, { src: '/fridge.mp3', title: 'Fridge, 3am', ...props });
+	const audio = container.querySelector('audio')!;
+	audio.pause = vi.fn();
+	return { container, rerender, audio };
+};
 
 describe('AudioPlayer', () => {
-	it('renders title and artist', () => {
-		render(AudioPlayer, { props: base });
-		expect(screen.getByText('Midnight Run')).toBeTruthy();
-		expect(screen.getByText('The Editors')).toBeTruthy();
+	it('shows the name, and only shows a maker and a picture if there are any', async () => {
+		const { container, rerender } = setup();
+		expect(container.querySelector('.title')!.textContent).toBe('Fridge, 3am');
+		expect(container.querySelector('.artist, img')).toBeNull();
+		await rerender({ artist: 'The Kitchen', picture: '/fridge.svg' });
+		expect(container.querySelector('.artist')!.textContent).toBe('The Kitchen');
+		expect(container.querySelector('img')!.alt).toBe('');
 	});
 
-	it('wires the hidden audio element with src, preload and loop', () => {
-		const { container } = render(AudioPlayer, { props: { ...base, loop: true, preload: 'auto' } });
-		const audio = container.querySelector('audio') as HTMLAudioElement;
-		expect(audio.getAttribute('src')).toBe('/audio/demo.mp3');
-		expect(audio.getAttribute('preload')).toBe('auto');
+	it('draws a cover of your own in place of the picture', () => {
+		const cover = createRawSnippet(() => ({ render: () => '<b>Mine</b>' }));
+		const { container } = setup({ picture: '/fridge.svg', cover });
+		expect(container.querySelector('.picture')!.textContent).toBe('Mine');
+		expect(container.querySelector('img')).toBeNull();
+	});
+
+	it('passes anything else to the audio', () => {
+		const onended = vi.fn();
+		const { audio } = setup({ loop: true, preload: 'none', onended });
 		expect(audio.loop).toBe(true);
+		expect(audio.preload).toBe('none');
+		audio.dispatchEvent(new Event('ended'));
+		expect(onended).toHaveBeenCalledOnce();
 	});
 
-	it('starts paused with a Play-labelled button', () => {
-		render(AudioPlayer, { props: base });
-		expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+	it('runs your own handlers as well as ours', () => {
+		const yours = { onwaiting: vi.fn(), onplaying: vi.fn(), onpause: vi.fn(), onerror: vi.fn(), onloadstart: vi.fn(), onplay: vi.fn() };
+		const { audio } = setup(yours);
+		for (const [name, handler] of Object.entries(yours)) {
+			audio.dispatchEvent(new Event(name.slice(2)));
+			expect(handler, name).toHaveBeenCalledOnce();
+		}
 	});
 
-	it('derives playing state from the element paused property', async () => {
-		const { container } = render(AudioPlayer, { props: base });
-		const audio = container.querySelector('audio') as HTMLAudioElement;
-		// Simulate the browser starting playback
-		Object.defineProperty(audio, 'paused', { value: false, configurable: true });
+	it('starts muted if you ask it to', async () => {
+		const { container, audio } = setup({ muted: true });
+		const button = container.querySelector('.mute')!;
+		expect(audio.muted).toBe(true);
+		expect(button.getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.click(button);
+		expect(audio.muted).toBe(false);
+	});
+
+	it('tells the lock screen when the title changes, as a radio station’s does', async () => {
+		vi.stubGlobal('MediaMetadata', class { constructor(public about: { title: string }) {} });
+		const mediaSession = { metadata: undefined as { about: { title: string } } | undefined };
+		Object.defineProperty(navigator, 'mediaSession', { value: mediaSession, configurable: true });
+		const { audio, rerender } = setup({ title: 'The news' });
+		await tick();
+		expect(mediaSession.metadata).toBeUndefined(); // It isn't playing yet.
+
+		Object.defineProperty(audio, 'paused', { value: false });
 		await fireEvent(audio, new Event('play'));
-		// paused=false → derived playing=true → button flips to Pause
-		expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+		expect(mediaSession.metadata!.about.title).toBe('The news');
+		await rerender({ title: 'The weather' });
+		expect(mediaSession.metadata!.about.title).toBe('The weather');
+		vi.unstubAllGlobals();
+		Reflect.deleteProperty(navigator, 'mediaSession');
 	});
 
-	it('toggles the mute button aria-label', async () => {
-		render(AudioPlayer, { props: base });
-		const mute = screen.getByRole('button', { name: 'Mute' });
-		await fireEvent.click(mute);
-		expect(screen.getByRole('button', { name: 'Unmute' })).toBeTruthy();
-	});
-
-	it('exposes labelled range inputs for seek and volume', () => {
-		render(AudioPlayer, { props: base });
-		expect(screen.getByLabelText('Seek timeline')).toBeTruthy();
-		expect(screen.getByLabelText('Volume')).toBeTruthy();
-	});
-
-	it('surfaces load failures via role=alert', async () => {
-		const { container } = render(AudioPlayer, { props: base });
-		const audio = container.querySelector('audio') as HTMLAudioElement;
+	it('says when it is waiting, and when it won’t load, and stops saying so for a new sound', async () => {
+		const { container, audio } = setup();
+		const message = container.querySelector('[role=status]')!;
+		await fireEvent(audio, new Event('waiting'));
+		expect(message.textContent).toBe('Loading…');
+		await fireEvent(audio, new Event('playing'));
+		expect(message.textContent).toBe('');
 		await fireEvent(audio, new Event('error'));
-		expect(container.querySelector('[role="alert"]')?.textContent).toContain('failed to load');
-	});
-
-	it('shows a placeholder when no cover art is provided', () => {
-		const { container } = render(AudioPlayer, { props: { src: '/x.mp3' } });
-		expect(container.querySelector('.cover-placeholder')).toBeTruthy();
+		expect(message.textContent).toBe('This sound won’t load.');
+		await fireEvent(audio, new Event('loadstart'));
+		expect(message.textContent).toBe('');
 	});
 });

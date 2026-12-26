@@ -1,27 +1,35 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/svelte';
-import ComicReader from './ComicReader.svelte';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import ComicReader from './ComicReader.svelte';
 
-const testSnippet = createRawSnippet(() => ({
-	render: () => `<div>Comic Content</div>`
-}));
+const children = createRawSnippet(() => ({ render: () => '<p>One</p>' }));
 
 describe('ComicReader', () => {
-	it('renders the comic viewport', () => {
-		const { container } = render(ComicReader, {
-			props: { panels: [{ id: 'p1', ariaLabel: 'Panel 1' }], children: testSnippet }
-		});
-		expect(container.textContent).toContain('Comic Content');
-		const viewport = container.querySelector('.comic-reader-viewport');
-		expect(viewport?.getAttribute('role')).toBe('application');
+	it('starts on the whole page, with the comic named', () => {
+		render(ComicReader, { children, title: 'My comic' });
+		expect(screen.getByRole('group', { name: 'My comic' })).toBeTruthy();
+		expect(screen.getByRole('status').textContent).toBe('Whole page');
+		expect(screen.getByText('One')).toBeTruthy();
 	});
 
-	it('accepts custom classes', () => {
-		const { container } = render(ComicReader, {
-			props: { panels: [], class: 'custom-reader', children: testSnippet }
-		});
-		const el = container.querySelector('.comic-reader-viewport') as HTMLElement;
-		expect(el?.classList.contains('custom-reader')).toBe(true);
+	it('goes to the first panel, and back out after the last', async () => {
+		render(ComicReader, { children });
+		await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+		expect(screen.getByRole('status').textContent).toBe('Panel 1 of 1');
+		await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+		expect(screen.getByRole('status').textContent).toBe('Whole page');
+	});
+
+	it('can start on a panel', () => {
+		render(ComicReader, { children, panel: 0 });
+		expect(screen.getByRole('button', { name: 'See whole page' })).toBeTruthy();
+	});
+
+	it('shows the whole page if the panel being read is taken away', async () => {
+		render(ComicReader, { children, panel: 0 });
+		screen.getByText('One').remove();
+		await vi.waitFor(() => expect(screen.getByRole('status').textContent).toBe('Whole page'));
 	});
 });

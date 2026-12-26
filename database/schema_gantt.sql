@@ -70,11 +70,11 @@ CREATE TRIGGER update_gantt_tasks_updated_at
 INSERT INTO gantt_tasks
     (task_key, name, start_date, end_date, progress, is_milestone, color, group_name, assignee, display_order)
 VALUES
-    ('discovery',      'Discovery & research', CURRENT_DATE - 7, CURRENT_DATE - 1, 100, FALSE, NULL,      'Plan',  'Roxy',     0),
+    ('discovery',      'Discovery & research', CURRENT_DATE - 7, CURRENT_DATE - 1, 100, FALSE, NULL,      'Plan',  'Kit',     0),
     ('kickoff',        'Kick-off milestone',   CURRENT_DATE,     CURRENT_DATE,     NULL, TRUE, '#f59e0b', 'Plan',  NULL,        1),
-    ('design',         'Design system',        CURRENT_DATE + 1, CURRENT_DATE + 8, 60,   FALSE, NULL,     'Build', 'James',     2),
-    ('build-frontend', 'Build front-end',      CURRENT_DATE + 5, CURRENT_DATE + 16, 25,  FALSE, NULL,     'Build', 'Child-1',  3),
-    ('build-api',      'Build API',            CURRENT_DATE + 2, CURRENT_DATE + 12, 40,  FALSE, NULL,     'Build', 'Child-2',     4),
+    ('design',         'Design system',        CURRENT_DATE + 1, CURRENT_DATE + 8, 60,   FALSE, NULL,     'Build', 'Gran',     2),
+    ('build-frontend', 'Build front-end',      CURRENT_DATE + 5, CURRENT_DATE + 16, 25,  FALSE, NULL,     'Build', 'Alex',  3),
+    ('build-api',      'Build API',            CURRENT_DATE + 2, CURRENT_DATE + 12, 40,  FALSE, NULL,     'Build', 'Dad',     4),
     ('integrate',      'Integrate & QA',       CURRENT_DATE + 13, CURRENT_DATE + 20, 0,  FALSE, NULL,     'Ship',  NULL,        5),
     ('launch',         'Launch',               CURRENT_DATE + 22, CURRENT_DATE + 22, NULL, TRUE, '#10b981', 'Ship', NULL,       6)
 ON CONFLICT (task_key) DO NOTHING;

@@ -1,72 +1,19 @@
 <!--
-  ============================================================
-  ContextMenu
+  ContextMenu — actions for a file row, picture, or other target.
+  Right-click to open at the pointer; tap, Enter, Space, Shift+F10 or
+  the ContextMenu key to open beside the trigger. Arrows, Home and End
+  move focus, skipping dividers and disabled items. Escape closes it.
 
-  WHAT
-  Right-click / long-press menu primitive. Wraps any trigger
-  content; right-click suppresses the native browser menu and
-  opens a custom menu at the click position. Items are passed
-  in declaratively as a prop array. Pointer + keyboard parity
-  from line one.
+  Native popovers dismiss on Escape or an outside click; CSS anchors
+  keep the menu at the screen edge. Without anchors it opens at the
+  bottom; without popovers it expands in the flow below the trigger.
+  The brief entrance respects reduced-motion preferences.
 
-  FEATURES
-  • Right-click on the trigger opens the menu at the click
-    coordinates; programmatic open(x, y) supported via the
-    `open` prop binding alternative.
-  • Items: { id, label, shortcut?, disabled?, danger? } |
-    { type: 'divider' }. Dividers and disabled items are
-    skipped during keyboard navigation.
-  • Pointer + keyboard parity — ArrowUp/Down navigates,
-    Home/End jump to first/last enabled item, Enter or Space
-    activates, Escape or Tab closes, click outside closes.
-  • Auto-positioning — clampToViewport flips the menu when it
-    would overflow the right or bottom edge, with an 8 px
-    safety padding.
-  • Native browser context-menu suppression on the trigger
-    (preventDefault) so the page never shows two menus.
-  • Danger variant — items marked `danger: true` render in
-    red so destructive choices are visually distinct.
-
-  ACCESSIBILITY
-  • Trigger wrapper carries no role (the wrapped content owns
-    its own semantics). The menu container is role="menu" with
-    aria-orientation="vertical" and aria-label (defaults to
-    "Context menu", overridable via `ariaLabel`).
-  • Each enabled item is role="menuitem"; dividers are
-    role="separator" + aria-hidden="true" so screen readers
-    don't announce empty separators.
-  • Active item gets focus (via element.focus()) so screen
-    readers track the keyboard cursor; aria-disabled mirrors
-    the disabled prop on each item.
-  • prefers-reduced-motion: reduce → the open animation is
-    skipped (instant render). The contract — open, navigate,
-    select, close — is preserved.
-
-  DEPENDENCIES
-  Zero external — pure Svelte 5 + scoped CSS.
-
-  PERFORMANCE
-  • One trigger wrapper + one fixed-positioned menu. Menu is
-    only mounted while open, so when closed there is zero DOM
-    cost beyond the trigger wrapper.
-  • Helpers exported from the module script for unit-testing
-    without a DOM.
-
-  USAGE
-  <ContextMenu items={menuItems} onSelect={(id) => ...}>
-    Right-click here
-  </ContextMenu>
+  No dependencies beyond Svelte 5. No layout reads while closed.
+  <ContextMenu items={items} onSelect={handleSelect}>My file</ContextMenu>
+  Props: items, onSelect, ariaLabel, disabled, class, children.
 -->
-
 <script lang="ts" module>
-	// ============================================================
-	// ContextMenu — pure helpers + types
-	//
-	// Validation, positioning, and keyboard-nav math live in
-	// module scope so the test suite can exercise them without
-	// rendering the component.
-	// ============================================================
-
 	export type ContextMenuItem =
 		| { type: 'divider' }
 		| {
@@ -79,120 +26,25 @@
 
 	export type ContextMenuActionItem = Exclude<ContextMenuItem, { type: 'divider' }>;
 
-	/**
-	 * Type guard separating divider entries from interactive
-	 * items. Used by keyboard-nav and click handlers.
-	 */
 	export function isInteractiveItem(item: ContextMenuItem): item is ContextMenuActionItem {
 		return !('type' in item && item.type === 'divider');
 	}
 
-	/**
-	 * Strip invalid entries from an externally-supplied items
-	 * array. Non-objects, missing id/label, and duplicate ids
-	 * are dropped silently. Divider entries pass through.
-	 */
-	export function normalizeItems(items: unknown): ContextMenuItem[] {
-		if (!Array.isArray(items)) return [];
-		// Plain object as a string-keyed hash map — the lint rule
-		// svelte/prefer-svelte-reactivity flags any new Set inside a
-		// .svelte file, but this helper is a pure function running
-		// once at setup. A plain record keeps the dedupe semantics
-		// without dragging in a reactive primitive we don't need.
-		const seen: Record<string, true> = {};
-		const out: ContextMenuItem[] = [];
-		for (const raw of items) {
-			if (!raw || typeof raw !== 'object') continue;
-			const obj = raw as Record<string, unknown>;
-			if (obj.type === 'divider') {
-				out.push({ type: 'divider' });
-				continue;
-			}
-			const id = typeof obj.id === 'string' ? obj.id : null;
-			const label = typeof obj.label === 'string' ? obj.label : null;
-			if (!id || !label || seen[id]) continue;
-			seen[id] = true;
-			out.push({
-				id,
-				label,
-				shortcut: typeof obj.shortcut === 'string' ? obj.shortcut : undefined,
-				disabled: obj.disabled === true,
-				danger: obj.danger === true
-			});
-		}
-		return out;
-	}
-
-	/**
-	 * Position the menu so it stays inside the viewport. When
-	 * the menu would overflow the right or bottom edge, the
-	 * anchor flips to the opposite side of the click point so
-	 * the menu opens up-and-left from the corner that fits.
-	 *
-	 * Padding defaults to 8 px so the menu never sits flush
-	 * against the viewport edge.
-	 */
-	export function clampToViewport(
-		x: number,
-		y: number,
-		menuW: number,
-		menuH: number,
-		viewportW: number,
-		viewportH: number,
-		padding = 8
-	): { x: number; y: number } {
-		let nx = x;
-		let ny = y;
-		if (nx + menuW + padding > viewportW) nx = Math.max(padding, x - menuW);
-		if (ny + menuH + padding > viewportH) ny = Math.max(padding, y - menuH);
-		if (nx < padding) nx = padding;
-		if (ny < padding) ny = padding;
-		return { x: nx, y: ny };
-	}
-
-	/**
-	 * Walk forward (direction=1) or backward (direction=-1) from
-	 * `current` to the next interactive, non-disabled item.
-	 * Wraps at both ends so ArrowDown on the last item lands on
-	 * the first. Returns -1 only when no enabled item exists.
-	 *
-	 * Pass current=-1 with direction=1 to find the first enabled
-	 * item from the top (used when the menu first opens).
-	 */
-	export function nextEnabledIndex(
-		items: ContextMenuItem[],
-		current: number,
-		direction: 1 | -1
-	): number {
+	/** Wrap to the next enabled action; pass -1 to start at the top. */
+	export function nextEnabledIndex(items: ContextMenuItem[], current: number, direction: 1 | -1): number {
 		const n = items.length;
 		if (n === 0) return -1;
 		for (let step = 1; step <= n; step++) {
-			let i = current + direction * step;
-			while (i < 0) i += n;
-			i = i % n;
+			const i = ((current + direction * step) % n + n) % n;
 			const item = items[i];
 			if (isInteractiveItem(item) && !item.disabled) return i;
 		}
 		return -1;
 	}
-
-	/**
-	 * Browser-safe `prefers-reduced-motion: reduce` probe.
-	 * Returns false during SSR / Node test runs so the
-	 * server-rendered markup matches the default-animated
-	 * client render before onMount has a chance to flip the
-	 * gate.
-	 */
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-			return false;
-		}
-		return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-	}
 </script>
 
 <script lang="ts">
-	import { onMount, tick, type Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 
 	type Props = {
 		items: ContextMenuItem[];
@@ -205,296 +57,305 @@
 
 	let {
 		items,
-		onSelect = () => {},
+		onSelect,
 		ariaLabel = 'Context menu',
 		disabled = false,
-		class: extraClass = '',
+		class: extraClass,
 		children
 	}: Props = $props();
+	const uid = $props.id();
+	const menuId = `context-menu-${uid}`;
+	const anchor = `--${menuId}`;
 
-	const safeItems = $derived(normalizeItems(items));
-
+	let trigger: HTMLDivElement;
+	let menu: HTMLDivElement;
+	let invoker: HTMLElement;
+	let pressedPointer: number | undefined;
+	let lastPointerType: string;
+	let pendingContext: MouseEvent | undefined;
 	let open = $state(false);
-	let position = $state({ x: 0, y: 0 });
+	let point = $state({ x: 0, y: 0 });
 	let activeIndex = $state(-1);
-	let reduced = $state(false);
-	let menuEl = $state<HTMLDivElement | null>(null);
-	let triggerEl = $state<HTMLDivElement | null>(null);
-	let itemEls: Array<HTMLButtonElement | null> = $state([]);
 
-	onMount(() => {
-		reduced = isReducedMotion();
-	});
-
-	function openAt(x: number, y: number) {
-		if (disabled || safeItems.length === 0) return;
-		position = { x, y };
-		open = true;
-		activeIndex = nextEnabledIndex(safeItems, -1, 1);
-		// After the menu mounts, measure and clamp into the
-		// viewport, then move focus to the first enabled item.
-		void tick().then(() => {
-			if (!menuEl) return;
-			const rect = menuEl.getBoundingClientRect();
-			const clamped = clampToViewport(
-				x,
-				y,
-				rect.width,
-				rect.height,
-				window.innerWidth,
-				window.innerHeight
-			);
-			position = adjustForContainingBlock(clamped.x, clamped.y);
-			focusActive();
-		});
+	function moveFocus(index: number) {
+		activeIndex = index;
+		const item = items[index];
+		const button = item && isInteractiveItem(item)
+			? menu.querySelector<HTMLButtonElement>(`[data-context-menu-item-id="${CSS.escape(item.id)}"]`)
+			: null;
+		(button ?? menu).focus();
 	}
 
-	function close() {
+	async function openFrom(target: EventTarget | null, pointer?: MouseEvent) {
+		if (disabled || !items.length) return;
+		invoker = target instanceof HTMLElement && trigger.contains(target) ? target : trigger;
+		const origin = trigger.getBoundingClientRect();
+		const targetRect = invoker.getBoundingClientRect();
+		point = pointer
+			? { x: pointer.clientX - origin.left, y: pointer.clientY - origin.top }
+			: { x: targetRect.left - origin.left, y: targetRect.bottom - origin.top };
+		open = true;
+		await tick();
+		if (!open) return;
+		menu.togglePopover?.(true);
+		moveFocus(nextEnabledIndex(items, -1, 1));
+	}
+
+	function close(restoreFocus = true) {
 		if (!open) return;
 		open = false;
-		activeIndex = -1;
-		// Return focus to the trigger so keyboard users don't
-		// get stranded in the document body.
-		triggerEl?.focus();
+		menu.togglePopover?.(false);
+		if (restoreFocus) (invoker.isConnected ? invoker : trigger).focus();
 	}
 
-	function focusActive() {
-		const el = itemEls[activeIndex];
-		if (el && typeof el.focus === 'function') el.focus();
+	function syncPopover(event: ToggleEvent) {
+		// Native light-dismiss closes the popover first. Keep aria-expanded in
+		// sync, without taking focus away from an outside control the user chose.
+		if (event.newState === 'closed' && !menu.matches(':popover-open')) {
+			close(document.activeElement === document.body || menu.contains(document.activeElement));
+		}
 	}
 
 	function handleContextMenu(event: MouseEvent) {
-		if (disabled) return;
+		if (disabled || !items.length) return;
 		event.preventDefault();
-		openAt(event.clientX, event.clientY);
+		// Some browsers dispatch contextmenu before pointerup. Opening then
+		// lets native light-dismiss close it on the very same pointer gesture.
+		if (pressedPointer !== undefined && typeof menu.togglePopover === 'function') pendingContext = event;
+		else void openFrom(document.activeElement, event);
+	}
+
+	function releasePointer(event: PointerEvent) {
+		if (event.pointerId !== pressedPointer) return;
+		pressedPointer = undefined;
+		const context = pendingContext;
+		pendingContext = undefined;
+		if (context) void openFrom(document.activeElement, context);
+	}
+
+	function ownsActivation(target: EventTarget | null) {
+		// Right-click can be shared with nested controls, but normal activation
+		// must not also open the menu when someone follows a link or clicks a button.
+		return target instanceof Element && target.closest(
+			'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex], [role="button"]'
+		) === trigger;
 	}
 
 	function handleTriggerKeydown(event: KeyboardEvent) {
-		if (disabled) return;
-		// Shift+F10 and ContextMenu key are the standard keyboard
-		// equivalents to right-click. Both open the menu anchored
-		// to the trigger element's bottom-left corner.
-		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10') ||
+			((event.key === 'Enter' || event.key === ' ') && ownsActivation(event.target))) {
+			if (disabled || !items.length) return;
 			event.preventDefault();
-			const rect = triggerEl?.getBoundingClientRect();
-			if (rect) openAt(rect.left, rect.bottom);
+			if (event.repeat) return; // Still held from choosing something, so don't open it again.
+			void openFrom(event.target);
 		}
 	}
 
 	function handleMenuKeydown(event: KeyboardEvent) {
-		if (!open) return;
-		switch (event.key) {
-			case 'ArrowDown': {
-				event.preventDefault();
-				activeIndex = nextEnabledIndex(safeItems, activeIndex, 1);
-				focusActive();
-				break;
-			}
-			case 'ArrowUp': {
-				event.preventDefault();
-				activeIndex = nextEnabledIndex(safeItems, activeIndex, -1);
-				focusActive();
-				break;
-			}
-			case 'Home': {
-				event.preventDefault();
-				activeIndex = nextEnabledIndex(safeItems, -1, 1);
-				focusActive();
-				break;
-			}
-			case 'End': {
-				event.preventDefault();
-				activeIndex = nextEnabledIndex(safeItems, safeItems.length, -1);
-				focusActive();
-				break;
-			}
-			case 'Enter':
-			case ' ': {
-				event.preventDefault();
-				selectIndex(activeIndex);
-				break;
-			}
-			case 'Escape':
-			case 'Tab': {
-				event.preventDefault();
-				close();
-				break;
-			}
+		const { key } = event;
+		if (event.repeat && (key === 'Enter' || key === ' ')) {
+			// Still held from opening the menu, so don't choose whatever comes first.
+			event.preventDefault();
+			return;
 		}
-	}
-
-	function selectIndex(index: number) {
-		const item = safeItems[index];
-		if (!item || !isInteractiveItem(item) || item.disabled) return;
-		onSelect(item.id);
-		close();
-	}
-
-	function handleWindowClick(event: MouseEvent) {
-		if (!open) return;
-		const target = event.target as Node | null;
-		if (target && menuEl && menuEl.contains(target)) return;
-		if (target && triggerEl && triggerEl.contains(target)) return;
-		close();
-	}
-
-	function handleWindowKeydown(event: KeyboardEvent) {
-		// Window-level Escape catches keys when focus has drifted
-		// off the menu (e.g. the user clicked an item that opened
-		// a modal that itself uses Escape — defensive only).
-		if (open && event.key === 'Escape') {
+		if (key === 'Escape') {
+			// The browser would do this for us, but WebKit then shuts a dialog around the menu as well (seen in 2026).
 			event.preventDefault();
 			close();
+			return;
 		}
+		if (key === 'Tab') {
+			// Restore the starting point before default Tab/Shift+Tab continues.
+			close();
+			return;
+		}
+		const direction = key === 'ArrowDown' || key === 'Home' ? 1 : -1;
+		if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
+		event.preventDefault();
+		const from = key === 'Home' ? -1 : key === 'End' ? items.length : activeIndex;
+		moveFocus(nextEnabledIndex(items, from, direction));
 	}
 
-	/**
-	 * `position: fixed` resolves to the viewport UNLESS an ancestor
-	 * establishes a containing block (transform, perspective, filter,
-	 * contain: paint/layout, will-change). When that happens — e.g.
-	 * the menu mounts inside a `.cp-card { contain: paint }` demo
-	 * shell — viewport-coord clientX/Y values land at the wrong
-	 * place. Detect that case via offsetParent and subtract its
-	 * rect from the supplied coords so the menu still lands under
-	 * the cursor.
-	 */
-	function adjustForContainingBlock(x: number, y: number): { x: number; y: number } {
-		if (!menuEl) return { x, y };
-		const op = menuEl.offsetParent as HTMLElement | null;
-		if (!op || op === document.body) return { x, y };
-		const opRect = op.getBoundingClientRect();
-		return { x: x - opRect.left, y: y - opRect.top };
+	function dismissFallback(event: PointerEvent | KeyboardEvent) {
+		if (!open || typeof menu.togglePopover === 'function') return;
+		if ('key' in event) {
+			if (event.key !== 'Escape') return;
+			event.preventDefault();
+			close();
+		} else if (event.target instanceof Node && !menu.contains(event.target) && !trigger.contains(event.target)) {
+			close(false);
+		}
 	}
 </script>
 
-<svelte:window on:mousedown={handleWindowClick} on:keydown={handleWindowKeydown} />
+<svelte:window
+	onpointerdown={dismissFallback}
+	onkeydown={dismissFallback}
+	onpointerup={releasePointer}
+	onpointercancel={releasePointer}
+/>
 
-<div
-	bind:this={triggerEl}
-	class="ctx-trigger {extraClass}"
-	class:ctx-trigger-disabled={disabled}
-	tabindex="0"
-	role="button"
-	aria-haspopup="menu"
-	aria-expanded={open}
-	aria-disabled={disabled}
-	oncontextmenu={handleContextMenu}
-	onkeydown={handleTriggerKeydown}
->
-	{#if children}
-		{@render children()}
-	{:else}
-		<span class="ctx-default-trigger">Right-click here</span>
-	{/if}
-</div>
-
-{#if open}
+<div class="ctx-root">
 	<div
-		bind:this={menuEl}
-		class="ctx-menu"
-		class:ctx-menu-reduced={reduced}
+		bind:this={trigger}
+		class={['ctx-trigger', extraClass, { 'ctx-trigger-disabled': disabled }]}
+		tabindex="0"
+		role="button"
+		aria-haspopup="menu"
+		aria-controls={menuId}
+		aria-expanded={open}
+		aria-disabled={disabled}
+		oncontextmenu={handleContextMenu}
+		onpointerdown={(event) => {
+			pressedPointer = event.pointerId;
+			lastPointerType = event.pointerType;
+		}}
+		onkeydown={handleTriggerKeydown}
+		onclick={(event) => {
+			// WebKit can report a touch-generated click as a mouse click.
+			const mouse = 'pointerType' in event
+				? event.pointerType === 'mouse' && lastPointerType !== 'touch'
+				: event.detail > 0 && lastPointerType === 'mouse';
+			if (!mouse && ownsActivation(event.target)) {
+				void openFrom(trigger);
+			}
+		}}
+	>
+		{#if children}{@render children()}{:else}
+			<span class="ctx-default-trigger">Open context menu</span>
+		{/if}
+		<span class="ctx-point" aria-hidden="true" style:anchor-name={anchor}
+			style:left={`${point.x}px`} style:top={`${point.y}px`}></span>
+	</div>
+
+	<div
+		bind:this={menu}
+		id={menuId}
+		class={['ctx-menu', { open }]}
+		hidden={!open}
+		popover="auto"
 		role="menu"
 		aria-orientation="vertical"
 		aria-label={ariaLabel}
-		style:left="{position.x}px"
-		style:top="{position.y}px"
-		onkeydown={handleMenuKeydown}
 		tabindex="-1"
+		style:position-anchor={anchor}
+		ontoggle={syncPopover}
+		onkeydown={handleMenuKeydown}
 	>
-		{#each safeItems as item, index (isInteractiveItem(item) ? item.id : `divider-${index}`)}
+		{#each items as item, index (isInteractiveItem(item) ? `item-${item.id}` : `divider-${index}`)}
 			{#if isInteractiveItem(item)}
 				<button
-					bind:this={itemEls[index]}
 					type="button"
-					class="ctx-item"
-					class:ctx-item-active={activeIndex === index}
-					class:ctx-item-disabled={item.disabled}
-					class:ctx-item-danger={item.danger}
+					class={['ctx-item', { 'ctx-item-danger': item.danger }]}
 					role="menuitem"
 					aria-disabled={item.disabled === true}
 					data-context-menu-item-id={item.id}
-					tabindex={activeIndex === index ? 0 : -1}
+					tabindex="-1"
 					disabled={item.disabled}
-					onclick={() => selectIndex(index)}
-					onmouseenter={() => {
-						if (!item.disabled) {
-							activeIndex = index;
-							focusActive();
-						}
-					}}
+					onclick={() => { close(); onSelect?.(item.id); }}
 				>
 					<span class="ctx-item-label">{item.label}</span>
-					{#if item.shortcut}
-						<span class="ctx-item-shortcut" aria-hidden="true">{item.shortcut}</span>
-					{/if}
+					{#if item.shortcut}<span class="ctx-item-shortcut" aria-hidden="true">{item.shortcut}</span>{/if}
 				</button>
 			{:else}
 				<div class="ctx-divider" role="separator" aria-hidden="true"></div>
 			{/if}
 		{/each}
 	</div>
-{/if}
+</div>
 
 <style>
-	.ctx-trigger {
+	.ctx-root {
+		position: relative;
 		display: inline-block;
-		cursor: context-menu;
-		outline: none;
+		max-width: 100%;
+		--ctx-bg: Canvas;
+		--ctx-fg: CanvasText;
+		--ctx-border: ButtonBorder;
+		--ctx-muted: GrayText;
+		--ctx-active: ButtonFace;
+		--ctx-focus: LinkText;
+		--ctx-danger: #c33240;
 	}
+	/* Theme the component's own surfaces without changing slotted content. */
+	.ctx-menu, .ctx-default-trigger { color-scheme: light dark; }
+	:global([data-theme='light']) :is(.ctx-menu, .ctx-default-trigger) { color-scheme: light; }
+	:global([data-theme='dark']) :is(.ctx-menu, .ctx-default-trigger) { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) :is(.ctx-menu, .ctx-default-trigger) { color-scheme: light; }
+	@supports (color: light-dark(black, white)) {
+		.ctx-menu, .ctx-default-trigger {
+			--ctx-bg: light-dark(#fff, #0d0d1a);
+			--ctx-fg: light-dark(#182135, #e6e6e6);
+			--ctx-border: light-dark(#b6c0d0, #45455c);
+			--ctx-muted: light-dark(#526078, #aaaabc);
+			--ctx-active: light-dark(#e7eefb, #24243a);
+			--ctx-focus: light-dark(#2857b0, #38bdf8);
+			--ctx-danger: light-dark(#b22331, #f87171);
+		}
+	}
+	.ctx-point { position: absolute; width: 0; height: 0; pointer-events: none; }
 
-	.ctx-trigger:focus-visible {
-		outline: 2px solid #38bdf8;
-		outline-offset: 2px;
-		border-radius: 4px;
-	}
-
-	.ctx-trigger-disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
+	.ctx-trigger { position: relative; display: inline-block; max-width: 100%; cursor: context-menu; }
+	.ctx-trigger-disabled { cursor: not-allowed; opacity: 0.6; }
+	.ctx-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 	.ctx-default-trigger {
 		display: inline-block;
 		padding: 0.75rem 1.25rem;
-		background: #1a1a2e;
-		border: 1px dashed #2a2a3e;
+		background: var(--ctx-bg);
+		border: 1px dashed var(--ctx-border);
 		border-radius: 8px;
-		color: #c9c9d1;
-		font-size: 0.95rem;
+		color: var(--ctx-fg);
 	}
 
 	.ctx-menu {
-		position: fixed;
-		z-index: 9999;
-		min-width: 200px;
-		max-width: 320px;
+		display: none;
+		box-sizing: border-box;
+		width: max-content;
+		min-width: min(200px, 100%);
+		max-width: min(320px, 100%);
+		max-height: min(24rem, 75vh);
+		margin: 0.5rem 0 0;
 		padding: 0.35rem;
-		background: #0d0d1a;
-		border: 1px solid #2a2a3e;
+		background: var(--ctx-bg);
+		border: 1px solid var(--ctx-border);
 		border-radius: 8px;
-		box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
+		box-shadow: 0 12px 40px #0004;
+		color: var(--ctx-fg);
 		font-size: 0.9rem;
-		color: #e6e6e6;
-		animation: ctx-menu-in 120ms ease-out;
-		transform-origin: top left;
+		overflow: auto;
+		flex-direction: column;
 	}
 
-	.ctx-menu-reduced {
-		animation: none;
+	.ctx-menu.open { display: flex; }
+
+	/* Popover only: use a bottom tray rather than measure the menu in JS. */
+	@supports selector(:popover-open) {
+		.ctx-menu[popover]:not(:popover-open) { display: none; }
+		.ctx-menu[popover] {
+			position: fixed;
+			inset: auto 8px 8px;
+			min-width: min(200px, calc(100vw - 16px));
+			max-width: min(320px, calc(100vw - 16px));
+			margin: 0 auto;
+		}
+
+		@supports (position-try-fallbacks: flip-block) and (top: anchor(bottom)) {
+			.ctx-menu[popover] {
+				/* Insets let WebKit flip both axes; position-area can leave the block edge off-screen. */
+				inset: anchor(bottom) auto auto anchor(left);
+				margin: 0;
+				position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --tfe-context-fit-screen;
+				/* Let the top-layer menu receive clicks beyond the anchor’s clipped parent. */
+				position-visibility: always;
+			}
+		}
 	}
 
-	@keyframes ctx-menu-in {
-		from {
-			opacity: 0;
-			transform: scale(0.96);
-		}
-		to {
-			opacity: 1;
-			transform: scale(1);
-		}
+	/* A point in the middle of a narrow screen may not fit on either side. */
+	@position-try --tfe-context-fit-screen {
+		inset: auto 8px 8px;
+		margin: 0 auto;
 	}
 
 	.ctx-item {
@@ -502,7 +363,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 1rem;
-		padding: 0.5rem 0.75rem;
+		padding: 0.55rem 0.75rem;
 		background: transparent;
 		border: 0;
 		border-radius: 4px;
@@ -510,51 +371,18 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
-		outline: none;
 	}
 
-	.ctx-item:focus-visible {
-		outline: 2px solid #38bdf8;
-		outline-offset: -2px;
-	}
+	.ctx-item:focus-visible { outline: 2px solid var(--ctx-focus); outline-offset: -2px; }
+	.ctx-item:is(:focus, :hover):not(:disabled) { background: var(--ctx-active); }
+	.ctx-item:disabled { color: var(--ctx-muted); opacity: 0.7; cursor: not-allowed; }
+	.ctx-item-danger:not(:disabled) { color: var(--ctx-danger); }
+	.ctx-item-label { overflow-wrap: anywhere; }
+	.ctx-item-shortcut { color: var(--ctx-muted); font: 0.8rem monospace; }
+	.ctx-divider { flex: 0 0 1px; margin: 0.25rem 0; background: var(--ctx-border); }
 
-	.ctx-item-active:not(.ctx-item-disabled) {
-		background: #1a1a2e;
-	}
-
-	.ctx-item-disabled {
-		color: #5a5a6a;
-		cursor: not-allowed;
-	}
-
-	.ctx-item-danger {
-		color: #f87171;
-	}
-
-	.ctx-item-danger.ctx-item-active {
-		background: rgba(248, 113, 113, 0.1);
-	}
-
-	.ctx-item-label {
-		flex: 1 1 auto;
-	}
-
-	.ctx-item-shortcut {
-		font-family: 'Fira Code', monospace;
-		font-size: 0.8rem;
-		color: #8c8c9c;
-		letter-spacing: 0.05em;
-	}
-
-	.ctx-divider {
-		height: 1px;
-		margin: 0.25rem 0;
-		background: #2a2a3e;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.ctx-menu {
-			animation: none;
-		}
+	@media (prefers-reduced-motion: no-preference) {
+		.ctx-menu.open { animation: ctx-menu-in 120ms ease-out; }
+		@keyframes ctx-menu-in { from { opacity: 0; } }
 	}
 </style>

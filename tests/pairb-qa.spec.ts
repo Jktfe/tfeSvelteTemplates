@@ -1,14 +1,17 @@
 import { test, expect } from '@playwright/test';
+import { standInForAnalytics } from './analytics';
+
+test.beforeEach(({ page }) => standInForAnalytics(page));
 
 const PAIR_B_ROUTES = [
-	{ slug: 'specularsurface', name: 'SpecularSurface' },
+	{ slug: 'magiccard', name: 'MagicCard' },
 	{ slug: 'xraytext', name: 'XrayText' },
 	{ slug: 'commandk', name: 'CommandK' },
 	{ slug: 'splitview', name: 'SplitView' }
 ];
 
 for (const route of PAIR_B_ROUTES) {
-	test(`${route.name} route renders without console errors`, async ({ page }) => {
+	test(`${route.name} route renders without console errors`, async ({ page }, testInfo) => {
 		const consoleErrors: string[] = [];
 		const pageErrors: string[] = [];
 
@@ -21,7 +24,7 @@ for (const route of PAIR_B_ROUTES) {
 		await page.waitForTimeout(500);
 
 		await page.screenshot({
-			path: `static/ComponentScreenshots/${route.name}Shot.png`,
+			path: testInfo.outputPath(`${route.name}.png`),
 			fullPage: false
 		});
 

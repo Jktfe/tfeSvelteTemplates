@@ -5,25 +5,31 @@
 
 	const shell = catalogShellPropsForSlug('/slider')!;
 
-	let basic = $state(50);
-	let withBubble = $state(70);
-
-	let smValue = $state(25);
-	let mdValue = $state(50);
-	let lgValue = $state(75);
-
-	let opacity = $state(0.6);
-	let price = $state(45);
-
-	let volume = $state(60);
-	let brightness = $state(80);
-	let opacityFx = $state(0.9);
-	const totalIntensity = $derived(
-		Math.round(((volume / 100 + brightness / 100 + opacityFx) / 3) * 100)
+	let custard = $state(30);
+	const verdict = $derived(
+		custard === 0
+			? 'None, thank you.'
+			: custard < 20
+				? 'A polite drizzle.'
+				: custard < 45
+					? 'A sensible helping.'
+					: custard < 70
+						? 'Somebody likes custard.'
+						: custard < 90
+							? 'The pudding is now an island.'
+							: 'Has anybody seen the pudding?'
 	);
+	let ordered = $state('');
+	function order(event: SubmitEvent) {
+		event.preventDefault();
+		ordered = `custard=${new FormData(event.currentTarget as HTMLFormElement).get('custard')}`;
+	}
+
+	let gravity = $state(1);
+	let hue = $state(42);
 
 	const codeExplanation =
-		'Slider wraps a native <input type="range">, so <code>role="slider"</code>, full keyboard navigation, and form participation are inherited from the platform. The custom track and thumb are drawn entirely with CSS variables and a CSS background gradient that follows the bound value, leaving the input itself transparent on top to capture pointer and key events. <code>formatValue</code> is rendered into an optional bubble for currency, percentages, or any unit.';
+		'This is an ordinary range input with its own line and handle removed. The line is drawn behind it, coloured in as far as the handle, and the browser does everything else: dragging, arrow keys, forms and screen readers. When a finger lands on it but only wants to scroll the page, it goes back to where it was.';
 </script>
 
 <svelte:head>
@@ -31,71 +37,46 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Range', 'A11y', 'Keyboard', 'Theme-aware']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Forms', 'Keyboard', 'Touch', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="slider-demo">
-			<section>
-				<h3>Basic</h3>
-				<Slider bind:value={basic} ariaLabel="Basic slider" />
-				<p class="note">Value: <code>{basic}</code> · range 0–100, step 1.</p>
-			</section>
-
-			<section>
-				<h3>With value bubble</h3>
-				<Slider bind:value={withBubble} label="Volume" showValue />
-			</section>
-
-			<section>
-				<h3>Three sizes</h3>
-				<Slider bind:value={smValue} label="Small" size="sm" showValue />
-				<Slider bind:value={mdValue} label="Medium" size="md" showValue />
-				<Slider bind:value={lgValue} label="Large" size="lg" showValue />
-			</section>
-
-			<section>
-				<h3>Custom step + formatter</h3>
-				<Slider
-					bind:value={opacity}
-					label="Opacity"
-					min={0}
-					max={1}
-					step={0.05}
-					showValue
-					formatValue={(v) => `${Math.round(v * 100)}%`}
-				/>
-				<Slider
-					bind:value={price}
-					label="Max price"
-					min={0}
-					max={500}
-					step={5}
-					showValue
-					formatValue={(v) => `£${v}`}
-					variant="success"
-				/>
-			</section>
-
-			<section>
-				<h3>Live composition</h3>
-				<Slider bind:value={volume} label="Volume" showValue />
-				<Slider bind:value={brightness} label="Brightness" showValue variant="success" />
-				<Slider
-					bind:value={opacityFx}
-					label="Opacity"
-					min={0}
-					max={1}
-					step={0.05}
-					showValue
-					formatValue={(v) => `${Math.round(v * 100)}%`}
-				/>
-				<div class="total-row">
-					<span>Avg intensity</span>
-					<strong>{totalIntensity}%</strong>
+		<div class="demo">
+			<form class="pudding" onsubmit={order} onreset={() => (ordered = '')}>
+				<div class="table" aria-hidden="true">
+					<svg viewBox="0 0 160 112">
+						<clipPath id="bowl"><path d="M20 34h120c0 38-24 60-60 60s-60-22-60-60" /></clipPath>
+						<!-- The pudding, with a cherry on top. -->
+						<path d="M52 86c-4-30 6-50 28-50s32 20 28 50" />
+						<path class="raisins" d="M66 62v.1M76 48v.1M92 54v.1M97 70v.1M80 72v.1" />
+						<path d="M85 31a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM80 26q0-8 7-11" />
+						{#if custard >= 70 && custard < 90}
+							<path class="palm" d="M64 42q4-11 2-26M64 18q-9-5-14 4M64 18q-3-10-13-9M64 18q2-10 11-8M64 18q9-4 13 5" />
+						{/if}
+						<g clip-path="url(#bowl)"><rect class="custard" x="0" y="36" width="160" height="60" style:translate="0 {60 - custard * 0.6}px" /></g>
+						<path d="M12 34h136M20 34c0 38 24 60 60 60s60-22 60-60M58 104h44M66 92l-3 12M94 92l3 12" />
+					</svg>
 				</div>
+				<Slider bind:value={custard} label="How much custard?" name="custard" format={(n) => `${n}%`} />
+				<p class="verdict">{verdict}</p>
+				<div class="buttons">
+					<button>Order it</button>
+					<button type="reset">Start again</button>
+					<span role="status">{ordered && `Sent: ${ordered}`}</span>
+				</div>
+			</form>
+
+			<section>
+				<Slider
+					bind:value={gravity}
+					label="Gravity"
+					min={0}
+					max={3}
+					step={0.1}
+					format={(n) => (n === 0 ? 'off' : `${n.toFixed(1)} g`)}
+				/>
+				<div style:--slider-colour="hsl({hue} 70% 50%)">
+					<Slider bind:value={hue} label="Its own colour" max={360} format={(n) => `${n}°`} />
+				</div>
+				<Slider value={11} max={11} label="Volume (the neighbours have been round)" disabled />
 			</section>
 		</div>
 	{/snippet}
@@ -103,79 +84,21 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
+				<tr><td><code>label</code></td><td><code>string</code></td><td>—</td><td>What they’re choosing. Everybody sees it.</td></tr>
+				<tr><td><code>value</code></td><td><code>number</code></td><td>the lowest</td><td>The number. Use <code>bind:value</code>.</td></tr>
+				<tr><td><code>min</code></td><td><code>number</code></td><td><code>0</code></td><td>The lowest number.</td></tr>
+				<tr><td><code>max</code></td><td><code>number</code></td><td><code>100</code></td><td>The highest number.</td></tr>
+				<tr><td><code>step</code></td><td><code>number</code></td><td><code>1</code></td><td>How far each press of an arrow key goes.</td></tr>
 				<tr>
-					<td><code>value</code></td>
-					<td><code>number</code></td>
-					<td><code>0</code></td>
-					<td>Bindable current value.</td>
+					<td><code>format</code></td><td><code>(n) =&gt; string</code></td><td>just the number</td>
+					<td>How to write the number. Screen readers say it, too.</td>
 				</tr>
 				<tr>
-					<td><code>min</code> / <code>max</code></td>
-					<td><code>number</code></td>
-					<td><code>0</code> / <code>100</code></td>
-					<td>Inclusive range.</td>
-				</tr>
-				<tr>
-					<td><code>step</code></td>
-					<td><code>number</code></td>
-					<td><code>1</code></td>
-					<td>Granularity. Use fractional values for floats.</td>
-				</tr>
-				<tr>
-					<td><code>label</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Visible label rendered above the track.</td>
-				</tr>
-				<tr>
-					<td><code>showValue</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Show a value bubble that tracks the thumb.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>'sm' | 'md' | 'lg'</code></td>
-					<td><code>'md'</code></td>
-					<td>Track 4 / 6 / 8 px; thumb 14 / 18 / 22 px.</td>
-				</tr>
-				<tr>
-					<td><code>variant</code></td>
-					<td><code>'default' | 'success' | 'danger'</code></td>
-					<td><code>'default'</code></td>
-					<td>Fill colour token.</td>
-				</tr>
-				<tr>
-					<td><code>formatValue</code></td>
-					<td><code>(v) =&gt; string</code></td>
-					<td>—</td>
-					<td>Custom formatter for the value bubble.</td>
-				</tr>
-				<tr>
-					<td><code>disabled</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Native <code>disabled</code> attribute.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td>—</td>
-					<td>Accessible label for the range input when no visible <code>label</code> is set.</td>
-				</tr>
-				<tr>
-					<td><code>onChange</code></td>
-					<td><code>(value) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires after each value change.</td>
+					<td>anything else</td><td></td><td></td>
+					<td>Goes to the input, such as <code>name</code>, <code>disabled</code> or <code>onchange</code>.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -183,39 +106,68 @@
 </ComponentPageShell>
 
 <style>
-	.slider-demo {
+	.demo {
 		display: grid;
-		gap: 2rem;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
+		max-width: 30rem;
+		margin-inline: auto;
 	}
-
-	.slider-demo section {
+	section {
 		display: grid;
-		gap: 0.85rem;
+		gap: 0.75rem;
 	}
-
-	.slider-demo h3 {
-		font-size: 0.95rem;
-		margin: 0;
-		color: var(--fg-1);
+	.pudding {
+		--slider-colour: light-dark(#a87b2d, #d9b45b);
 	}
-
-	.note {
-		margin: 0;
-		color: var(--fg-2);
-		font-size: 0.85rem;
+	/* A pale tablecloth, in both themes. */
+	.table {
+		display: grid;
+		place-items: center;
+		margin-bottom: 1.5rem;
+		padding: 1.5rem;
+		border-radius: 0.75rem;
+		background: #fbf7ee;
 	}
-
-	.total-row {
+	svg {
+		width: min(20rem, 100%);
+		fill: none;
+		stroke: #10151f;
+		stroke-width: 1.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.raisins {
+		stroke-width: 4;
+	}
+	.palm {
+		stroke: #8a6a1c;
+	}
+	/* You can still see the pudding in there, until you can't. */
+	.custard {
+		fill: #d9b45b;
+		fill-opacity: 0.88;
+		stroke: #a87b2d;
+	}
+	.verdict {
+		min-height: 1.5em;
+		margin: 0 0 1rem;
+		font: 1.375rem / 1.3 Georgia, serif;
+	}
+	.buttons {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
-		padding-top: 0.75rem;
-		border-top: 1px dashed var(--border);
+		gap: 0.5rem;
 	}
-
-	.total-row strong {
-		font-size: 1.5rem;
-		color: var(--brand, #146ef5);
-		font-variant-numeric: tabular-nums;
+	button {
+		min-height: 2.75rem;
+		padding: 0 1rem;
+		border: 1px solid currentColor;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
 </style>

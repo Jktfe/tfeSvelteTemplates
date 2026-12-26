@@ -13,10 +13,12 @@
 	interface Props {
 		palette: CardwallTilePalette;
 		pinned?: boolean;
+		/** Whether Tab stops here. The wall's second copy of each tile is only for show. */
+		focusable?: boolean;
 		onpin?: (palette: CardwallTilePalette) => void;
 	}
 
-	let { palette, pinned = false, onpin }: Props = $props();
+	let { palette, pinned = false, focusable = true, onpin }: Props = $props();
 
 	function activate() {
 		onpin?.(palette);
@@ -31,10 +33,9 @@
 </script>
 
 <div
-	class="cw-tile"
-	class:cw-pinned={pinned}
+	class={['cw-tile', { 'cw-pinned': pinned }]}
 	role="button"
-	tabindex="0"
+	tabindex={focusable ? 0 : undefined}
 	aria-label={`Pin ${palette.label}`}
 	aria-pressed={pinned}
 	style="
@@ -83,15 +84,15 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		font-family: var(--font-display, ui-sans-serif), system-ui, sans-serif;
+		font-family: Georgia, serif;
 		font-style: normal;
 		font-weight: 400;
 		font-size: clamp(1.15rem, 1.8vw, 1.45rem);
 		line-height: 0.95;
-		letter-spacing: 0.02em;
+		letter-spacing: 0.08em;
 		text-align: center;
 		overflow-wrap: anywhere;
-		color: rgba(255, 255, 255, 1);
+		color: #f4f1ea;
 		text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6), 0 4px 20px rgba(0, 0, 0, 0.4);
 		mix-blend-mode: normal;
 		user-select: none;

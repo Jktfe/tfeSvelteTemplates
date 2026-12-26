@@ -11,8 +11,8 @@
 		<div class="demo-layout">
 			<div class="demo-canvas">
 				<NegativeDevelop 
-					src="https://images.unsplash.com/photo-1542038784456-1ea8e935640e?q=80&w=1000&auto=format&fit=crop" 
-					alt="Photography darkroom"
+					src="/img/photos/cottage.webp"
+					alt="A thatched cottage in autumn"
 					duration={5000}
 					class="demo-image"
 				/>
@@ -32,7 +32,7 @@
 		justify-content: center;
 		align-items: center;
 		padding: 3rem;
-		background: #f1f5f9;
+		background: light-dark(#f4ecd8, #10151f);
 		border-radius: 1rem;
 	}
 	:global(.demo-image) {

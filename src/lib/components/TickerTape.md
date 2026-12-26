@@ -1,188 +1,103 @@
-# TickerTape — Technical Logic Explainer
+# TickerTape
 
 ## What Does It Do? (Plain English)
 
-TickerTape is a horizontal infinite-scroll display of structured data points — Bloomberg's stock crawl, a sports score crawl, an airport status board. Each item is a tuple of `{label, value, delta?, trend?}` rather than arbitrary content, so colour and glyph cues (▲ green for up, ▼ red for down) can be inferred consistently.
+TickerTape is a dark board of prices, scores or news that rolls past for ever, like the ones in stock exchanges and railway stations. When a value changes, it lights up.
 
-The whole thing is one CSS `@keyframes` animating `translateX(-50%)` on a track that holds **two copies** of the items list back-to-back. When the first copy has slid fully off-screen, the duplicate has just slid into the same position — the seam is always off-screen and the loop is invisible. Pause-on-hover toggles `animation-play-state` only.
+It stops while someone points at it. There's a pause button too.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  none — every behaviour is encoded in CSS
+draw the list
+draw it again, straight after the first
 
-derive (sanitised):
-  safeVariant   = 'default' | 'finance' | 'sports' | 'minimal'
-  safeDirection = 'left' | 'right'
-  safeSpeed     = clamp(speed, 1..1000)            // px/s
-  trackWidth    = items.length * 220               // estimated avg item width
-  durationSec   = trackWidth / safeSpeed
+slide both along by exactly one list
+jump back to the start, and do it again
 
-helpers (pure, exported):
-  pickVariant(name), pickDirection(name)           → safe defaults
-  clampSpeed(n, fallback=60)                        → 1..1000
-  inferTrend(item) → 'up' | 'down' | 'flat'
-    explicit item.trend wins
-    else: delta > 0 → up, delta < 0 → down, else → flat
-  formatDelta(delta) → '+1.23%' | '-0.45%' | ''
-  trendGlyph(trend) → '▲' | '▼' | '▬'
-
-render:
-  <div class="tickertape" style="--tickertape-duration: {durationSec}s">
-    <div class="tickertape__track">
-      {#each [0, 1] as copy}                       // double the items
-        {#each items as item}
-          ...label, value, delta...
-          <span class="tickertape__sep">{separator}</span>
-        {/each}
-      {/each}
-    </div>
-  </div>
-
-CSS:
-  @keyframes tickertape-scroll {
-    from { transform: translate3d(0, 0, 0); }
-    to   { transform: translate3d(-50%, 0, 0); }    // exactly half = one full items copy
-  }
-  .tickertape__track { animation: tickertape-scroll var(--tickertape-duration) linear infinite; }
-  .tickertape--right .tickertape__track { animation-direction: reverse; }
-  .tickertape--pause-on-hover:hover .tickertape__track { animation-play-state: paused; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .tickertape__track { animation: none !important; transform: translate3d(0,0,0); }
-  }
+when a value changes:
+    draw it afresh, which plays its "light up" animation
 ```
 
-## The Core Concept: 50% Translate Across a Doubled Track
+## The Core Concept: Two Lists, End to End
 
-Naive marquee implementations either re-mount items on a JS interval (jitters) or `translateX(-100%)` and snap (visible seam). TickerTape duplicates the items list and translates by exactly `-50%` — the second copy occupies the exact same pixel space the first copy did at `0%`, so when the keyframe restarts there is no jump.
+Both lists slide left by the width of one list. At that moment, the second one is standing exactly where the first one began. Jumping back to the start looks like nothing happened, so it seems to go on for ever.
 
-```
-  items = [A, B, C, D]    — 4 items
-  track DOM = [A, B, C, D, A, B, C, D]   — 8 items, 2× width
+Each list is at least as wide as the board. That's why a short list doesn't leave a gap.
 
-  At t=0:    track is at 0%
-   ┌─────────────────────────────────────────────────┐
-   │ A   B   C   D   A   B   C   D                   │
-   └─────────────────────────────────────────────────┘
-   ◀── visible window ──▶
-
-  At t=duration/2:  track is at -25%
-   ┌─────────────────────────────────────────────────┐
-   │       A   B   C   D   A   B   C   D             │
-   └─────────────────────────────────────────────────┘
-       ◀── visible window ──▶
-
-  At t=duration:    track is at -50%
-   ┌─────────────────────────────────────────────────┐
-   │             A   B   C   D   A   B   C   D       │
-   └─────────────────────────────────────────────────┘
-                ◀── visible window ──▶
-   keyframe restarts at 0% — visible content has not moved
-   because the second copy of A,B,C,D was sitting at exactly
-   the position the first copy occupied at t=0.
-```
-
-The first copy is fully in view; the duplicate is purely structural to bridge the wrap. `aria-hidden="true"` is set on the second-copy items so screen readers don't announce them twice.
-
-`durationSec = (items.length * 220) / safeSpeed` gives a stable `px/s` velocity regardless of item count. The 220 px estimate is an average — real layout governs visuals; this is just a reasonable knob mapping speed to duration.
+The second list is only for show. It's `inert`, so nobody can Tab to its links, and screen readers don't read everything twice.
 
 ## CSS Animation Strategy
 
-Three things make the scroll feel right.
+The rolling is a CSS animation that moves each list by `-100%` of its own width. Pointing at the board, reaching a link on it with Tab, or pressing the button sets `animation-play-state: paused`.
 
-**One — `linear` easing.** Any other curve would visibly accelerate or decelerate; a ticker should crawl at constant speed.
-
-**Two — `translate3d` (not `translateX`).** Forces a GPU layer; the compositor handles the animation without invalidating layout.
-
-**Three — `mask-image` on the wrapper.** A linear gradient fades the leftmost and rightmost 4% of the strip to transparent, so items don't pop into view at the edges:
-
-```css
-.tickertape {
-  mask-image: linear-gradient(to right, transparent 0, #000 4%, #000 96%, transparent 100%);
-}
-```
-
-Pause-on-hover is `animation-play-state: paused` — no JS, no event listener. Reverse direction is `animation-direction: reverse`. Both compose with the same single keyframe.
-
-## Performance
-
-- Zero rAF, zero `setInterval`, zero `ResizeObserver`. Every scroll is paint-only and runs on the GPU compositor.
-- Track renders 2× items — that's the **only** duplication. No 4×, no measurement loop, no responsive re-render.
-- `will-change: transform` hints the browser to keep the track on its own layer.
-- Pause cost: a single CSS property flip on `:hover`. Resume: same.
-- `<TickerTape items={...} variant="finance" />` is safe to drop multiple instances on the same page; they all share the GPU compositor pipeline.
+Each value sits in a `{#key value}` block. When the value changes, Svelte takes the old one away and draws a new one, and a new element always plays its animation from the start.
 
 ## State Flow Diagram
 
 ```
-  [mounted with items.length > 0]
-        │
-        │  CSS animation starts immediately on render
-        ▼
-  [scrolling] ── translate3d(0) → translate3d(-50%) ── loops forever
-        │
-        │  hover, pauseOnHover = true
-        ▼
-  [paused]
-        │
-        │  hover ends
-        ▼
-  [scrolling]
+          point at it, reach a link, or press pause
+ rolling ──────────────────────────────────────────► stopped
+    ▲                                                   │
+    └───────────────────────────────────────────────────┘
+          move away, or press pause again
 
-  prefers-reduced-motion: reduce
-        │
-        ▼
-  [static]   animation: none; track at translate3d(0)
-              first copy fully readable as a static row
+ a value changes → it lights up for a second, rolling or not
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `items` | `TickerItem[]` | `[]` | Array of `{ label, value, delta?, trend?, href? }`. Empty array hides the track. |
-| `speed` | `number` | `60` | Pixels per second. Clamped to `1..1000`. |
-| `direction` | `'left' \| 'right'` | `'left'` | Scroll direction. `'right'` flips `animation-direction: reverse`. |
-| `pauseOnHover` | `boolean` | `true` | Stop the scroll while the pointer is over the wrapper. |
-| `separator` | `string` | `'•'` | Glyph rendered between items. |
-| `variant` | `'default' \| 'finance' \| 'sports' \| 'minimal'` | `'default'` | Theme tokens — colour grammar, padding, font size. |
-| `class` | `string` | `''` | Extra classes on the wrapper. |
-| `aria-label` | `string` | `'Ticker tape'` | Region label for screen readers. |
+| `items` | `TickerItem[]` | — | What's on the board. |
+| `label` | `string` | `'Ticker'` | What the board is showing, for screen readers. |
+| `seconds` | `number` | 4 for each item | How long one lap takes. |
 
-`TickerItem`:
-| Field | Type | Notes |
-|-------|------|-------|
-| `label` | `string` | Uppercased, muted colour. |
-| `value` | `string \| number` | Bold, brand-coloured. |
-| `delta` | `number` (optional) | Used to infer `trend` if not set; rendered as `+1.23%` / `-0.45%`. |
-| `trend` | `'up' \| 'down' \| 'flat'` (optional) | Explicit override; otherwise inferred from `delta` sign. |
-| `href` | `string` (optional) | Wraps the item in an `<a>` with focus-visible styles. |
+Each item has:
+
+| Name | Type | Description |
+|------|------|-------------|
+| `label` | `string` | What it is, such as "Biscuits". |
+| `value` | `string` or `number` | How it's doing, such as "3 left". You can leave it out. |
+| `change` | `number` | How far it's gone up or down, as a percentage. You can leave it out. |
+| `href` | `string` | Makes it a link. You can leave it out. |
+
+To change the colour of the values, set `--ticker-value` on whatever the board is inside. It's normally `#fbbf24`.
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `delta` | `change`. It shows the number you give it, and doesn't add decimals. |
+| `trend` | Gone. The arrow comes from `change`. |
+| `speed` in pixels | `seconds` for one lap. |
+| `aria-label` | `label` |
+| `variant` | Gone. There's one dark board, and `--ticker-value` for its colour. |
+| `direction`, `separator`, `class` | Gone. |
+| `pauseOnHover` | Gone. It always stops, so people can read it. |
+| `inferTrend()`, `formatDelta()` and the other functions | Gone. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| `items` is `[]` | Track is not rendered; wrapper still exposes `role="marquee"`. |
-| `speed = 0` or non-finite | `clampSpeed` returns the fallback `60`. |
-| `items` very long | `durationSec` scales linearly, so `px/s` stays constant — the scroll just takes longer to repeat. |
-| Item with `delta` but no `trend` | `inferTrend` reads delta sign — positive → up, negative → down, zero → flat. |
-| `href` on an item | Renders as `<a>` with focus-visible outline; AT can Tab to it. The duplicate copy is `aria-hidden="true"` so it isn't announced or focused twice. |
-| User has `prefers-reduced-motion: reduce` | Animation cancelled; track sits at `translate3d(0)` — the first copy reads as a static, readable row. |
-| `variant` unknown string | `pickVariant` falls back to `'default'`. |
-| Surrogate-pair glyph in label/value (emoji, CJK) | Rendered as a single token — no string-based slicing happens. |
+| Situation | What happens |
+|-----------|--------------|
+| Someone prefers less motion | The board stands still, and people can scroll it sideways. |
+| JavaScript is turned off | It still rolls, and stops when someone points at it. The pause button does nothing. |
+| The list is short | It spreads out to fill the board. |
+| The list is empty | The board is blank. |
+| Someone uses a touchscreen | It keeps rolling when they touch it. They can press pause. |
+| Someone uses a screen reader | It reads the list once, with "up" and "down" instead of arrows. It doesn't interrupt when values change. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$derived`, `$props`.
-- Zero external dependencies — pure Svelte 5 + scoped CSS.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/TickerTape.svelte   # implementation
-src/lib/components/TickerTape.md       # this file (rendered inside ComponentPageShell)
-src/lib/components/TickerTape.test.ts  # vitest unit tests for the pure helpers
-src/routes/tickertape/+page.svelte     # demo page
+src/lib/components/TickerTape.svelte    the component
+src/lib/components/TickerTape.md        this guide
+src/lib/components/TickerTape.test.ts   unit tests
+src/routes/tickertape/+page.svelte      the demo
+tests/tickertape.spec.ts                browser tests
 ```

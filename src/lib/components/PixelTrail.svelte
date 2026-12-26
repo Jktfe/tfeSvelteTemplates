@@ -1,304 +1,142 @@
 <!--
-  ============================================================
-  PixelTrail — Cursor-tracked decaying pixel trail
-  ============================================================
+  PixelTrail — the mouse leaves a trail that fades away: square pixels, or a glowing comet.
 
-  WHAT IT DOES
-  Wraps any region (hero, card, page) and emits a chain of
-  small "pixels" that follow the cursor and fade + scale + drift
-  on a CSS keyframe. Pixels self-clean once their animation
-  finishes — no rAF loop, no resize observer, no per-frame JS.
+  Wrap it round anything. Your links, buttons and words work as they did before.
+  It draws nothing until somebody moves, and nothing at all with less motion.
 
-  FEATURES
-  - Three sizes: small (4px) / medium (8px) / large (16px)
-  - Three palettes: mono-white / cyber-cyan / sunset-warm
-  - Density is distance-throttled, so a fast and slow drag
-    produce visually-similar trails (one pixel per ~size px).
-  - Trail-length cap drops oldest pixels first when exceeded.
-  - prefers-reduced-motion safe — listener is never attached.
-  - Pure helpers exported from `<script module>` for unit tests.
-
-  ACCESSIBILITY
-  - Visual-only layer is `aria-hidden`, `pointer-events: none`.
-  - Wrapped content keeps its native focus/click semantics.
-  - Reduced-motion users see a static wrapper, no movement.
-
-  USAGE
-      <PixelTrail>
-          <section class="hero">…</section>
-      </PixelTrail>
-
-      <PixelTrail size="large" palette="cyber-cyan" trailLength={32}>
-          <article>…</article>
-      </PixelTrail>
-
-  PROPS
-  | Prop          | Type                                            | Default        |
-  |---------------|-------------------------------------------------|----------------|
-  | size          | 'small' | 'medium' | 'large'                    | 'medium'       |
-  | palette       | 'mono-white' | 'cyber-cyan' | 'sunset-warm'      | 'mono-white'   |
-  | trailLength   | number (clamped to [4, 64])                     | 16             |
-  | duration      | number (ms, clamped to [200, 2000])             | 700            |
-  | class         | string                                          | ''             |
-  | children      | Snippet                                         | required       |
-
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with:
+    <PixelTrail comet><section>…</section></PixelTrail>
 -->
-
 <script lang="ts" module>
-	export type PixelTrailSize = 'small' | 'medium' | 'large';
-	export type PixelTrailPalette = 'mono-white' | 'cyber-cyan' | 'sunset-warm';
+	import type { Snippet } from 'svelte';
 
-	export interface SizeConfig {
-		px: number;
-		throttlePx: number;
+	export interface PixelTrailProps {
+		/** What people move across. */
+		children: Snippet;
+		/** A soft, glowing tail instead of square pixels. */
+		comet?: boolean;
+		/** Any CSS colours. The trail goes through them in turn. */
+		colors?: string[];
+		/** How big each mark is, in pixels. */
+		size?: number;
+		/** The most marks there can be at once. More makes a longer tail. */
+		length?: number;
 	}
 
-	export interface PaletteConfig {
-		colors: readonly string[];
-		shadow: string;
-	}
-
-	const SIZES: Record<PixelTrailSize, SizeConfig> = {
-		small: { px: 4, throttlePx: 6 },
-		medium: { px: 8, throttlePx: 10 },
-		large: { px: 16, throttlePx: 18 }
-	};
-
-	const PALETTES: Record<PixelTrailPalette, PaletteConfig> = {
-		'mono-white': {
-			colors: ['#ffffff', '#f0f0f5', '#dcdce6'],
-			shadow: 'rgba(255, 255, 255, 0.6)'
-		},
-		'cyber-cyan': {
-			colors: ['#00f0ff', '#00bfff', '#0080ff'],
-			shadow: 'rgba(0, 191, 255, 0.7)'
-		},
-		'sunset-warm': {
-			colors: ['#ffea00', '#ff8c00', '#ff3d6e'],
-			shadow: 'rgba(255, 140, 0, 0.7)'
-		}
-	};
-
-	/**
-	 * Returns the size config for a given size name, falling back to
-	 * the medium preset for unknown values.
-	 */
-	export function pickSize(name: string | undefined): SizeConfig {
-		if (name && name in SIZES) return SIZES[name as PixelTrailSize];
-		return SIZES.medium;
-	}
-
-	/**
-	 * Returns the palette config for a given palette name, falling
-	 * back to mono-white for unknown values.
-	 */
-	export function pickPalette(name: string | undefined): PaletteConfig {
-		if (name && name in PALETTES) return PALETTES[name as PixelTrailPalette];
-		return PALETTES['mono-white'];
-	}
-
-	/**
-	 * Clamps n to [0, 1]. Treats NaN and ±Infinity as 0.
-	 */
-	export function clamp01(n: number): number {
-		if (!Number.isFinite(n)) return 0;
-		if (n < 0) return 0;
-		if (n > 1) return 1;
-		return n;
-	}
-
-	/**
-	 * Clamps n to [0, max]. Treats NaN and ±Infinity as 0.
-	 * `max` defaults to Number.MAX_SAFE_INTEGER.
-	 */
-	export function clampPositive(n: number, max: number = Number.MAX_SAFE_INTEGER): number {
-		if (!Number.isFinite(n)) return 0;
-		if (n < 0) return 0;
-		if (n > max) return max;
-		return n;
-	}
-
-	/**
-	 * Squared Euclidean distance between two 2D points. Squared form
-	 * avoids the sqrt cost when only comparing against a threshold.
-	 */
-	export function distanceSquared(x1: number, y1: number, x2: number, y2: number): number {
-		const dx = x2 - x1;
-		const dy = y2 - y1;
-		return dx * dx + dy * dy;
-	}
-
-	let trailIdCounter = 0;
-
-	/**
-	 * Module-scoped counter producing unique trail-pixel IDs across
-	 * all instances. Resets only on full module reload.
-	 */
-	export function nextTrailId(prefix: string = 'pt'): string {
-		trailIdCounter += 1;
-		return `${prefix}-${trailIdCounter}`;
-	}
-
-	/**
-	 * Reads the prefers-reduced-motion media query. Returns false
-	 * outside the browser so SSR is unaffected.
-	 */
-	export function isReducedMotion(): boolean {
-		if (typeof window === 'undefined' || !window.matchMedia) return false;
-		return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	interface Mark {
+		x: number;
+		y: number;
+		color: string;
+		/** Which way a comet's spark drifts off: anything from -1 to 1. */
+		drift: number[];
 	}
 </script>
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { onMount } from 'svelte';
-
-	interface Props {
-		size?: PixelTrailSize;
-		palette?: PixelTrailPalette;
-		trailLength?: number;
-		duration?: number;
-		class?: string;
-		children?: Snippet;
-	}
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	let {
-		size = 'medium',
-		palette = 'mono-white',
-		trailLength = 16,
-		duration = 700,
-		class: className = '',
-		children
-	}: Props = $props();
+		children,
+		comet = false,
+		colors = ['#d9b45b', '#c1963f', '#a87b2d'],
+		size = comet ? 30 : 10,
+		length = 80
+	}: PixelTrailProps = $props();
 
-	type Pixel = {
-		id: string;
-		x: number;
-		y: number;
-		color: string;
-	};
+	let marks = $state.raw<Mark[]>([]);
+	/** Where the hand was when it last left a mark. */
+	let last: { x: number; y: number } | undefined;
+	let made = 0;
 
-	let pixels: Pixel[] = $state([]);
-	let lastX = 0;
-	let lastY = 0;
-	let hasLast = false;
-	let colorIndex = 0;
-	let reducedMotion = $state(false);
+	// A comet's marks overlap, so they look like one tail. Pixels have gaps between them.
+	const gap = $derived(Math.max(2, comet ? size / 6 : size * 1.4));
 
-	const sizeConfig = $derived(pickSize(size));
-	const paletteConfig = $derived(pickPalette(palette));
-	const cappedLength = $derived(Math.round(clampPositive(trailLength, 64)) || 16);
-	const safeDuration = $derived(Math.round(clampPositive(duration, 2000)) || 700);
+	function draw(event: PointerEvent & { currentTarget: HTMLElement }) {
+		if (prefersReducedMotion.current) return;
+		const hand = { x: event.clientX, y: event.clientY };
+		const from = last ?? hand;
+		// A fast hand jumps a long way between moves, so fill in the marks it skipped.
+		// Not far enough for one yet? Then wait. That also ignores Safari's pretend moves, when only the page scrolled.
+		const steps = Math.floor(Math.hypot(hand.x - from.x, hand.y - from.y) / gap);
+		if (last && steps === 0) return;
+		last = hand;
 
-	onMount(() => {
-		reducedMotion = isReducedMotion();
-	});
-
-	function handleMove(event: MouseEvent) {
-		if (reducedMotion) return;
-		const target = event.currentTarget as HTMLElement;
-		const rect = target.getBoundingClientRect();
-		const x = event.clientX - rect.left;
-		const y = event.clientY - rect.top;
-
-		if (hasLast) {
-			const threshold = sizeConfig.throttlePx;
-			if (distanceSquared(lastX, lastY, x, y) < threshold * threshold) return;
-		}
-		lastX = x;
-		lastY = y;
-		hasLast = true;
-
-		const colors = paletteConfig.colors;
-		const color = colors[colorIndex % colors.length];
-		colorIndex += 1;
-		const id = nextTrailId();
-
-		pixels.push({ id, x, y, color });
-		while (pixels.length > cappedLength) pixels.shift();
-
-		setTimeout(() => {
-			pixels = pixels.filter((p) => p.id !== id);
-		}, safeDuration + 60);
-	}
-
-	function handleLeave() {
-		hasLast = false;
+		const box = event.currentTarget.getBoundingClientRect();
+		const added = Array.from({ length: steps }, (_, i) => ({
+			x: from.x + ((hand.x - from.x) * (i + 1)) / steps - box.left,
+			y: from.y + ((hand.y - from.y) * (i + 1)) / steps - box.top,
+			color: colors[made++ % colors.length],
+			drift: [Math.random() * 2 - 1, Math.random() * 2 - 1]
+		}));
+		marks = [...marks, ...added].slice(-Math.max(1, length));
 	}
 </script>
 
-<!-- Decorative wrapper — wrapped child owns interaction. -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-	class="pixel-trail-wrapper {className}"
-	onmousemove={handleMove}
-	onmouseleave={handleLeave}
->
-	{#if children}
-		{@render children()}
-	{/if}
-	<div class="trail-layer" aria-hidden="true">
-		{#each pixels as pixel (pixel.id)}
+<!-- This only watches the pointer. The keyboard works on whatever is inside. -->
+<div class="pixel-trail" role="presentation" onpointermove={draw} onpointerleave={() => (last = undefined)}>
+	{@render children()}
+	<div class={['trail', { comet }]} aria-hidden="true" style:--size="{size}px">
+		{#each marks as mark (mark)}
 			<span
-				class="pixel"
-				style="
-					left: {pixel.x}px;
-					top: {pixel.y}px;
-					--color: {pixel.color};
-					--shadow: {paletteConfig.shadow};
-					--size: {sizeConfig.px}px;
-					--duration: {safeDuration}ms;
-				"
+				style:left="{mark.x}px"
+				style:top="{mark.y}px"
+				style:--color={mark.color}
+				style:--across={mark.drift[0]}
+				style:--down={mark.drift[1]}
+				onanimationend={() => (marks = marks.filter((other) => other !== mark))}
 			></span>
 		{/each}
 	</div>
 </div>
 
 <style>
-	.pixel-trail-wrapper {
+	.pixel-trail {
 		position: relative;
-		display: block;
+		isolation: isolate;
+		touch-action: pan-y pinch-zoom; /* A finger still scrolls up and down, and going sideways draws. */
 	}
 
-	.trail-layer {
+	/* On top of what's inside, so its background can't hide the trail. Presses go straight through. */
+	.trail {
 		position: absolute;
 		inset: 0;
-		pointer-events: none;
-		overflow: hidden;
 		z-index: 1;
+		overflow: hidden;
+		pointer-events: none;
+		forced-color-adjust: none; /* High-contrast mode would turn the pixels into blank squares. */
 	}
 
-	.pixel {
+	span {
 		position: absolute;
 		width: var(--size);
 		height: var(--size);
-		margin-left: calc(var(--size) / -2);
-		margin-top: calc(var(--size) / -2);
+		margin: calc(var(--size) / -2);
 		background: var(--color);
-		box-shadow: 0 0 calc(var(--size) * 1.25) var(--shadow);
-		animation: pixel-fade var(--duration) cubic-bezier(0.32, 0, 0.67, 0) forwards;
-		pointer-events: none;
-		will-change: opacity, transform;
+		animation: fade 0.7s ease-in both;
 	}
 
-	@keyframes pixel-fade {
-		0% {
-			transform: scale(1) translateY(0);
-			opacity: 1;
-		}
-		60% {
-			opacity: 0.8;
-		}
-		100% {
-			transform: scale(0.2) translateY(-6px);
+	.comet span {
+		border-radius: 50%;
+		background: radial-gradient(closest-side, var(--color) 30%, transparent);
+		mix-blend-mode: screen; /* Where sparks overlap, they get brighter. */
+		animation: scatter 0.9s ease-out both;
+	}
+
+	@keyframes fade {
+		to {
+			transform: translateY(0.4rem) scale(0.15);
 			opacity: 0;
 		}
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.pixel {
-			display: none;
+	/* Each spark wanders off its own way, and they all sink a little. */
+	@keyframes scatter {
+		from {
+			transform: scale(calc(0.75 + var(--across) * 0.25)); /* No two quite the same size. */
+		}
+		to {
+			transform: translate(calc(var(--across) * var(--size)), calc((var(--down) + 0.6) * var(--size))) scale(0.1);
+			opacity: 0;
 		}
 	}
 </style>

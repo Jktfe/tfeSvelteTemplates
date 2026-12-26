@@ -4,20 +4,29 @@
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	
 	const shell = catalogShellPropsForSlug('/masonrygrid')!;
+
+	const pictures = [
+		{ name: 'cottage', caption: 'The key is under the third pot', height: 160 },
+		{ name: 'door', caption: 'Round the back', height: 280 },
+		{ name: 'books', caption: 'Returned, at last', height: 120 },
+		{ name: 'kettle', caption: 'Watched. Still boiled.', height: 320 },
+		{ name: 'library', caption: 'Quiet, please', height: 230 },
+		{ name: 'sheep', caption: 'He was here first', height: 170 },
+		{ name: 'umbrella', caption: 'Brought just in case', height: 260 },
+		{ name: 'duck', caption: 'Busy morning on the pond', height: 140 }
+	];
 </script>
 
 <ComponentPageShell {...shell.props}>
 	{#snippet demo()}
 		<div class="demo-layout">
-			<MasonryGrid columns={4} gap="1rem">
-				<div class="masonry-item" style="height: 150px; background: #3b82f6;">Item 1</div>
-				<div class="masonry-item" style="height: 250px; background: #ef4444;">Item 2</div>
-				<div class="masonry-item" style="height: 100px; background: #10b981;">Item 3</div>
-				<div class="masonry-item" style="height: 300px; background: #f59e0b;">Item 4</div>
-				<div class="masonry-item" style="height: 200px; background: #8b5cf6;">Item 5</div>
-				<div class="masonry-item" style="height: 180px; background: #ec4899;">Item 6</div>
-				<div class="masonry-item" style="height: 220px; background: #6366f1;">Item 7</div>
-				<div class="masonry-item" style="height: 140px; background: #14b8a6;">Item 8</div>
+			<MasonryGrid columns={3} gap="0.75rem">
+				{#each pictures as { name, caption, height } (name)}
+					<figure style:min-height="{height}px">
+						<img src="/img/photos/{name}.webp" alt="" />
+						<figcaption>{caption}</figcaption>
+					</figure>
+				{/each}
 			</MasonryGrid>
 		</div>
 	{/snippet}
@@ -25,18 +34,50 @@
 
 <style>
 	.demo-layout {
-		padding: 2rem;
-		background: #f8fafc;
+		padding: clamp(0.5rem, 3vw, 2rem);
+		background: var(--surface-2);
 		border-radius: 1rem;
 		width: 100%;
 	}
-	.masonry-item {
-		border-radius: 0.5rem;
+	/* Up to three columns, fewer when they would get too thin for the words (phones, large text). */
+	.demo-layout :global(.masonry-grid) {
+		column-width: 7.5rem;
+	}
+	/* The picture fills the figure; a tall caption (large text) makes both grow.
+	   Two classes' worth of selector, to outrank the grid's own `display` for its children. */
+	.demo-layout figure {
 		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: white;
-		font-weight: 600;
-		font-size: 1.2rem;
+		flex-direction: column;
+		justify-content: flex-end;
+		position: relative;
+		margin: 0 0 0.75rem; /* the same as the grid's gap */
+		overflow: hidden;
+		border-radius: 0.75rem;
+		background: #10151f; /* Keeps the white words readable until the picture arrives. */
+	}
+	img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	figcaption {
+		position: relative;
+		padding: 1.5rem 0.6rem 0.5rem;
+		/* The shade is at full strength by the first line, however pale the picture. */
+		background: linear-gradient(transparent, rgb(16 21 31 / 82%) 1.5rem);
+		color: #f4f1ea;
+		font-family: Georgia, serif;
+		font-size: 0.85rem;
+		overflow-wrap: anywhere;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		img {
+			transition: scale 0.4s;
+		}
+		figure:hover img {
+			scale: 1.06;
+		}
 	}
 </style>

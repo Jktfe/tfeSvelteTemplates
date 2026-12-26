@@ -1,179 +1,83 @@
-<!--
-	Pendulum Demo Page (TFE shell)
--->
-
 <script lang="ts">
-	import Pendulum from '$lib/components/Pendulum.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
+	import Pendulum from '$lib/components/Pendulum.svelte';
 
 	const shell = catalogShellPropsForSlug('/pendulum')!;
 
-	let bellRef = $state<{ swing: () => void; stop: () => void } | null>(null);
-	let liveRef = $state<{ swing: () => void; stop: () => void } | null>(null);
-	let demoAmplitude = $state(20);
-	let demoFrequency = $state(1.2);
-	let demoDecay = $state(1.4);
-	let demoPivotY = $state(-40);
-	let revealKey = $state(0);
+	let angle = $state(12);
+	let rope = $state(48);
+	let rings = $state(0);
+	let bell: Pendulum;
 
-	const staggered = [
-		{ icon: '🔔', label: 'Mount' },
-		{ icon: '🪀', label: 'Yo-yo' },
-		{ icon: '🗝️', label: 'Key' },
-		{ icon: '🎐', label: 'Wind chime' },
-		{ icon: '⏰', label: 'Clock' },
-		{ icon: '🪞', label: 'Mirror' }
+	const lanterns = [
+		{ rope: 24, color: '#f97316' },
+		{ rope: 88, color: '#facc15' },
+		{ rope: 48, color: '#f472b6' },
+		{ rope: 120, color: '#34d399' },
+		{ rope: 64, color: '#60a5fa' }
 	];
 
-	function rerunStagger() {
-		revealKey++;
-	}
-
-	const usageSnippet = `<script>
-  import Pendulum from '$lib/components/Pendulum.svelte';
-</${'script'}>
-
-<Pendulum trigger="viewport" amplitude={18} pivotOffset={{ x: 0, y: -40 }}>
-  <img src="/shop-sign.png" alt="The Crown Tavern" />
-</Pendulum>`;
-
 	const codeExplanation =
-		'Pendulum wraps any element and animates a damped harmonic swing about a configurable pivot. The motion is driven by a single rAF loop that ticks an analytic damped sine — no animation library, no spring solver. Triggers cover mount, viewport entry, click, and an imperative swing()/stop() API for parent-controlled choreography.';
+		"Each push is one animation: a wave that starts at rest, swings out, and fades to nothing. The browser adds a new push to any swing that's already going, just as a real pendulum does, so it never jumps. The script works out how many swings to fit in from the length of the rope, because longer pendulums swing more slowly. The rope is part of what turns, so nothing ever comes loose.";
 </script>
 
 <svelte:head>
-	<title>Pendulum — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Damped swing wrapper with mount, viewport, click, and imperative triggers."
-	/>
+	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'rAF', 'Imperative API', 'Reduced-motion safe']}
-	{usageSnippet}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Animation', 'Physics']} {codeExplanation}>
 	{#snippet demo()}
 		<div class="pd-demo">
-			<section class="pd-section">
-				<h3>Hanging shop sign — viewport trigger</h3>
-				<div class="pd-stage pd-stage--sky">
-					<div class="pd-rope"></div>
-					<Pendulum
-						trigger="viewport"
-						amplitude={12}
-						frequency={0.6}
-						decay={0.8}
-						pivotOffset={{ x: 0, y: -50 }}
-						duration={6000}
-					>
-						<div class="pd-sign">
-							<div class="pd-sign__name">The Crown</div>
-							<div class="pd-sign__est">EST. 1742</div>
-						</div>
+			<section>
+				<h3>The tea room</h3>
+				<div class="pd-wall">
+					<div class="pd-bracket"></div>
+					<Pendulum {angle} {rope}>
+						<div class="pd-sign"><strong>The Dunked Biscuit</strong> <span>Tea room · Open late</span></div>
 					</Pendulum>
 				</div>
-			</section>
-
-			<section class="pd-section">
-				<h3>Notification bell — click trigger</h3>
-				<div class="pd-stage">
-					<Pendulum trigger="click" amplitude={28} frequency={2.2} decay={3} pivotOffset={{ x: 0, y: -32 }}>
-						<span class="pd-bell">🔔</span>
-					</Pendulum>
-					<p class="pd-hint">↑ Tap or focus + Enter</p>
-				</div>
-			</section>
-
-			<section class="pd-section">
-				<h3>Imperative swing() — manual trigger</h3>
-				<div class="pd-stage">
-					<Pendulum
-						bind:this={bellRef}
-						trigger="manual"
-						amplitude={22}
-						frequency={1.8}
-						decay={2.2}
-						pivotOffset={{ x: 0, y: -32 }}
-					>
-						<span class="pd-bell pd-bell--blue">🔔</span>
-					</Pendulum>
-				</div>
-				<div class="pd-actions">
-					<button class="pd-btn pd-btn--primary" onclick={() => bellRef?.swing()}>Ring it</button>
-					<button class="pd-btn pd-btn--ghost" onclick={() => bellRef?.stop()}>Stop</button>
-				</div>
-			</section>
-
-			<section class="pd-section">
-				<h3>Staggered viewport reveal — autoStartDelay</h3>
-				<div class="pd-stage pd-stage--row">
-					{#key revealKey}
-						{#each staggered as item, i (item.label)}
-							<div class="pd-cell">
-								<div class="pd-rope pd-rope--short"></div>
-								<Pendulum
-									trigger="mount"
-									amplitude={18}
-									frequency={1.2}
-									decay={1.4}
-									pivotOffset={{ x: 0, y: -36 }}
-									autoStartDelay={i * 200}
-								>
-									<div class="pd-tile">
-										<div class="pd-tile__icon">{item.icon}</div>
-										<div class="pd-tile__label">{item.label}</div>
-									</div>
-								</Pendulum>
-							</div>
-						{/each}
-					{/key}
-				</div>
-				<div class="pd-actions">
-					<button class="pd-btn pd-btn--primary" onclick={rerunStagger}>Replay stagger</button>
-				</div>
-			</section>
-
-			<section class="pd-section">
-				<h3>Live controls</h3>
 				<div class="pd-controls">
-					<label>Amplitude <strong>{demoAmplitude}°</strong>
-						<input type="range" min="2" max="60" bind:value={demoAmplitude} />
-					</label>
-					<label>Frequency <strong>{demoFrequency.toFixed(1)} Hz</strong>
-						<input type="range" min="0.2" max="4" step="0.1" bind:value={demoFrequency} />
-					</label>
-					<label>Decay <strong>{demoDecay.toFixed(2)} /s</strong>
-						<input type="range" min="0.05" max="5" step="0.05" bind:value={demoDecay} />
-					</label>
-					<label>Pivot Y <strong>{demoPivotY}px</strong>
-						<input type="range" min="-120" max="0" step="2" bind:value={demoPivotY} />
-					</label>
+					<label>How far it swings: {angle}° <input type="range" min="2" max="40" bind:value={angle} /></label>
+					<label>Length of the rope: {rope}px <input type="range" min="0" max="120" step="4" bind:value={rope} /></label>
 				</div>
-				<div class="pd-stage">
-					<div class="pd-rope" style="height: {Math.abs(demoPivotY)}px"></div>
-					<Pendulum
-						bind:this={liveRef}
-						trigger="manual"
-						amplitude={demoAmplitude}
-						frequency={demoFrequency}
-						decay={demoDecay}
-						pivotOffset={{ x: 0, y: demoPivotY }}
-						duration={10000}
-					>
-						<div class="pd-live-card">
-							<div class="pd-live-card__glyph">🪞</div>
-							<div class="pd-live-card__label">Live</div>
-						</div>
+			</section>
+
+			<section>
+				<h3>Run your pointer along the lanterns</h3>
+				<div class="pd-night">
+					{#each lanterns as lantern (lantern.color)}
+						<Pendulum angle={16} rope={lantern.rope}>
+							<svg viewBox="0 0 48 64" width="48" height="64" aria-hidden="true">
+								<path d="M17 5h14v6H17zM17 47h14v6H17zM24 53v9" fill="#78350f" stroke="#78350f" stroke-width="2" />
+								<ellipse cx="24" cy="29" rx="22" ry="20" fill={lantern.color} />
+								<path d="M24 9v40M15 11q-9 18 0 36M33 11q9 18 0 36" fill="none" stroke="#000000" stroke-opacity="0.2" stroke-width="2" />
+							</svg>
+						</Pendulum>
+					{/each}
+				</div>
+			</section>
+
+			<section>
+				<h3>Ring for tea</h3>
+				<div class="pd-bell">
+					<Pendulum bind:this={bell} angle={24} rope={20}>
+						<svg viewBox="0 0 80 84" width="80" height="84" aria-hidden="true">
+							<circle cx="40" cy="73" r="9" fill="#92400e" />
+							<path d="M40 2c18 0 24 14 25 32 1 17 4 24 11 31 2 3 1 6-3 6H7c-4 0-5-3-3-6 7-7 10-14 11-31C16 16 22 2 40 2z" fill="#f59e0b" />
+							<path d="M27 18q-4 9-4 24" fill="none" stroke="#fef3c7" stroke-width="5" stroke-linecap="round" />
+						</svg>
 					</Pendulum>
 				</div>
-				<div class="pd-actions">
-					<button class="pd-btn pd-btn--primary" onclick={() => liveRef?.swing()}>Swing</button>
-					<button class="pd-btn pd-btn--ghost" onclick={() => liveRef?.stop()}>Stop</button>
-				</div>
+				<button
+					type="button"
+					onclick={() => {
+						rings++;
+						bell.swing(rings % 2 ? 1 : -1);
+					}}>Ring the bell</button
+				>
+				<p role="status">{rings ? `Rung ${rings} ${rings === 1 ? 'time' : 'times'}. ${rings < 5 ? 'The kettle is on.' : 'They heard you.'}` : ''}</p>
 			</section>
 		</div>
 	{/snippet}
@@ -181,252 +85,147 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
 				<tr>
-					<td><code>trigger</code></td>
-					<td><code>'mount' | 'viewport' | 'click' | 'manual'</code></td>
-					<td><code>'mount'</code></td>
-					<td>What kicks off the swing.</td>
+					<td><code>children</code></td>
+					<td><code>Snippet</code></td>
+					<td><code>—</code></td>
+					<td>What hangs from the rope.</td>
 				</tr>
 				<tr>
-					<td><code>amplitude</code></td>
+					<td><code>angle</code></td>
 					<td><code>number</code></td>
-					<td><code>18</code></td>
-					<td>Maximum swing angle in degrees.</td>
+					<td><code>12</code></td>
+					<td>How far one push swings it, in degrees.</td>
 				</tr>
 				<tr>
-					<td><code>frequency</code></td>
+					<td><code>rope</code></td>
 					<td><code>number</code></td>
-					<td><code>1.2</code></td>
-					<td>Oscillation frequency in Hz.</td>
-				</tr>
-				<tr>
-					<td><code>decay</code></td>
-					<td><code>number</code></td>
-					<td><code>1.4</code></td>
-					<td>Damping rate per second. Higher = faster settle.</td>
-				</tr>
-				<tr>
-					<td><code>pivotOffset</code></td>
-					<td><code>{`{ x: number; y: number }`}</code></td>
-					<td><code>{`{ x: 0, y: -20 }`}</code></td>
-					<td>Pivot point relative to the wrapped element centre.</td>
-				</tr>
-				<tr>
-					<td><code>duration</code></td>
-					<td><code>number</code></td>
-					<td><code>4000</code></td>
-					<td>Hard cap on swing duration in ms.</td>
-				</tr>
-				<tr>
-					<td><code>autoStartDelay</code></td>
-					<td><code>number</code></td>
-					<td><code>0</code></td>
-					<td>Delay before auto-triggers fire (ms).</td>
-				</tr>
-				<tr>
-					<td><code>threshold</code></td>
-					<td><code>number</code></td>
-					<td><code>0.4</code></td>
-					<td>IntersectionObserver visibility ratio for the <code>'viewport'</code> trigger.</td>
-				</tr>
-				<tr>
-					<td><code>swing()</code> / <code>stop()</code></td>
-					<td><code>method</code></td>
-					<td>—</td>
-					<td>Imperative controls available via <code>bind:this</code>.</td>
+					<td><code>40</code></td>
+					<td>How long the rope is, in pixels. Longer ropes swing more slowly.</td>
 				</tr>
 			</tbody>
 		</table>
+		<p>To push it yourself, use <code>bind:this</code> and call <code>swing()</code>, or <code>swing(-1)</code> to push it the other way.</p>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
 	.pd-demo {
 		display: grid;
-		gap: 24px;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
 	}
-	.pd-section {
+
+	section {
 		display: grid;
-		gap: 10px;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.75rem;
 	}
-	.pd-section h3 {
+
+	h3 {
 		margin: 0;
 		font-family: var(--font-display);
 		font-weight: 400;
 		font-size: 18px;
 		text-transform: uppercase;
 		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.pd-stage {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		flex-direction: column;
-		gap: 12px;
-		min-height: 240px;
-		padding: 32px 16px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 14px;
-	}
-	.pd-stage--sky {
-		background: linear-gradient(180deg, #c7d2fe 0%, #e0e7ff 100%);
-		min-height: 280px;
-	}
-	.pd-stage--row {
-		flex-direction: row;
-		flex-wrap: wrap;
-		gap: 24px;
 	}
 
-	.pd-rope {
-		width: 2px;
-		height: 50px;
-		background: #94a3b8;
+	p {
+		margin: 0;
+		color: var(--fg-2);
 	}
-	.pd-rope--short {
-		height: 36px;
+
+	/* A brick wall and a night sky look the same in both themes. */
+	.pd-wall,
+	.pd-night {
+		overflow: clip;
+		border-radius: var(--r-2);
+		text-align: center;
+	}
+
+	.pd-wall {
+		min-height: 20rem;
+		padding-top: 2rem;
+		background:
+			linear-gradient(#0000 calc(100% - 3px), #cbb8a4 0) 0 0 / 100% 24px,
+			linear-gradient(90deg, #0000 calc(100% - 3px), #cbb8a4 0) 0 0 / 64px 48px,
+			linear-gradient(90deg, #0000 calc(100% - 3px), #cbb8a4 0) 32px 24px / 64px 48px,
+			#b4694a;
+		color: #292524;
+	}
+
+	.pd-bracket {
+		width: min(14rem, 70%);
+		height: 8px;
+		margin-inline: auto;
+		border-radius: 4px;
+		background: #292524;
 	}
 
 	.pd-sign {
+		display: grid;
+		gap: 0.25rem;
+		padding: 1rem 1.25rem;
+		border: 3px solid #fcd34d;
+		border-radius: 0.5rem;
+		background: #14532d;
+		color: #fef3c7;
+		box-shadow: 0 0.5rem 1rem rgb(0 0 0 / 0.3);
+	}
+
+	.pd-sign strong {
+		font-family: Georgia, serif;
+		font-size: 1.375rem;
+	}
+
+	.pd-sign span {
+		font-size: 0.875rem;
+	}
+
+	.pd-night {
 		display: flex;
-		flex-direction: column;
-		align-items: center;
-		padding: 14px 22px;
-		background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
-		border: 2px solid #92400e;
-		border-radius: 6px;
-		box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
-		font-family: 'Georgia', serif;
-		min-width: 160px;
-	}
-	.pd-sign__name {
-		font-size: 22px;
-		font-weight: 700;
-		color: #78350f;
-		letter-spacing: 0.02em;
-	}
-	.pd-sign__est {
-		font-size: 11px;
-		color: #92400e;
-		letter-spacing: 0.2em;
-		margin-top: 4px;
+		justify-content: space-evenly;
+		min-height: 15rem;
+		border-top: 6px solid #78350f;
+		background: linear-gradient(#0f172a, #312e81);
+		color: #cbd5e1;
 	}
 
 	.pd-bell {
-		display: inline-block;
-		font-size: 56px;
-		line-height: 1;
-		filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2));
-	}
-	.pd-bell--blue {
-		filter: drop-shadow(0 4px 12px rgba(99, 102, 241, 0.5));
-	}
-	.pd-hint {
-		margin: 0;
-		font-size: 13px;
+		min-height: 8rem;
+		text-align: center;
 		color: var(--fg-2);
 	}
 
-	.pd-cell {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-	}
-	.pd-tile {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		width: 90px;
-		padding: 12px;
-		background: var(--surface-2);
+	button {
+		justify-self: center;
+		padding: 0.625rem 1rem;
 		border: 1px solid var(--border);
-		border-radius: 10px;
+		border-radius: var(--r-2);
+		background: var(--surface);
+		color: var(--fg-1);
+		font: inherit;
+		cursor: pointer;
 	}
-	.pd-tile__icon {
-		font-size: 26px;
-	}
-	.pd-tile__label {
-		font-size: 11px;
-		color: var(--fg-3);
-		margin-top: 4px;
-		font-weight: 600;
+
+	[role='status'] {
+		min-height: 1.5em;
+		text-align: center;
 	}
 
 	.pd-controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem 2rem;
+		color: var(--fg-1);
+	}
+
+	label {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-		gap: 12px;
-		padding: 16px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 12px;
-	}
-	.pd-controls label {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		font-size: 12px;
-		color: var(--fg-2);
-	}
-	.pd-controls input[type='range'] {
-		width: 100%;
-	}
-
-	.pd-live-card {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		width: 130px;
-		height: 130px;
-		background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-		color: white;
-		border-radius: 14px;
-	}
-	.pd-live-card__glyph {
-		font-size: 36px;
-	}
-	.pd-live-card__label {
-		font-size: 11px;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		margin-top: 6px;
-	}
-
-	.pd-actions {
-		display: flex;
-		gap: 10px;
-		justify-content: center;
-	}
-	.pd-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		padding: 9px 18px;
-		border-radius: 8px;
-		font-weight: 600;
-		font-size: 14px;
-		border: 1px solid transparent;
-		cursor: pointer;
-	}
-	.pd-btn--primary {
-		background: var(--accent);
-		color: var(--accent-on);
-	}
-	.pd-btn--ghost {
-		background: var(--surface);
-		color: var(--fg-2);
-		border-color: var(--border-strong);
+		gap: 0.375rem;
 	}
 </style>

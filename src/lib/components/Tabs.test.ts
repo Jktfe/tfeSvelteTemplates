@@ -1,135 +1,69 @@
-/*
- * Tabs Tests
- *
- * Covers:
- *   ✓ Renders all tabs in tablist
- *   ✓ Roving tabindex (active=0, others=-1)
- *   ✓ aria-selected on active tab
- *   ✓ aria-controls + aria-labelledby paired correctly
- *   ✓ Click activates tab
- *   ✓ ArrowRight moves focus to next
- *   ✓ ArrowLeft wraps to last
- *   ✓ Home jumps to first
- *   ✓ End jumps to last
- *   ✓ Disabled tab cannot be activated by click
- *   ✓ Vertical orientation sets aria-orientation
- *   ✓ Pill variant applies pill class
- *
- * Run:
- *   bun run test -- Tabs
- */
-
-import { describe, it, expect } from 'vitest';
-import { render, fireEvent } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
 import Tabs from './Tabs.svelte';
 
-const TABS = [
-	{ id: 'a', label: 'Overview' },
-	{ id: 'b', label: 'Specs' },
-	{ id: 'c', label: 'Reviews' }
+// The line, the browser's search and right to left need a real browser: see tests/tabs.spec.ts.
+
+const tabs = [
+	{ id: 'dog', label: 'The dog' },
+	{ id: 'my toddler', label: 'The toddler' },
+	{ id: 'crumbs', label: 'The crumbs' }
 ];
+const panel = createRawSnippet((id: () => string) => ({ render: () => `<p>What ${id()} said</p>` }));
+const chosen = () => screen.getByRole('tab', { selected: true });
 
-describe('Tabs', () => {
-	it('renders all tabs in tablist', () => {
-		const { container } = render(Tabs, { props: { tabs: TABS } });
-		const list = container.querySelector('[role="tablist"]');
-		expect(list).toBeTruthy();
-		const buttons = list!.querySelectorAll('[role="tab"]');
-		expect(buttons.length).toBe(3);
-	});
+it('joins each tab to its own panel, even if an id has a space in it', () => {
+	const { container } = render(Tabs, { tabs, panel, label: 'Biscuit' });
+	expect(screen.getByRole('tablist')).toHaveAccessibleName('Biscuit');
+	for (const tab of screen.getAllByRole('tab')) {
+		const below = container.querySelector(`[id="${tab.getAttribute('aria-controls')}"]`)!;
+		expect(below).toHaveTextContent(`What ${tabs.find((t) => t.label === tab.textContent?.trim())!.id} said`);
+		expect(tab.getAttribute('aria-controls')).not.toContain(' ');
+	}
+});
 
-	it('roving tabindex — active=0, others=-1', () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'b' } });
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		expect(buttons[0].getAttribute('tabindex')).toBe('-1');
-		expect(buttons[1].getAttribute('tabindex')).toBe('0');
-		expect(buttons[2].getAttribute('tabindex')).toBe('-1');
-	});
+it('has one named panel, as the hidden ones have nothing to say', () => {
+	render(Tabs, { tabs, panel });
+	expect(screen.getByRole('tabpanel')).toHaveAccessibleName('The dog');
+});
 
-	it('aria-selected reflects active tab', () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'c' } });
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		expect(buttons[0].getAttribute('aria-selected')).toBe('false');
-		expect(buttons[2].getAttribute('aria-selected')).toBe('true');
-	});
+it('shows the first one if you haven’t chosen, or there’s no such tab', async () => {
+	const { rerender } = render(Tabs, { tabs, panel });
+	expect(chosen()).toHaveTextContent('The dog');
+	await rerender({ active: 'cat' });
+	expect(chosen()).toHaveTextContent('The dog');
+	await rerender({ active: 'crumbs' });
+	expect(chosen()).toHaveTextContent('The crumbs');
+});
 
-	it('aria-controls + aria-labelledby paired correctly', () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'a' } });
-		const tab = container.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement;
-		expect(tab.getAttribute('aria-controls')).toBe('panel-a');
-		expect(tab.id).toBe('tab-a');
-		const panel = container.querySelector('[role="tabpanel"]') as HTMLElement;
-		expect(panel.id).toBe('panel-a');
-		expect(panel.getAttribute('aria-labelledby')).toBe('tab-a');
-	});
+it('goes back to the first one if the one that’s showing is taken away', async () => {
+	const { rerender } = render(Tabs, { tabs, panel, active: 'crumbs' });
+	await rerender({ tabs: tabs.slice(0, 2) });
+	expect(chosen()).toHaveTextContent('The dog');
+});
 
-	it('click activates tab', async () => {
-		const { container } = render(Tabs, { props: { tabs: TABS } });
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		await fireEvent.click(buttons[2]);
-		expect(buttons[2].getAttribute('aria-selected')).toBe('true');
-		expect(buttons[2].getAttribute('tabindex')).toBe('0');
-	});
+it('shows only the one you press, and lets the browser’s search into the rest', async () => {
+	const { container } = render(Tabs, { tabs, panel });
+	await userEvent.click(screen.getByRole('tab', { name: 'The toddler' }));
+	expect([...container.querySelectorAll('.panel')].map((el) => el.getAttribute('hidden'))).toEqual(['until-found', null, 'until-found']);
+});
 
-	it('ArrowRight moves focus to next tab', async () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'a' } });
-		const list = container.querySelector('[role="tablist"]') as HTMLElement;
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		buttons[0].focus();
-		await fireEvent.keyDown(list, { key: 'ArrowRight' });
-		expect(document.activeElement).toBe(buttons[1]);
-	});
+it('leaves Alt, Ctrl and ⌘ with an arrow to the browser', async () => {
+	render(Tabs, { tabs, panel });
+	for (const held of ['altKey', 'ctrlKey', 'metaKey']) {
+		expect(await fireEvent.keyDown(chosen(), { key: 'ArrowRight', [held]: true })).toBe(true);
+	}
+	expect(chosen()).toHaveTextContent('The dog');
+});
 
-	it('ArrowLeft from first wraps to last', async () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'a' } });
-		const list = container.querySelector('[role="tablist"]') as HTMLElement;
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		buttons[0].focus();
-		await fireEvent.keyDown(list, { key: 'ArrowLeft' });
-		expect(document.activeElement).toBe(buttons[2]);
-	});
+it('says when it goes down the side', () => {
+	render(Tabs, { tabs, panel, vertical: true });
+	expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical');
+});
 
-	it('Home jumps to first tab', async () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'c' } });
-		const list = container.querySelector('[role="tablist"]') as HTMLElement;
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		buttons[2].focus();
-		await fireEvent.keyDown(list, { key: 'Home' });
-		expect(document.activeElement).toBe(buttons[0]);
-	});
-
-	it('End jumps to last tab', async () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, active: 'a' } });
-		const list = container.querySelector('[role="tablist"]') as HTMLElement;
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		buttons[0].focus();
-		await fireEvent.keyDown(list, { key: 'End' });
-		expect(document.activeElement).toBe(buttons[2]);
-	});
-
-	it('disabled tab cannot be activated by click', async () => {
-		const tabs = [
-			{ id: 'a', label: 'A' },
-			{ id: 'b', label: 'B', disabled: true },
-			{ id: 'c', label: 'C' }
-		];
-		const { container } = render(Tabs, { props: { tabs } });
-		const buttons = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLElement[];
-		await fireEvent.click(buttons[1]);
-		expect(buttons[1].getAttribute('aria-selected')).toBe('false');
-		expect(buttons[0].getAttribute('aria-selected')).toBe('true');
-	});
-
-	it('vertical orientation sets aria-orientation', () => {
-		const { container } = render(Tabs, {
-			props: { tabs: TABS, orientation: 'vertical' }
-		});
-		const list = container.querySelector('[role="tablist"]');
-		expect(list?.getAttribute('aria-orientation')).toBe('vertical');
-	});
-
-	it('pill variant applies pill class', () => {
-		const { container } = render(Tabs, { props: { tabs: TABS, variant: 'pill' } });
-		expect(container.querySelector('.tabs-pill')).toBeTruthy();
-	});
+it('is fine with no tabs at all', () => {
+	render(Tabs, { tabs: [], panel });
+	expect(screen.queryByRole('tab')).toBeNull();
 });

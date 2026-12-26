@@ -1,148 +1,172 @@
-# MapLocateMe — Technical Logic Explainer
+# MapLocateMe and MapRouting
 
 ## What Does It Do? (Plain English)
 
-A map with a single button labelled with a crosshair icon. Tap it, the browser asks for permission to read your location, and — if you grant it — the map pans and zooms to where you are, drops a pulsing blue dot, and draws a translucent circle showing how confident the GPS is in that position. Optionally, the dot keeps following you as you move.
+The free map pictures are fine for trying this out or for a small site. For a busy one, pay a supplier.
 
-Think of it as the "you are here" arrow on a shopping centre map, except the arrow knows where you actually are because the browser asks the device for GPS, Wi-Fi, or cell-tower triangulation results. The accuracy circle is honesty in cartographic form: a tight 5-metre ring outdoors with GPS, a fuzzy 500-metre ring indoors on Wi-Fi alone.
+Pick a place to meet without sharing your own position. Drag the map or use the arrow keys until the cross sits on the meeting point. Press **Use map centre**. Your app gets a point through `onPick`, with no request for device location.
+
+For a device reading, press **Find my location**. With `watchPosition`, press **Start tracking** and **Stop tracking** instead. Stopping leaves the last pin on the map. Use `clearLocation()` to remove it too.
+
+Install `leaflet` and `@types/leaflet`. Put MapBasic.svelte beside MapLocateMe.svelte. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
 
 ## How It Works (Pseudo-Code)
 
-```
-state:
-  isLocating       = false
-  hasLocation      = false
-  locationError    = null            // user-facing message
-  currentLocation  = null            // GeolocationResult on success
-  watchId          = undefined       // for clearWatch()
-  isGeolocationSupported = $derived(isBrowser && 'geolocation' in navigator)
+1. MapBasic loads Leaflet. Its ready callback adds the pin and optional accuracy circle.
+2. Wait for a press. Ask for one position or start watching. The browser may ask for permission.
+3. The first reading centres the map. Later readings move just the pin so you can look around. Stop and start again to recentre. Each reading goes to `onLocate`. The radius in metres comes from the device.
+4. Keep the last pin on failure. Denial stops tracking. A timeout or lost signal leaves the watch running. A stopped request ignores late answers.
+5. Clear any watch on leaving the page, changing to single readings or choosing a point by hand.
 
-mount ($effect):
-  1. Dynamic-import 'leaflet' (SSR-safe)
-  2. Read prefers-reduced-motion to gate Leaflet animations
-  3. Create map, attach OSM tiles, add zoom control bottom-right
+## Coming from the old version
 
-cleanup:
-  if watchId !== undefined: navigator.geolocation.clearWatch(watchId)
-  mapInstance.remove()
+Copy MapBasic.svelte beside MapLocateMe.svelte or MapRouting.svelte. The buttons sit above or below the map, leaving its credits visible. Use `onPick` for manual choices and `onLocate` for device readings. MapRouting keeps the same props. Its example now sends trips by POST, so update the client and server together. The location marker is a standard pin. A new reading can change the reported accuracy.
 
-locateMe() (called by button click or external ref):
-  1. if !isGeolocationSupported:
-       error('NOT_SUPPORTED'); return
-  2. isLocating = true; locationError = null
-  3. options = { enableHighAccuracy, timeout, maximumAge }
-  4. if watchPosition:
-       watchId = navigator.geolocation.watchPosition(success, error, options)
-     else:
-       navigator.geolocation.getCurrentPosition(success, error, options)
+## Choosing a Routing Service for MapRouting
 
-handlePositionSuccess(position):
-  1. Build GeolocationResult { position, accuracy, altitude?, heading?, speed?, timestamp }
-  2. currentLocation = result; hasLocation = true; isLocating = false
-  3. if showAccuracyCircle:
-       create or move L.circle(latLng, radius=accuracy)
-  4. create or move L.marker with custom divIcon { pulse-ring, pulse-core }
-  5. map.setView(latLng, locateZoom)
-  6. onLocate?.(result)
+`MapRouting` draws the map, the pins and the line. Supply a `route` function. It runs when both pins are present, including on load if you supply both. Changing either pin or the travel mode requests another route. Our demo uses saved directions and makes no routing requests. The following example uses the server below.
 
-handlePositionError(error):
-  1. errorType = mapErrorCode(error.code)        // 1→DENIED, 2→UNAVAILABLE, 3→TIMEOUT
-  2. message  = getErrorMessage(errorType)        // human-readable
-  3. isLocating = false; locationError = message
-  4. onError?.(errorType, message)
+```svelte
+<script lang="ts">
+  import MapRouting, { type Place } from '#lib/components/MapRouting.svelte';
 
-clearLocation() (exported):
-  remove marker + circle; hasLocation = false; stopWatching()
+  async function route(from: Place, to: Place, mode: string) {
+    const trip = { from: `${from.lat},${from.lng}`, to: `${to.lat},${to.lng}`, mode };
+    const reply = await fetch('/api/route', { method: 'POST', body: new URLSearchParams(trip) });
+    if (!reply.ok) throw new Error('No route was found.');
+    return reply.json();
+  }
+</script>
+
+<p>Choosing both points sends them and your travel mode to routing.openstreetmap.de.
+  The service logs each journey. <a href="https://routing.openstreetmap.de/about.html">Privacy and terms</a></p>
+<MapRouting {route} modes={['driving', 'cycling', 'walking']} />
 ```
 
-## The Core Concept: Accuracy Circles and Confidence
+**Only offer ways of travelling your service really knows.** Some answer every request with a driving route, so a half-hour walk is shown as seven minutes. An earlier version of this component made that mistake. Before you publish, check that walking takes longer than driving.
 
-The browser's Geolocation API returns a `coords.accuracy` value in metres. This is not an "average error" or a "± reading" — it is the **radius of a 95% confidence circle**. The actual position is, with 95% probability, somewhere inside that circle. So `accuracy: 12` means "we are 95% sure you are within 12 metres of the centre point we returned"; `accuracy: 1500` means "we know you are roughly in this neighbourhood, but we cannot pin you to a specific street".
+### Using the free FOSSGIS routing service
 
-The component renders this honestly: a translucent blue `L.circle` with `radius: result.accuracy` (Leaflet circles take radius in metres at the equator and adjust for latitude internally). The pulsing dot in the centre is the *point estimate*; the circle is the *uncertainty*. Together they communicate "here, plus or minus this much" without forcing the user to read a number.
+[routing.openstreetmap.de](https://routing.openstreetmap.de/about.html) knows all three. It suits small sites and trying things out. Read its rules before you publish. The main ones:
 
-Where does the accuracy come from? The browser combines whatever signals are available:
+- **At most one request a second.** The limit covers everyone using the app together. This queue works in one server process only. Multiple workers, replicas or serverless functions need one shared limiter before you go live.
+- **Identify your app** with a real site name and contact URL. Avoid bulk requests.
+- **Keep OpenStreetMap's credit visible.** MapRouting adds [Fix the map](https://www.openstreetmap.org/fixthemap) beside it.
+- **The provider logs journeys.** Explain this before anyone chooses points. POST keeps coordinates out of your page URLs. Avoid recording request bodies or outgoing route URLs in your own logs.
 
-- **GPS** — sub-10 m outdoors with clear sky, useless indoors.
-- **Wi-Fi triangulation** — Google/Apple maintain databases of Wi-Fi BSSID → physical location. 20–100 m typical, indoors-friendly.
-- **Cell tower triangulation** — 500–5000 m, last-resort fallback.
-- **IP geolocation** — city-level, only when nothing better is available.
+Save this as `src/routes/api/route/+server.ts`:
 
-The `enableHighAccuracy: true` flag tells the browser to prefer GPS, which costs battery but yields the tightest circles. On desktops without a GPS chip, the flag has no effect — the browser just uses whatever it has.
+```ts
+import { error, json } from '@sveltejs/kit';
+import * as env from '$app/env/private'; // SvelteKit 2: import { env } from '$env/dynamic/private';
 
-## Performance: Watch vs. One-Shot Geolocation
+const services = { driving: 'routed-car', cycling: 'routed-bike', walking: 'routed-foot' };
+let lastInLine: Promise<unknown> = Promise.resolve();
+let waiting = 0;
 
-The component supports two modes via the `watchPosition` prop:
+export async function POST({ request }: { request: Request }) {
+  const fields = new URLSearchParams(await request.text());
+  const from = readPlace(fields.get('from'));
+  const to = readPlace(fields.get('to'));
+  const mode = fields.get('mode') ?? '';
+  const service = Object.hasOwn(services, mode) ? services[mode as keyof typeof services] : undefined;
+  if (!env.ROUTES_URL || !env.ROUTES_SITE_NAME) error(503, 'Routing is not configured.');
+  if (!from || !to || !service) error(400, 'Please choose two places and a way of travelling.');
+  if (waiting >= 5) error(503, 'Too many requests. Please try again soon.');
 
-**One-shot (`watchPosition: false`, default):**
-- Calls `navigator.geolocation.getCurrentPosition(...)` once.
-- Returns a single position; no further updates.
-- Cheap on battery — the GPS chip can power back down immediately.
-- Right for "find my location" buttons that fire and forget.
+  // Join the line. The next request starts a second after this one ends.
+  waiting++;
+  const mine = lastInLine.then(() => ask(`${service}/route/v1/driving/${from};${to}`));
+  lastInLine = mine
+    .catch(() => {})
+    .then(() => new Promise((done) => setTimeout(done, 1000)))
+    .then(() => waiting--);
 
-**Continuous (`watchPosition: true`):**
-- Calls `navigator.geolocation.watchPosition(...)` and stores the returned `watchId`.
-- The browser fires the success callback whenever the position changes meaningfully (the threshold is browser-defined, typically a few metres of movement or a confidence improvement).
-- The marker and accuracy circle move smoothly as new readings arrive.
-- The GPS chip stays warm — battery cost is real on phones, ~5–10% per hour with high accuracy.
-- Cleanup is critical: the `$effect` cleanup function calls `navigator.geolocation.clearWatch(watchId)` so a stale watcher does not survive component unmount.
+  try {
+    return json(await mine);
+  } catch {
+    error(502, 'No route was found.');
+  }
+}
 
-For battery-conscious continuous tracking, raise `maximumAge` so the browser can return cached positions when fresh GPS is not available, and lower `enableHighAccuracy` to `false` so it can fall back to network-based positioning.
+/** Turns "51.5,-0.12" into "-0.12,51.5", the order the service wants. */
+function readPlace(text: string | null) {
+  const [lat, lng] = (text ?? '').split(',').map((part) => parseFloat(part));
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? `${lng},${lat}` : undefined;
+}
 
-## Accessibility Deep-Dive: Permission UX
+type Step = { distance: number; name: string; maneuver: { type: string; modifier?: string; exit?: number } };
 
-Geolocation permission prompts are notoriously hostile to users — they appear in browser chrome (out of the page's control), dismissing them silently denies the request, and "Block" persists for the entire origin until the user manually unblocks the site in browser settings. The component cannot improve the prompt itself, but it does its best around it:
+async function ask(path: string) {
+  const reply = await fetch(`${env.ROUTES_URL}/${path}?overview=full&geometries=geojson&steps=true`, {
+    headers: { 'User-Agent': env.ROUTES_SITE_NAME ?? '' },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!reply.ok) throw new Error(`The routing service answered ${reply.status}.`);
 
-- **Explicit user gesture.** The browser only allows the permission prompt to appear in response to a click — it will not trigger from `onMount` or a `setTimeout`. The component honours this by tying `locateMe()` to a button click. (Programmatic `locateMe` calls from a parent will still work *if* they are inside an event handler, e.g. on a wrapper button.)
-- **All error states are spoken.** `locationError` renders in a `[role="alert"]` div, which screen readers announce immediately. The error messages are written for humans, not developers: "Location access was denied. Please enable location permissions in your browser settings." rather than "PERMISSION_DENIED".
-- **Loading state is announced.** The button's `aria-label` flips between "Find my location", "Finding your location…", and "Re-center on your location" so AT users know what state the request is in.
-- **The dismiss button has an aria-label.** Errors can be cleared without a mouse.
-- **Keyboard fully supported.** Tab to the button, Enter/Space to trigger; Escape on the popup closes it (Leaflet default).
+  const [best] = (await reply.json()).routes;
+  return {
+    coordinates: best.geometry.coordinates.map(([lng, lat]: number[]) => ({ lat, lng })),
+    distance: best.distance,
+    duration: best.duration,
+    steps: best.legs[0].steps.map((step: Step) => ({
+      instruction: describe(step),
+      distance: step.distance
+    }))
+  };
+}
 
-The one thing the component cannot do is detect whether the user has previously *blocked* permission for this origin. The Permissions API (`navigator.permissions.query({name: 'geolocation'})`) can tell you if the state is `'denied'`, but support is uneven and the component treats every request as fresh — the browser will silently re-deny without re-prompting if it has been blocked.
+/** Turns the service's codes into words, such as "Turn left onto Strand". */
+function describe({ name, maneuver: { type, modifier = 'straight', exit } }: Step) {
+  if (type === 'arrive') return "You've arrived";
+  if (type === 'depart') return name ? `Set off along ${name}` : 'Set off';
+  if (type.startsWith('exit')) return 'Leave the roundabout' + (name && ` onto ${name}`);
+  if (exit) return `At the roundabout, take exit ${exit}` + (name && ` onto ${name}`);
+  if (modifier === 'uturn') return 'Turn round';
+  if (modifier === 'straight') return 'Carry on' + (name && ` along ${name}`);
+
+  const turn = modifier.startsWith('slight') ? modifier.replace('slight', 'Bear') : `Turn ${modifier}`;
+  return turn + (name && ` onto ${name}`);
+}
+```
+
+Tell SvelteKit about its two settings in `src/env.ts`. (SvelteKit 2 doesn't need this file.)
+
+```js
+import { defineEnvVars } from '@sveltejs/kit/env';
+
+export const variables = defineEnvVars({
+  ROUTES_URL: {},
+  ROUTES_SITE_NAME: {}
+});
+```
+
+Then give them values, in `.env` on your computer and in your host's settings:
+
+```
+ROUTES_URL=https://routing.openstreetmap.de
+ROUTES_SITE_NAME="your-site-name (https://your-site.example)"
+```
+
+For busy sites, use a paid service or host your own.
+
+## Privacy and permission
+
+Use HTTPS or localhost. Only call `locateMe()` in response to a deliberate action. Let people choose by hand even if they never grant permission. The map supplier receives tile requests for the area in view. Tell people who receives any coordinates you forward, and avoid logging them.
 
 ## State Flow Diagram
 
-```
-                  ┌──────────────────────┐
-                  │   IDLE               │  isLocating=false
-                  │   no marker, no ring │  hasLocation=false
-                  └──────────┬───────────┘
-                             │ button click → locateMe()
-                             ▼
-                  ┌──────────────────────┐
-                  │   PERMISSION REQUESTED│  isLocating=true
-                  │   browser prompt up   │  spinner visible
-                  └──────────┬───────────┘
-                             │
-        ┌────────────────────┼────────────────────┐
-        │ granted            │ denied             │ timeout / unavailable
-        ▼                    ▼                    ▼
-┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
-│ POSITION ACQUIRED│  │ ERROR: DENIED    │  │ ERROR: TIMEOUT/  │
-│ marker + ring    │  │ alert banner     │  │ UNAVAILABLE      │
-│ map.setView()    │  │ onError fired    │  │ alert banner     │
-│ onLocate fired   │  └──────────────────┘  └──────────────────┘
-└──────┬───────────┘
-       │ if watchPosition: position changes ──╮
-       │                                       ▼
-       │                              ┌──────────────────┐
-       │                              │ TRACKING         │
-       │                              │ marker + ring    │
-       │                              │   move on update │
-       │                              └──────────────────┘
-       │ clearLocation() (exported)
-       ▼
-┌──────────────────┐
-│   IDLE (reset)   │
-└──────────────────┘
+```text
+Map centre → manual pin → onPick
+Device request → reading and accuracy → onLocate
+Device request → error → onError → stop on denial, keep watching on temporary errors
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `center` | `LatLng` | `DEFAULT_MAP_CENTER` | Initial map centre before location is found. |
+| `center` | `LatLng` | central London | Initial map centre before location is found. |
 | `zoom` | `number` | `13` | Initial zoom level. |
 | `height` | `number` | `400` | Map container height in pixels. |
 | `locateZoom` | `number` | `16` | Zoom level applied when a location is acquired. |
@@ -151,44 +175,56 @@ The one thing the component cannot do is detect whether the user has previously 
 | `timeout` | `number` | `10000` | Milliseconds to wait before firing a TIMEOUT error. |
 | `maximumAge` | `number` | `0` | Maximum age (ms) of an acceptable cached position. `0` forces fresh. |
 | `watchPosition` | `boolean` | `false` | If true, continuously track position via `watchPosition` API. |
-| `buttonPosition` | `'topleft' \| 'topright' \| 'bottomleft' \| 'bottomright'` | `'topright'` | Corner placement of the locate button. |
+| `buttonPosition` | `'topleft' \| 'topright' \| 'bottomleft' \| 'bottomright'` | `'topright'` | Position of the controls above or below the map. |
+| `onPick` | `(point: LatLng) => void` | unset | A point chosen by hand, without a device reading. |
 | `onLocate` | `(result: GeolocationResult) => void` | `undefined` | Fires on every successful position read (once for one-shot, repeatedly for watch). |
 | `onError` | `(error: GeolocationErrorType, message: string) => void` | `undefined` | Fires on permission denial, timeout, or unavailability. |
 | `class` | `string` | `''` | Extra classes for the container. |
 
 The component also exports `locateMe()`, `stopWatching()`, and `clearLocation()` so a parent can drive it imperatively via `bind:this`.
 
+### MapRouting
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `route` | `(from, to, mode) => Promise<RouteResult>` | required | Works out the route. |
+| `origin` | `Place` | – | A, where the trip starts. Bindable. Add a `name` to show it instead of numbers. |
+| `destination` | `Place` | – | B, where it ends. Bindable. |
+| `modes` | `RoutingProfile[]` | `['driving']` | The ways of travelling to offer: `driving`, `cycling`, `walking`. |
+| `profile` | `RoutingProfile` | the first mode | The one that's chosen. Bindable. |
+| `center` | `Place` | central London | Where the map starts when there's no A or B. |
+| `zoom` | `number` | `13` | How close it starts. |
+| `height` | `number` | `500` | Height of the map in pixels. |
+| `editable` | `boolean` | `true` | Let people place and move A and B. |
+| `showInstructions` | `boolean` | `true` | Show the directions, if the route has any. |
+| `routeColor` | `string` | `'#146ef5'` | The colour of the line. |
+| `onRouteCalculated` | `(route: RouteResult) => void` | – | A route arrived. |
+| `onRouteError` | `(message: string) => void` | – | No route could be worked out. |
+
+## Theming
+
+MapBasic handles the map controls in light and dark themes. MapLocateMe uses `--mlm-accuracy-circle` for the device radius.
+
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| User denies permission | `onError('PERMISSION_DENIED', …)` fires; an alert banner appears with instructions to re-enable in browser settings. |
-| User dismisses the prompt without choosing | Most browsers treat dismissal as denial after a beat; the TIMEOUT error fires after the configured `timeout`. |
-| Browser does not support geolocation (very old) | `isGeolocationSupported` is `false`; clicking the button immediately fires `onError('NOT_SUPPORTED', …)` without prompting. |
-| Served over plain HTTP (not localhost) | All modern browsers refuse geolocation on insecure origins; `error.code === 1` (`PERMISSION_DENIED`) fires immediately. Deploy on HTTPS. |
-| Indoors with no GPS | The browser falls back to Wi-Fi/cell positioning; accuracy circle widens dramatically (often 500+ m). The component renders this honestly rather than hiding it. |
-| `watchPosition: true` and component unmounts | The `$effect` cleanup calls `clearWatch(watchId)` so the GPS chip powers down and the callback is detached. |
-| User scrolls / pans away after location is acquired | The marker stays at its real position; the map view does not auto-recentre on subsequent updates unless `watchPosition` is true. |
-| Multiple rapid clicks on the button | The button is `disabled` while `isLocating`; redundant clicks do nothing. |
-| Position update arrives after `clearLocation()` | The watcher was cleared in `stopWatching()`, so no stale callback fires. |
-| `prefers-reduced-motion: reduce` | The pulsing-dot animation is disabled via CSS `@media`; Leaflet's pan-to animation is disabled at map construction. |
+- Denial, a timeout or missing location support still leaves the map usable. A manual point has no accuracy measurement.
+- The browser decides when a watch gets a new reading. A request for lower power does not guarantee a larger circle.
+- Device readings and manually chosen coordinates are distinct. A manual choice stops tracking.
+- A failed route clears the previous line and time.
 
 ## Dependencies
 
-- **leaflet** (~150 KB gzip) — Same justification as MapLive: industry-standard, would take 100+ hours to replicate. Dynamic-imported, SSR-safe.
-- **Browser Geolocation API** — Native, no external service. Backed by GPS, Wi-Fi, cell, and (rarely) IP-based positioning depending on hardware.
-- **Leaflet CSS** — Loaded globally; without it the location marker's custom divIcon CSS still renders correctly because it is scoped, but tile controls are unstyled.
-- **OpenStreetMap tiles** — Free public tile server; for production traffic use a paid provider as per OSM's tile usage policy.
+The maps share Leaflet and its stylesheet. Device readings use the browser Geolocation API. MapRouting uses the route function you provide.
 
 ## File Structure
 
 ```
+src/lib/components/MapBasic.svelte        # shared Leaflet setup for MapLocateMe
 src/lib/components/MapLocateMe.svelte     # locate-me + accuracy circle implementation
-src/lib/components/MapRouting.svelte      # related: OSRM-driven route planning
+src/lib/components/MapRouting.svelte      # the way from A to B
 src/lib/components/Location.md            # this file (rendered inside ComponentPageShell)
-src/routes/location/+page.svelte          # demo page (locate-me + delivery + routing)
-src/lib/types.ts                          # MapLocateMeProps, GeolocationResult,
-                                          # GeolocationErrorType, RouteResult, RouteWaypoint
-src/lib/constants.ts                      # DEFAULT_MAP_CENTER
-src/lib/mapUtils.ts                       # calculateMapBounds — fit-to-points helper
+src/lib/components/MapLocateMe.test.ts    # behaviour tests (Leaflet + Geolocation mocked)
+src/lib/components/MapRouting.test.ts     # behaviour tests (Leaflet mocked)
+src/lib/testing/leafletMock.ts            # lightweight Leaflet test double
+src/routes/maps/location/+page.svelte    # demo page (second tab of the Maps section) (meeting point + device readings + routing)
 ```

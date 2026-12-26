@@ -5,125 +5,48 @@
 
 	const shell = catalogShellPropsForSlug('/glitchtext')!;
 
-	type Intensity = 'subtle' | 'moderate' | 'wild';
-	type Trigger = 'auto' | 'hover' | 'viewport';
+	let text = $state('Please stand by');
+	let strength = $state(0.06);
+	let loop = $state(false);
+	let replays = $state(0);
 
-	let liveIntensity: Intensity = $state('moderate');
-	let liveTrigger: Trigger = $state('auto');
-	let liveText = $state('GLITCHED');
-	let liveKey = $state(0);
-
-	function bumpLive() {
-		liveKey++;
-	}
+	const codeExplanation =
+		'There are two copies of the text, one on top of the other. clip-path shows the top of one and the bottom of the other, so together they look like one piece of text. A CSS animation keeps moving the cut and sliding the halves apart, and text-shadow adds the two colours. The script only notices when the text is on screen.';
 </script>
 
 <svelte:head>
-	<title>GlitchText — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="RGB-channel-split text glitch with optional clip-path tear bands. Three intensities, three triggers, asset-free."
-	/>
+	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Effects', 'Theme-aware', 'A11y']}
-	codeExplanation="GlitchText paints two pseudo-element clones of the text using attr(data-text), then animates their X offsets via CSS variables on a single requestAnimationFrame loop. Tear cadence picks a fresh delay in [0.5x, 1.5x] of jitterMs per cycle so concurrent instances do not pulse in unison. start() refuses to spawn the rAF loop when prefers-reduced-motion is set, and the stylesheet hides clones at the same media query as a belt-and-braces guard."
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'CSS only movement', 'Typography']} {codeExplanation}>
 	{#snippet demo()}
 		<div class="gt-demo">
-			<div class="gt-row">
-				<div class="gt-stage gt-stage--dark">
-					<div class="gt-hero-stack">
-						<p class="gt-hero-label">SECTOR-7 / NIGHT CITY UPLINK</p>
-						<h3 class="gt-hero-title">
-							<GlitchText text="SYSTEM 0V3R10AD" intensity="wild" trigger="auto" />
-						</h3>
-						<p class="gt-hero-sub">
-							<GlitchText text="reroute through the spire" intensity="subtle" trigger="auto" />
-						</p>
-					</div>
-				</div>
-				<aside class="gt-meta">
-					<h4>Cyberpunk hero</h4>
-					<p>Wild intensity on the headline plus a subtle layer on the sub. Continuous trigger="auto".</p>
-				</aside>
+			<div class="gt-stage gt-screen">
+				{#key replays}
+					<h3><GlitchText {text} strength="{strength}em" {loop} /></h3>
+				{/key}
+				<p>We'll be back after this short break.</p>
 			</div>
 
-			<div class="gt-row">
-				<div class="gt-stage gt-stage--broadcast">
-					<div class="gt-broadcast-card">
-						<p class="gt-broadcast-flag">LIVE · 04:21:09 UTC</p>
-						<h4 class="gt-broadcast-headline">
-							<GlitchText text="BREAKING SIGNAL" intensity="moderate" trigger="auto" />
-						</h4>
-						<p class="gt-broadcast-body">
-							Anomalous <GlitchText text="quantum drift" intensity="subtle" trigger="auto" /> detected
-							along the orbital relay.
-						</p>
-					</div>
-				</div>
-				<aside class="gt-meta">
-					<h4>Inline broadcast-tear</h4>
-					<p>Moderate on the headline, subtle inline glitches on body terms — mixes well with regular prose.</p>
-				</aside>
+			<div class="gt-controls">
+				<label class="gt-wide">Your words <input type="text" bind:value={text} maxlength="60" /></label>
+				<label>Strength: {strength}em <input type="range" min="0.02" max="0.2" step="0.02" bind:value={strength} /></label>
+				<label class="gt-check"><input type="checkbox" bind:checked={loop} /> Keep glitching</label>
+				<button type="button" onclick={() => replays++}>Play again</button>
 			</div>
 
-			<div class="gt-row">
-				<div class="gt-stage gt-stage--grid">
-					<div class="gt-hover-grid">
-						{#each [{ label: 'subtle', intensity: 'subtle' as Intensity }, { label: 'moderate', intensity: 'moderate' as Intensity }, { label: 'wild', intensity: 'wild' as Intensity }] as item (item.label)}
-							<button class="gt-hover-card" type="button">
-								<span class="gt-hover-label">{item.label}</span>
-								<span class="gt-hover-text">
-									<GlitchText text="HOVER ME" intensity={item.intensity} trigger="hover" />
-								</span>
-							</button>
-						{/each}
-					</div>
+			<div class="gt-stage">
+				<div class="gt-tapes">
+					<button type="button"><GlitchText text="Rewind" /></button>
+					<button type="button"><GlitchText text="Play" strength="0.1em" colors={['#22c55e', '#f97316']} /></button>
+					<button type="button"><GlitchText text="Eject" strength="0.16em" colors={['#3b82f6', '#ef4444']} /></button>
 				</div>
-				<aside class="gt-meta">
-					<h4>Hover · keyboard parity</h4>
-					<p>trigger="hover" rests clean and runs on focus too. Tab through to verify.</p>
-				</aside>
-			</div>
-
-			<div class="gt-row">
-				<div class="gt-stage gt-stage--controls">
-					{#key liveKey}
-						<div class="gt-live-stage">
-							<GlitchText text={liveText} intensity={liveIntensity} trigger={liveTrigger} />
-						</div>
-					{/key}
-					<form class="gt-live-controls" onsubmit={(e) => e.preventDefault()}>
-						<label>
-							<span>Text</span>
-							<input type="text" bind:value={liveText} maxlength="40" />
-						</label>
-						<label>
-							<span>Intensity</span>
-							<select bind:value={liveIntensity}>
-								<option value="subtle">subtle</option>
-								<option value="moderate">moderate</option>
-								<option value="wild">wild</option>
-							</select>
-						</label>
-						<label>
-							<span>Trigger</span>
-							<select bind:value={liveTrigger}>
-								<option value="auto">auto</option>
-								<option value="hover">hover</option>
-								<option value="viewport">viewport</option>
-							</select>
-						</label>
-						<button class="gt-restart" type="button" onclick={bumpLive}>Restart</button>
-					</form>
-				</div>
-				<aside class="gt-meta">
-					<h4>Live controls</h4>
-					<p>Edit the text and switch intensity / trigger. Restart re-keys the host to remount cleanly.</p>
-				</aside>
+				<p>Point at a button, or press Tab to reach it. Each has its own strength and colours.</p>
+				<p class="gt-prose">
+					It works in the middle of a sentence too, even inside
+					<a href="#cp-api-title"><GlitchText text="a link" strength="0.1em" /></a>.
+				</p>
 			</div>
 		</div>
 	{/snippet}
@@ -134,9 +57,30 @@
 				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr><td><code>text</code></td><td><code>string</code></td><td>required</td><td>String to glitch.</td></tr>
-				<tr><td><code>intensity</code></td><td><code>"subtle" | "moderate" | "wild"</code></td><td><code>"moderate"</code></td><td>Bundled offsetMax, tearMs, jitterMs preset.</td></tr>
-				<tr><td><code>trigger</code></td><td><code>"auto" | "hover" | "viewport"</code></td><td><code>"auto"</code></td><td>auto runs continuously; hover runs while pointer/focus is in; viewport fires once on first intersection.</td></tr>
+				<tr>
+					<td><code>text</code></td>
+					<td><code>string</code></td>
+					<td><code>—</code></td>
+					<td>The words.</td>
+				</tr>
+				<tr>
+					<td><code>strength</code></td>
+					<td><code>string</code></td>
+					<td><code>'0.06em'</code></td>
+					<td>How far the halves slip, as a CSS length. Use em, so it grows with the text.</td>
+				</tr>
+				<tr>
+					<td><code>colors</code></td>
+					<td><code>[string, string]</code></td>
+					<td><code>['#00e5ff', '#ff00c8']</code></td>
+					<td>The two colours that bleed from the edges. Any CSS colours.</td>
+				</tr>
+				<tr>
+					<td><code>loop</code></td>
+					<td><code>boolean</code></td>
+					<td><code>false</code></td>
+					<td>Glitch again every few seconds, instead of only once.</td>
+				</tr>
 			</tbody>
 		</table>
 	{/snippet}
@@ -147,199 +91,103 @@
 		display: grid;
 		gap: 1.5rem;
 	}
-	.gt-row {
-		display: grid;
-		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-		gap: 1.25rem;
-	}
-	@media (max-width: 720px) {
-		.gt-row {
-			grid-template-columns: 1fr;
-		}
-	}
 
 	.gt-stage {
-		border-radius: 18px;
-		padding: 2rem;
-		min-height: 220px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		overflow: hidden;
-	}
-	.gt-stage--dark {
-		background: radial-gradient(circle at 30% 20%, #1e1b4b 0%, #020617 75%);
-		color: #f1f5f9;
-		font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
-	}
-	.gt-hero-stack {
+		display: grid;
+		place-content: center;
+		justify-items: center;
+		gap: 1.5rem;
+		min-height: 16rem;
+		padding: 2rem 1.5rem;
+		border: 1px solid var(--border);
+		border-radius: var(--r-2);
+		background: var(--surface);
+		color: var(--fg-1);
 		text-align: center;
 	}
-	.gt-hero-label {
-		font-size: 0.7rem;
-		letter-spacing: 0.3em;
-		text-transform: uppercase;
-		color: #fde68a;
-		margin: 0 0 0.5rem;
+
+	/* An old television, with faint lines across the screen. It stays dark in both themes. */
+	.gt-screen {
+		background:
+			repeating-linear-gradient(rgb(0 0 0 / 0.25) 0 2px, transparent 2px 4px),
+			radial-gradient(circle, #27324a, #0b1020);
+		color: #f8fafc;
 	}
-	.gt-hero-title {
-		font-size: clamp(1.5rem, 3.5vw, 2.4rem);
-		margin: 0 0 0.6rem;
-		font-weight: 900;
-	}
-	.gt-hero-sub {
+
+	h3 {
 		margin: 0;
-		font-size: 1rem;
+		font-size: clamp(2rem, 8vw, 4.5rem);
+		font-weight: 800;
+		line-height: 1.1;
+	}
+
+	.gt-stage p {
+		margin: 0;
+		color: var(--fg-2);
+	}
+
+	.gt-screen p {
 		color: #cbd5e1;
 	}
-	.gt-stage--broadcast {
-		background: linear-gradient(135deg, #18181b 0%, #3f3f46 100%);
-		color: #fafaf9;
-	}
-	.gt-broadcast-card {
-		background: rgba(0, 0, 0, 0.6);
-		border: 1px solid #f59e0b;
-		border-radius: 14px;
-		padding: 1.5rem;
-		max-width: 460px;
-		font-family: 'JetBrains Mono', ui-monospace, monospace;
-	}
-	.gt-broadcast-flag {
-		color: #fbbf24;
-		font-size: 0.8rem;
-		letter-spacing: 0.16em;
-		text-transform: uppercase;
-		margin: 0 0 0.5rem;
-	}
-	.gt-broadcast-headline {
-		font-size: 1.5rem;
-		margin: 0 0 0.8rem;
-		font-weight: 800;
-	}
-	.gt-broadcast-body {
-		margin: 0;
-		font-size: 0.95rem;
-		line-height: 1.5;
-		color: #e7e5e4;
-	}
-	.gt-stage--grid {
-		background: linear-gradient(135deg, #0f172a 0%, #312e81 100%);
-		padding: 2rem 1.5rem;
-	}
-	.gt-hover-grid {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 1rem;
-		width: 100%;
-	}
-	@media (max-width: 600px) {
-		.gt-hover-grid {
-			grid-template-columns: 1fr;
-		}
-	}
-	.gt-hover-card {
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		border-radius: 12px;
-		padding: 1.25rem 1rem;
-		color: #f8fafc;
-		font-family: 'JetBrains Mono', ui-monospace, monospace;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		align-items: center;
-		cursor: pointer;
-	}
-	.gt-hover-card:hover,
-	.gt-hover-card:focus-visible {
-		background: rgba(255, 255, 255, 0.1);
-	}
-	.gt-hover-label {
-		font-size: 0.7rem;
-		letter-spacing: 0.2em;
-		text-transform: uppercase;
-		color: #c4b5fd;
-	}
-	.gt-hover-text {
-		font-size: 1.1rem;
-		font-weight: 800;
-	}
-	.gt-stage--controls {
-		background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-		flex-direction: column;
-		gap: 1.25rem;
-		color: #f1f5f9;
-		font-family: 'JetBrains Mono', ui-monospace, monospace;
-	}
-	.gt-live-stage {
-		font-size: clamp(1.6rem, 3.5vw, 2.4rem);
-		font-weight: 900;
-	}
-	.gt-live-controls {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(120px, 1fr)) auto;
-		gap: 0.5rem 1rem;
-		align-items: end;
-		width: 100%;
-		max-width: 520px;
-	}
-	@media (max-width: 540px) {
-		.gt-live-controls {
-			grid-template-columns: 1fr 1fr;
-		}
-	}
-	.gt-live-controls label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
-		font-size: 0.7rem;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: #94a3b8;
-	}
-	.gt-live-controls input,
-	.gt-live-controls select {
-		font: inherit;
-		padding: 0.4rem 0.6rem;
-		background: rgba(255, 255, 255, 0.06);
-		color: #f1f5f9;
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		border-radius: 8px;
-	}
-	.gt-restart {
-		grid-column: 1 / -1;
-		justify-self: start;
-		padding: 0.5rem 1rem;
-		background: #f59e0b;
-		color: #0f172a;
-		font-weight: 700;
-		border: none;
-		border-radius: 8px;
-		cursor: pointer;
-	}
-	.gt-restart:hover,
-	.gt-restart:focus-visible {
-		background: #fbbf24;
-	}
-	.gt-meta {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 14px;
-		padding: 1.1rem 1.25rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
+
+	.gt-stage .gt-prose {
 		color: var(--fg-1);
+		font-size: 1.125rem;
 	}
-	.gt-meta h4 {
-		margin: 0;
-		font-size: 0.95rem;
+
+	.gt-prose a {
+		color: inherit;
+		text-decoration: underline;
+	}
+
+	.gt-tapes {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 1rem;
+	}
+
+	.gt-tapes button {
+		padding: 0.75rem 1.5rem;
+		font-size: 1.5rem;
 		font-weight: 700;
 	}
-	.gt-meta p {
-		margin: 0;
-		font-size: 0.9rem;
-		line-height: 1.5;
+
+	.gt-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: 1rem 1.5rem;
+	}
+
+	label {
+		display: grid;
+		gap: 0.375rem;
 		color: var(--fg-2);
+		font-size: 0.875rem;
+	}
+
+	.gt-wide {
+		flex: 1 1 16rem;
+	}
+
+	.gt-check {
+		display: flex;
+		align-items: center;
+		padding-block: 0.625rem;
+	}
+
+	input[type='text'],
+	button {
+		padding: 0.5rem 0.75rem;
+		border: 1px solid var(--border);
+		border-radius: var(--r-1);
+		background: var(--surface);
+		color: var(--fg-1);
+		font: inherit;
+	}
+
+	button {
+		cursor: pointer;
 	}
 </style>

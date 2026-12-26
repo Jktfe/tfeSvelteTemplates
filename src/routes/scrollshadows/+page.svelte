@@ -23,9 +23,7 @@
 			<div class="controls">
 				<Switch bind:checked={isHorizontal} label="Horizontal Mode" />
 				<div class="slider-wrapper">
-					<!-- svelte-ignore a11y_label_has_associated_control -->
-					<label>Shadow Size (px): {shadowSize}</label>
-					<Slider bind:value={shadowSize} min={10} max={100} />
+					<Slider label="Shadow Size (px)" bind:value={shadowSize} min={10} max={100} />
 				</div>
 			</div>
 
@@ -33,7 +31,7 @@
 				<div class="card">
 					<ScrollShadows direction={direction} shadowSize="{shadowSize}px" class="my-scroll-area">
 						<div class="content-list {direction}">
-							{#each items as item}
+							{#each items as item (item)}
 								<div class="item">Item {item}</div>
 							{/each}
 						</div>
@@ -52,33 +50,35 @@
 	}
 	.controls {
 		display: flex;
-		gap: 2rem;
+		flex-wrap: wrap;
+		gap: 1rem 2rem;
 		align-items: center;
 		padding: 1rem;
-		background: #f8fafc;
+		background: var(--surface-2);
+		color: var(--fg-1);
 		border-radius: 0.5rem;
 	}
-	.slider-wrapper label {
-		font-size: 0.875rem;
-		font-weight: 500;
-		display: block;
-		margin-bottom: 0.5rem;
+	.slider-wrapper {
+		flex: 1 1 10rem;
+		min-width: 0;
 	}
 	.demo-canvas {
 		display: flex;
 		justify-content: center;
 		align-items: center;
-		padding: 3rem;
-		background: #f1f5f9;
+		padding: min(3rem, 5%);
+		background: var(--surface-2);
 		border-radius: 1rem;
 	}
 	.card {
 		background: white;
+		color: #1a202c;
+		min-width: 0;
 		border-radius: 1rem;
 		box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
 		padding: 1rem;
 		/* Fixed size to force scrolling */
-		width: 300px;
+		width: min(100%, 300px);
 		height: 300px;
 		display: flex;
 		flex-direction: column;

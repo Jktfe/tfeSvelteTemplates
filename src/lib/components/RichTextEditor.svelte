@@ -1,47 +1,10 @@
-<!--
-  ===========================================================
-  RICH TEXT EDITOR
-  ===========================================================
-  WHAT — A contenteditable rich-text editor with a formatting toolbar that
-         outputs sanitised HTML on every edit.
-  FEATURES
-    - Toolbar: bold, italic, underline, H2, bullet list, ordered list, link, clear
-    - Toolbar buttons reflect the live active state of the caret/selection
-    - Inline allowlist sanitiser strips scripts, styles, event handlers and
-      dangerous tags; keeps b/i/u/strong/em/a[href]/h2/ul/ol/li/p/br
-    - Bindable `value` (sanitised HTML) plus an `onChange` callback
-    - Placeholder shown when empty
-  ACCESSIBILITY
-    - role="toolbar" with arrow-key roving focus between buttons
-    - Each button has aria-label and aria-pressed reflecting active state
-    - Editable region is role="textbox" aria-multiline with an aria-label
-    - Visible :focus-visible ring; honours prefers-reduced-motion
-  DEPENDENCIES — Zero external dependencies (pure Svelte 5 + scoped CSS + inline SVG).
-  USAGE
-    <script lang="ts">
-      let html = $state('<p>Hello <strong>world</strong></p>');
-    </script>
-    <RichTextEditor bind:value={html} onChange={(h) => console.log(h)} />
-  PROPS
-    | Prop        | Type                    | Default              | Description                              |
-    | value       | string (bindable)       | ''                   | Sanitised HTML content                   |
-    | placeholder | string                  | 'Start writing…'     | Shown when the editor is empty           |
-    | onChange    | (html: string) => void  | undefined            | Fires after each sanitised edit          |
-    | ariaLabel   | string                  | 'Rich text editor'   | Accessible name for the editable region  |
-    | disabled    | boolean                 | false                | Disables editing and the toolbar         |
-  ===========================================================
--->
+<!-- Bind value for a small HTML editor with a keyboard toolbar. Svelte 5 only. -->
 <script lang="ts">
 	interface Props {
-		/** Sanitised HTML content. Bindable. */
 		value?: string;
-		/** Placeholder text shown when the editor is empty. */
 		placeholder?: string;
-		/** Called with the sanitised HTML after each edit. */
 		onChange?: (html: string) => void;
-		/** Accessible name for the editable region. */
 		ariaLabel?: string;
-		/** Disables editing and greys out the toolbar. */
 		disabled?: boolean;
 	}
 
@@ -53,207 +16,162 @@
 		disabled = false
 	}: Props = $props();
 
-	// The editable element and a reference to the toolbar for roving focus.
-	let editor: HTMLDivElement | null = $state(null);
-	let toolbarEl: HTMLDivElement | null = $state(null);
-
-	// Tracks whether the editor currently has no meaningful content, so we
-	// can show the placeholder. contenteditable leaves a stray <br> behind.
+	let editor: HTMLDivElement;
+	let toolbarEl: HTMLDivElement;
+	let tabStop = $state(0);
 	let isEmpty = $state(true);
-
-	// Active-state map for the toolbar buttons, refreshed on selection change.
+	let composing = $state(false);
+	let lastValue: string | undefined;
+	let saved: Range | null = null;
 	let active = $state<Record<string, boolean>>({
-		bold: false,
-		italic: false,
-		underline: false,
-		h2: false,
-		ul: false,
-		ol: false
+		bold: false, italic: false, underline: false, h2: false, ul: false, ol: false
 	});
 
-	// ---------------------------------------------------------------
-	// Inline allowlist sanitiser
-	// ---------------------------------------------------------------
-	// We keep this inline (rather than importing sanitize-html) so the
-	// component stays copy-paste portable with zero dependencies. It walks
-	// the parsed DOM, drops any tag that is not allow-listed, strips every
-	// attribute except href on anchors, and rejects dangerous URL schemes.
-	const ALLOWED_TAGS = new Set([
-		'B', 'I', 'U', 'STRONG', 'EM', 'A', 'H2', 'UL', 'OL', 'LI', 'P', 'BR'
-	]);
+	const allowed = new Set(['B', 'I', 'U', 'STRONG', 'EM', 'A', 'H2', 'UL', 'OL', 'LI', 'P', 'BR']);
+	const discard = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'NOSCRIPT']);
 
-	function isSafeHref(href: string): boolean {
-		const trimmed = href.trim().toLowerCase();
-		// Block javascript:, data:, vbscript: and similar script-bearing schemes.
-		// Allow http(s), mailto, tel, and relative/anchor links.
-		if (/^(https?:|mailto:|tel:)/.test(trimmed)) return true;
-		if (/^[a-z][a-z0-9+.-]*:/.test(trimmed)) return false; // any other scheme
-		return true; // relative paths, #anchors, ./foo
+	function validLink(href: string) {
+		if (!href.trim()) return false;
+		try {
+			// Resolve relative links against a fixed base and check the parsed protocol.
+			return ['https:', 'http:', 'mailto:', 'tel:'].includes(new URL(href, 'https://example.org/').protocol);
+		} catch {
+			return false;
+		}
 	}
 
-	function sanitiseNode(node: Node, out: Node, doc: Document): void {
-		node.childNodes.forEach((child) => {
+	// Rebuild allowed elements. Ordinary wrappers lose their attributes but keep their text.
+	function copyChildren(source: Node, target: Node) {
+		for (const child of source.childNodes) {
 			if (child.nodeType === Node.TEXT_NODE) {
-				out.appendChild(doc.createTextNode(child.textContent ?? ''));
-				return;
+				target.appendChild(child.cloneNode());
+				continue;
 			}
-			if (child.nodeType !== Node.ELEMENT_NODE) return; // drop comments etc.
-
-			const el = child as Element;
-			const tag = el.tagName;
-
-			if (!ALLOWED_TAGS.has(tag)) {
-				// Tag not allowed: discard the element but keep its (sanitised)
-				// children, so unwrapping a <div>/<span> doesn't lose text.
-				sanitiseNode(el, out, doc);
-				return;
+			if (child.nodeType !== Node.ELEMENT_NODE) continue;
+			const el = child as HTMLElement;
+			if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || discard.has(el.tagName)) continue;
+			// Documents often wrap the whole page in a normal-weight b. Keep only
+			// explicit emphasis from styled spans, never the style attribute itself.
+			const weight = el.style.fontWeight;
+			if (el.tagName === 'B' && (weight === 'normal' || weight === '400')) {
+				copyChildren(el, target);
+				continue;
 			}
-
-			const clean = doc.createElement(tag.toLowerCase());
-
+			if (el.tagName === 'SPAN') {
+				let inside = target;
+				if (weight === 'bold' || Number(weight) >= 600) inside = inside.appendChild(document.createElement('strong'));
+				if (el.style.fontStyle === 'italic') inside = inside.appendChild(document.createElement('em'));
+				copyChildren(el, inside);
+				continue;
+			}
+			const tag = el.tagName === 'DIV' && !el.querySelector('div,p,h2,ol,ul') ? 'P' : el.tagName;
+			const href = el.getAttribute('href')?.trim() ?? '';
+			if (!allowed.has(tag) || (tag === 'A' && !validLink(href))) {
+				copyChildren(el, target);
+				continue;
+			}
+			const clean = document.createElement(tag.toLowerCase());
 			if (tag === 'A') {
-				const href = el.getAttribute('href') ?? '';
-				if (isSafeHref(href)) {
-					clean.setAttribute('href', href);
-					clean.setAttribute('rel', 'noopener noreferrer');
-					clean.setAttribute('target', '_blank');
-				}
+				clean.setAttribute('href', href);
+				clean.setAttribute('rel', 'noopener noreferrer');
+				clean.setAttribute('target', '_blank');
 			}
-			// All other attributes (style, on*, class, id…) are intentionally dropped.
-
-			sanitiseNode(el, clean, doc);
-			out.appendChild(clean);
-		});
+			copyChildren(el, clean);
+			target.appendChild(clean);
+		}
 	}
 
-	function sanitise(dirty: string): string {
-		// Parse in a detached document so nothing executes during parsing.
-		const doc = document.implementation.createHTMLDocument('');
-		doc.body.innerHTML = dirty;
-		const result = doc.createElement('div');
-		sanitiseNode(doc.body, result, doc);
+	function sanitise(html: string) {
+		const source = document.createElement('template');
+		source.innerHTML = html;
+		const result = document.createElement('div');
+		copyChildren(source.content, result);
 		return result.innerHTML;
 	}
 
-	// ---------------------------------------------------------------
-	// Reading active formatting state for the toolbar
-	// ---------------------------------------------------------------
-	function refreshActive(): void {
-		if (typeof document === 'undefined' || disabled) return;
-		// queryCommandState is deprecated alongside execCommand but remains the
-		// only cross-browser way to read inline formatting state for a caret.
-		try {
-			active = {
-				bold: document.queryCommandState('bold'),
-				italic: document.queryCommandState('italic'),
-				underline: document.queryCommandState('underline'),
-				h2: isWithin('H2'),
-				ul: isWithin('UL'),
-				ol: isWithin('OL')
-			};
-		} catch {
-			// Some environments throw if there is no active selection — ignore.
-		}
-	}
-
-	function isWithin(tag: string): boolean {
+	function selection() {
 		const sel = window.getSelection();
-		if (!sel || sel.rangeCount === 0 || !editor) return false;
-		let node: Node | null = sel.getRangeAt(0).commonAncestorContainer;
-		while (node && node !== editor) {
-			if (node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName === tag) {
-				return true;
-			}
-			node = node.parentNode;
+		const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+		return range && editor?.contains(range.commonAncestorContainer) ? range : null;
+	}
+
+	function refreshActive() {
+		const range = selection();
+		if (!range || disabled) return;
+		saved = range.cloneRange();
+		const start = range.startContainer;
+		const parent = start instanceof Element ? start : start.parentElement;
+		const list = parent?.closest('ul, ol');
+		active = {
+			bold: document.queryCommandState?.('bold') ?? false,
+			italic: document.queryCommandState?.('italic') ?? false,
+			underline: document.queryCommandState?.('underline') ?? false,
+			h2: editor.contains(parent?.closest('h2') ?? null),
+			ul: editor.contains(list ?? null) && list?.tagName === 'UL',
+			ol: editor.contains(list ?? null) && list?.tagName === 'OL'
+		};
+	}
+
+	// Record our own edits without replacing the live DOM or losing the undo history.
+	function commit() {
+		if (composing || disabled) return;
+		isEmpty = !editor.textContent?.trim();
+		const clean = sanitise(editor.innerHTML);
+		if (clean !== value) {
+			lastValue = value = clean;
+			onChange?.(clean);
 		}
-		return false;
-	}
-
-	// ---------------------------------------------------------------
-	// Applying formatting
-	// ---------------------------------------------------------------
-	function exec(command: string, arg?: string): void {
-		if (disabled || !editor) return;
-		editor.focus();
-		// execCommand is deprecated but is still implemented in every browser
-		// and remains the simplest way to drive contenteditable formatting.
-		// There is no standard replacement; the alternative is a bespoke
-		// Range/Selection engine, which is out of scope for a portable template.
-		document.execCommand(command, false, arg);
-		commit();
 		refreshActive();
 	}
 
-	function toggleBlock(tag: 'h2'): void {
-		if (disabled || !editor) return;
-		editor.focus();
-		// Toggle between an H2 heading and a normal paragraph.
-		document.execCommand('formatBlock', false, active.h2 ? 'p' : tag);
-		commit();
-		refreshActive();
+	// Wait until focus leaves the editor and toolbar before replacing a draft.
+	// If the reader types again first, that newer edit wins.
+	let editing = $state(false);
+	function leave(event: FocusEvent) {
+		const root = event.currentTarget as HTMLElement;
+		if (!root.contains(event.relatedTarget as Node | null)) editing = false;
 	}
-
-	function addLink(): void {
-		if (disabled || !editor) return;
-		const url = window.prompt('Link URL');
-		if (url === null) return; // cancelled
-		const trimmed = url.trim();
-		if (trimmed === '') {
-			document.execCommand('unlink');
-		} else if (isSafeHref(trimmed)) {
-			editor.focus();
-			document.execCommand('createLink', false, trimmed);
-		}
-		commit();
-		refreshActive();
-	}
-
-	function clearAll(): void {
-		if (disabled || !editor) return;
-		// contenteditable requires direct innerHTML control — Svelte does not own the editable region.
-		// eslint-disable-next-line svelte/no-dom-manipulating
-		editor.innerHTML = '';
-		commit();
-		editor.focus();
-		refreshActive();
-	}
-
-	// ---------------------------------------------------------------
-	// Reading the editor out: sanitise, dedupe, emit
-	// ---------------------------------------------------------------
-	function commit(): void {
-		if (!editor) return;
-		const cleaned = sanitise(editor.innerHTML);
-		// Treat a lone <br> or empty paragraph as "empty" for the placeholder.
-		const stripped = cleaned.replace(/<br\s*\/?>|<p>\s*<\/p>|\s/gi, '');
-		isEmpty = stripped === '';
-		if (cleaned !== value) {
-			value = cleaned;
-			onChange?.(cleaned);
-		}
-	}
-
-	function handleInput(): void {
-		commit();
-		refreshActive();
-	}
-
-	// Keep the DOM in sync when `value` is set from outside (e.g. a reset
-	// button), but never clobber what the user is actively typing.
 	$effect(() => {
-		if (editor && editor.innerHTML !== value && document.activeElement !== editor) {
-			const cleaned = sanitise(value);
-			// eslint-disable-next-line svelte/no-dom-manipulating
-			editor.innerHTML = cleaned;
-			if (cleaned !== value) value = cleaned;
-			const stripped = cleaned.replace(/<br\s*\/?>|<p>\s*<\/p>|\s/gi, '');
-			isEmpty = stripped === '';
-		}
+		if (editing || composing || value === lastValue) return;
+		const clean = sanitise(value);
+		lastValue = value = clean;
+		if (editor.innerHTML === clean) return;
+		saved = null;
+		// eslint-disable-next-line svelte/no-dom-manipulating
+		editor.innerHTML = clean;
+		isEmpty = !editor.textContent?.trim();
 	});
 
-	// ---------------------------------------------------------------
-	// Toolbar roving focus (arrow keys move between buttons)
-	// ---------------------------------------------------------------
+	// execCommand is deprecated, but unlike replacing innerHTML it preserves native undo.
+	function exec(command: string, arg?: string) {
+		if (disabled || composing) return;
+		const current = selection();
+		const range = current ?? saved;
+		editor.focus({ preventScroll: true });
+		if (range && editor.contains(range.commonAncestorContainer) && (!current || !selection())) {
+			const sel = window.getSelection();
+			sel?.removeAllRanges();
+			sel?.addRange(range);
+		}
+		document.execCommand(command, false, arg);
+		commit();
+	}
+
+	function paste(event: ClipboardEvent) {
+		event.preventDefault();
+		const html = event.clipboardData?.getData('text/html');
+		const clean = html && sanitise(html);
+		const text = event.clipboardData?.getData('text/plain');
+		if (clean) exec('insertHTML', clean);
+		else if (text) exec('insertText', text);
+	}
+
+	function addLink() {
+		const url = window.prompt('Link URL')?.trim();
+		if (url === '') exec('unlink');
+		else if (url && validLink(url)) exec('createLink', url);
+	}
+
 	function handleToolbarKeydown(event: KeyboardEvent): void {
 		if (!toolbarEl) return;
 		const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
@@ -276,15 +194,17 @@
 		{ id: 'bold', label: 'Bold', cmd: () => exec('bold') },
 		{ id: 'italic', label: 'Italic', cmd: () => exec('italic') },
 		{ id: 'underline', label: 'Underline', cmd: () => exec('underline') },
-		{ id: 'h2', label: 'Heading', cmd: () => toggleBlock('h2') },
+		{ id: 'h2', label: 'Heading', cmd: () => exec('formatBlock', active.h2 ? 'p' : 'h2') },
 		{ id: 'ul', label: 'Bullet list', cmd: () => exec('insertUnorderedList') },
 		{ id: 'ol', label: 'Numbered list', cmd: () => exec('insertOrderedList') },
 		{ id: 'link', label: 'Insert link', cmd: addLink },
-		{ id: 'clear', label: 'Clear formatting', cmd: clearAll }
+		{ id: 'clear', label: 'Clear formatting', cmd: () => exec('removeFormat') }
 	];
 </script>
 
-<div class="rte" class:rte-disabled={disabled}>
+<svelte:document onselectionchange={refreshActive} />
+
+<div class={['rte', { 'rte-disabled': disabled }]} onfocusin={() => editing = true} onfocusout={leave}>
 	<div
 		class="rte-toolbar"
 		role="toolbar"
@@ -296,13 +216,13 @@
 		{#each tools as tool, i (tool.id)}
 			<button
 				type="button"
-				class="rte-btn"
-				class:is-active={active[tool.id]}
+				class={['rte-btn', { 'is-active': active[tool.id] }]}
 				aria-label={tool.label}
 				aria-pressed={tool.id in active ? (active[tool.id] ? 'true' : 'false') : undefined}
-				tabindex={i === 0 ? 0 : -1}
+				tabindex={i === tabStop ? 0 : -1}
+				onfocus={() => tabStop = i}
 				{disabled}
-				onmousedown={(e) => e.preventDefault()}
+				onpointerdown={(e) => e.preventDefault()}
 				onclick={tool.cmd}
 			>
 				{#if tool.id === 'bold'}
@@ -335,9 +255,14 @@
 			aria-multiline="true"
 			aria-label={ariaLabel}
 			tabindex={disabled ? -1 : 0}
-			oninput={handleInput}
-			onkeyup={refreshActive}
-			onmouseup={refreshActive}
+			oninput={commit}
+			onpaste={paste}
+			ondrop={event => event.preventDefault()}
+			oncompositionstart={() => composing = true}
+			oncompositionend={() => {
+				composing = false;
+				commit();
+			}}
 			onfocus={refreshActive}
 		></div>
 		{#if isEmpty}
@@ -348,17 +273,17 @@
 
 <style>
 	.rte {
-		/* Light defaults — overridden by the dark-scheme block below. */
-		--rte-bg: #ffffff;
-		--rte-fg: #1a1a1a;
-		--rte-muted: #8a8f98;
-		--rte-border: #d9dce1;
-		--rte-toolbar-bg: #f6f7f9;
-		--rte-btn-hover: #e8eaed;
-		--rte-btn-active-bg: #2563eb;
+		color-scheme: light dark;
+		--rte-bg: light-dark(#ffffff, #15171c);
+		--rte-fg: light-dark(#1a1a1a, #e7e9ee);
+		--rte-muted: light-dark(#596579, #a1aab8);
+		--rte-border: light-dark(#d9dce1, #2c313a);
+		--rte-toolbar-bg: light-dark(#f6f7f9, #1c1f26);
+		--rte-btn-hover: light-dark(#e8eaed, #2a2f38);
+		--rte-btn-active-bg: light-dark(#2563eb, #3b82f6);
 		--rte-btn-active-fg: #ffffff;
-		--rte-accent: #2563eb;
-		--rte-link: #2563eb;
+		--rte-accent: light-dark(#2563eb, #60a5fa);
+		--rte-link: light-dark(#2563eb, #93c5fd);
 
 		border: 1px solid var(--rte-border);
 		border-radius: 0.625rem;
@@ -367,6 +292,10 @@
 		overflow: hidden;
 		font-family: inherit;
 	}
+
+	:global([data-theme='light']) .rte { color-scheme: light; }
+	:global([data-theme='dark']) .rte { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .rte { color-scheme: light; }
 
 	.rte-disabled {
 		opacity: 0.6;
@@ -386,8 +315,8 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2rem;
-		height: 2rem;
+		width: 44px;
+		height: 44px;
 		padding: 0;
 		border: 1px solid transparent;
 		border-radius: 0.4rem;
@@ -397,8 +326,11 @@
 		transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 	}
 
-	.rte-btn:hover {
-		background: var(--rte-btn-hover);
+	/* Only with a mouse. On a phone, a button you'd just turned off would stay grey. */
+	@media (hover: hover) {
+		.rte-btn:hover {
+			background: var(--rte-btn-hover);
+		}
 	}
 
 	.rte-btn.is-active {
@@ -427,7 +359,10 @@
 	}
 
 	.rte-editor {
-		min-height: 9rem;
+		min-height: min(9rem, 30dvh);
+		max-height: 40dvh;
+		overflow: auto;
+		box-sizing: border-box;
 		padding: 0.75rem 0.9rem;
 		outline: none;
 		line-height: 1.55;
@@ -461,6 +396,9 @@
 		margin: 0 0 0.5rem;
 	}
 
+	.rte-editor :global(ul) { list-style: disc; }
+	.rte-editor :global(ol) { list-style: decimal; }
+
 	.rte-editor :global(ul),
 	.rte-editor :global(ol) {
 		margin: 0 0 0.5rem;
@@ -470,21 +408,6 @@
 	.rte-editor :global(a) {
 		color: var(--rte-link);
 		text-decoration: underline;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.rte {
-			--rte-bg: #15171c;
-			--rte-fg: #e7e9ee;
-			--rte-muted: #6b7280;
-			--rte-border: #2c313a;
-			--rte-toolbar-bg: #1c1f26;
-			--rte-btn-hover: #2a2f38;
-			--rte-btn-active-bg: #3b82f6;
-			--rte-btn-active-fg: #ffffff;
-			--rte-accent: #60a5fa;
-			--rte-link: #93c5fd;
-		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

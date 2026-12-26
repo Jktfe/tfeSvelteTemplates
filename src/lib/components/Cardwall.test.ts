@@ -229,7 +229,7 @@ describe('Cardwall component', () => {
 		expect(container.querySelectorAll('.cw-tile')).toHaveLength(30);
 	});
 
-	it('marks every tile with role="button" and tabindex="0"', () => {
+	it('makes every tile a button, but keeps Tab off the hidden copies', () => {
 		const { container } = render(Cardwall, {
 			props: { density: 'sparse', tilesPerRow: 3 }
 		});
@@ -237,7 +237,7 @@ describe('Cardwall component', () => {
 		expect(tiles.length).toBeGreaterThan(0);
 		for (const t of tiles) {
 			expect(t.getAttribute('role')).toBe('button');
-			expect(t.getAttribute('tabindex')).toBe('0');
+			expect(t.getAttribute('tabindex')).toBe(t.closest('[aria-hidden="true"]') ? null : '0');
 		}
 	});
 

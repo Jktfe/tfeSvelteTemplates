@@ -5,8 +5,22 @@
 
 	const shell = catalogShellPropsForSlug('/tooltip')!;
 
+	const tools = [
+		{ name: 'Bold', letter: 'B', hint: 'Make the text bold', keys: 'Ctrl B', style: 'font-weight: 700' },
+		{ name: 'Italic', letter: 'I', hint: 'Slant the text', keys: 'Ctrl I', style: 'font-style: italic' },
+		{ name: 'Underline', letter: 'U', hint: 'Draw a line under it', keys: 'Ctrl U', style: 'text-decoration: underline' }
+	];
+	let active = $state(['Bold']);
+	const sampleStyle = $derived(
+		tools.filter((tool) => active.includes(tool.name)).map((tool) => tool.style).join('; ')
+	);
+
+	function toggleTool(name: string) {
+		active = active.includes(name) ? active.filter((item) => item !== name) : [...active, name];
+	}
+
 	const codeExplanation =
-		'Tooltip wraps any focusable trigger and links the tooltip surface via aria-describedby, so screen readers announce the tip alongside the trigger\'s own label rather than replacing it. It listens for both pointer and focus events (so keyboard users see the tip when tabbing in) and dismisses on Escape while a tip is visible. Pass plain text via the text prop, or a tip snippet for rich content like keyboard hints.';
+		'The browser does the work. popover lifts the tip above everything, so nothing can cut it off. CSS anchor positioning places it beside the button and flips it when there is no room. The delays are CSS transitions, so there are no timers.';
 </script>
 
 <svelte:head>
@@ -16,11 +30,35 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Hover', 'Focus', 'Theme-aware']}
+	tags={['Svelte 5', 'Native popover', 'Anchor positioning', 'Keyboard', 'One file']}
 	{codeExplanation}
 >
 	{#snippet demo()}
 		<div class="tip-demo">
+			<section>
+				<h3>In a toolbar</h3>
+				<p class="note">Hover over a button, or Tab to it. This card hides anything that spills out of it, but not the tips.</p>
+				<div class="editor">
+					<div class="toolbar" role="group" aria-label="Text style">
+						{#each tools as tool (tool.name)}
+							<Tooltip>
+								{#snippet tip()}{tool.hint} <kbd>{tool.keys}</kbd>{/snippet}
+								<button
+									class="tool"
+									aria-label={tool.name}
+									aria-pressed={active.includes(tool.name)}
+									style={tool.style}
+									onclick={() => toggleTool(tool.name)}
+								>
+									{tool.letter}
+								</button>
+							</Tooltip>
+						{/each}
+					</div>
+					<p class="sample" style={sampleStyle}>The tide comes in twice a day, and nobody ever has to remind it.</p>
+				</div>
+			</section>
+
 			<section>
 				<h3>Four placements</h3>
 				<div class="placement-grid">
@@ -103,13 +141,13 @@
 					<td><code>text</code></td>
 					<td><code>string</code></td>
 					<td><code>''</code></td>
-					<td>Plain-text tooltip body. Ignored if <code>tip</code> snippet is provided.</td>
+					<td>Plain-text tooltip body. The <code>tip</code> snippet replaces it.</td>
 				</tr>
 				<tr>
 					<td><code>placement</code></td>
 					<td><code>'top' | 'right' | 'bottom' | 'left'</code></td>
 					<td><code>'top'</code></td>
-					<td>Where the tooltip appears relative to the trigger.</td>
+					<td>Preferred side. The tip flips if there is no room there.</td>
 				</tr>
 				<tr>
 					<td><code>showDelay</code></td>
@@ -157,6 +195,44 @@
 		margin: 0 0 0.5rem;
 		color: var(--fg-1);
 	}
+
+	.editor {
+		overflow: hidden;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 12px;
+	}
+
+	.toolbar {
+		display: flex;
+		gap: 4px;
+		padding: 6px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.tool {
+		width: 44px;
+		height: 44px;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		color: var(--fg-1);
+		font: 1.05rem Georgia, serif;
+		cursor: pointer;
+	}
+
+	.tool:hover { background: var(--surface-2); }
+	.tool[aria-pressed='true'] { background: var(--fg-1); color: var(--surface); }
+	.tool:focus-visible { outline: 2px solid var(--brand, #3b82f6); outline-offset: 1px; }
+
+	.sample {
+		margin: 0;
+		padding: 1.25rem;
+		color: var(--fg-1);
+		font: 1.2rem / 1.6 Georgia, serif;
+	}
+
+	.toolbar kbd { margin-left: 0.4em; opacity: 0.75; font: 0.75rem ui-monospace, monospace; }
 
 	.note {
 		margin: 0 0 0.85rem;

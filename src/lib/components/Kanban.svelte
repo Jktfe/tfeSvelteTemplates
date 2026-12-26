@@ -1,458 +1,362 @@
 <!--
-  ===========================================================
-  KANBAN
-  ===========================================================
-  WHAT — A drag-and-drop board: columns hold cards you can drag between/within
-         columns, with full keyboard move support and optional WIP limits.
-  WHY  — Reach for this when you need a Trello-style board without a heavy
-         drag library. Native HTML5 DnD for mouse/touch-pointer, plus a
-         keyboard "pick up → move → drop" model so it works without a pointer.
-  FEATURES
-    - Native HTML5 drag-and-drop (dragstart / dragover / drop) within and across columns
-    - Reorder cards inside a column and move them between columns
-    - Keyboard: focus a card, Space to pick up, Arrow keys to move, Space to drop, Escape to cancel
-    - Optional per-column WIP limit (blocks drops that would exceed it; shows count)
-    - Bindable board state + onChange callback fired on every move
-    - Cards render via a `card` snippet so consumers fully control card markup
-  ACCESSIBILITY
-    - Each card is a focusable button-like element with aria-grabbed during keyboard lift
-    - aria-live region announces pick-up, target column/position, drop and cancel
-    - Columns are labelled regions; :focus-visible outlines; honours prefers-reduced-motion
-  DEPENDENCIES — zero
-  PERFORMANCE — Plain array splices; suited to typical board sizes (hundreds of cards).
-  USAGE
-    <Kanban bind:columns onChange={(c) => save(c)}>
-      {#snippet card(item)}<strong>{item.title}</strong>{/snippet}
-    </Kanban>
-  PROPS
-    | Prop      | Type                                    | Default | Description |
-    | columns   | KanbanColumn<T>[]  (bindable)           | []      | Board state |
-    | card      | Snippet<[T, KanbanColumn<T>]>           | —       | Card renderer |
-    | onChange  | (columns: KanbanColumn<T>[]) => void    | —       | Fires after each move |
-    | getId     | (item: T) => string                     | item.id | Stable card key |
-  ===========================================================
+  Kanban — a board of cards that people move from column to column.
+
+  Every card has a Move button that opens a small menu: Up, Down, and the other
+  columns. The arrow keys work on it too, and a mouse can drag. Cards glide to
+  their new place, or are just there for people who want less motion.
+
+  No dependencies beyond Svelte 5.
+  Start with:
+    <Kanban bind:columns>{#snippet card(item)}{item.title}{/snippet}</Kanban>
 -->
-<script module lang="ts">
-	export interface KanbanColumn<C> {
-		/** Stable column identifier */
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
+
+	export interface KanbanColumn<T> {
 		id: string;
-		/** Column heading shown to users */
 		title: string;
-		/** Cards in display order */
-		cards: C[];
-		/** Optional work-in-progress limit — drops that exceed it are refused */
-		wipLimit?: number;
+		/** From top to bottom. */
+		cards: T[];
+		/** The most cards it can hold. Leave it out for no limit. */
+		limit?: number;
+	}
+
+	export interface KanbanProps<T extends { id: string }> {
+		/** From left to right. Use `bind:columns` to hear about every move. */
+		columns: KanbanColumn<T>[];
+		/** What goes on a card. Links and boxes to type in are fine. */
+		card: Snippet<[item: T, column: KanbanColumn<T>]>;
+		/** Runs once after each move, with the new board. */
+		onChange?: (columns: KanbanColumn<T>[]) => void;
+		/** What the board is, for screen readers. */
+		label?: string;
 	}
 </script>
 
 <script lang="ts" generics="T extends { id: string }">
-	import type { Snippet } from 'svelte';
+	import { tick } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 
-	interface Props {
-		/** The board: an ordered list of columns, each with ordered cards. Bindable. */
-		columns?: KanbanColumn<T>[];
-		/** Renders a single card. Receives the card item and its owning column. */
-		card: Snippet<[T, KanbanColumn<T>]>;
-		/** Called with the new board after any successful move. */
-		onChange?: (columns: KanbanColumn<T>[]) => void;
-		/** Derive a stable key from a card. Defaults to `item.id`. */
-		getId?: (item: T) => string;
-	}
+	let { columns = $bindable(), card, onChange, label = 'Board' }: KanbanProps<T> = $props();
 
-	let {
-		columns = $bindable([]),
-		card,
-		onChange,
-		getId = (item: T) => item.id
-	}: Props = $props();
+	const uid = $props.id();
+	let board: HTMLElement;
+	/** The card whose menu is open. It stays open after a move, so people can press Down three times. */
+	let open = $state('');
+	/** The card being dragged, and where it would land. */
+	let dragged = $state('');
+	let landing = $state<{ column: string; at: number }>();
+	/** What just happened, for screen readers. */
+	let news = $state('');
 
-	// --- Pointer drag state (HTML5 DnD) ----------------------------------
-	// We track the source column + card index of whatever is being dragged so a
-	// drop knows what to remove and where to insert.
-	let dragSource = $state<{ col: number; idx: number } | null>(null);
-	// The live drop indicator: which column, and the slot the card would land in.
-	let dropTarget = $state<{ col: number; idx: number } | null>(null);
+	const isFull = (column: KanbanColumn<T>) => column.cards.length >= (column.limit ?? Infinity);
+	const without = (column: KanbanColumn<T>, id: string) => column.cards.filter((item) => item.id !== id);
+	const cardsOnPage = () => [...board.querySelectorAll<HTMLElement>('.tfe-kanban-card')];
 
-	// --- Keyboard "lift" state -------------------------------------------
-	// When a card is picked up with the keyboard we remember where it came from
-	// (origin*, fixed for the whole lift) and where it currently hovers (col/idx,
-	// mutated by arrow keys), mirroring the pointer model.
-	let keyboardLift = $state<{
-		originCol: number;
-		originIdx: number;
-		col: number;
-		idx: number;
-	} | null>(null);
-
-	// aria-live announcements for screen-reader users.
-	let announcement = $state('');
-
-	function announce(message: string) {
-		announcement = message;
-	}
-
-	// Move a card out of (fromCol, fromIdx) and into (toCol) at toIdx.
-	// Returns false (and does nothing) if the target column's WIP limit would
-	// be exceeded by an incoming card from another column.
-	function moveCard(fromCol: number, fromIdx: number, toCol: number, toIdx: number): boolean {
-		const target = columns[toCol];
-		const crossingColumns = fromCol !== toCol;
-		if (crossingColumns && target.wipLimit !== undefined && target.cards.length >= target.wipLimit) {
-			announce(`Cannot move — ${target.title} is at its limit of ${target.wipLimit}.`);
-			return false;
+	/** Every move comes through here. `at` counts the other cards that will be above it. */
+	async function move(id: string, to: KanbanColumn<T>, at: number, pressed?: string) {
+		const from = columns.find((column) => column.cards.some((item) => item.id === id))!;
+		const item = from.cards.find((item) => item.id === id)!;
+		const others = without(to, id);
+		if (from !== to && isFull(to)) {
+			news = `${to.title} is full`;
+			return;
 		}
+		if (at < 0 || at > others.length || (from === to && at === from.cards.indexOf(item))) return;
 
-		// Clone shallowly so Svelte's reactivity sees a new structure.
-		const next = columns.map((c) => ({ ...c, cards: [...c.cards] }));
-		const [moved] = next[fromCol].cards.splice(fromIdx, 1);
-		// When reordering within the same column, removing an earlier item shifts
-		// later indices down by one — account for that so the card lands where intended.
-		let insertAt = toIdx;
-		if (fromCol === toCol && fromIdx < toIdx) insertAt -= 1;
-		insertAt = Math.max(0, Math.min(insertAt, next[toCol].cards.length));
-		next[toCol].cards.splice(insertAt, 0, moved);
-
-		columns = next;
+		const before = new Map(cardsOnPage().map((el) => [el.dataset.id, el.getBoundingClientRect()]));
+		columns = columns.map((column) => ({
+			...column,
+			cards: column === to ? [...others.slice(0, at), item, ...others.slice(at)] : without(column, id)
+		}));
+		news = `${to.title}, ${at + 1} of ${others.length + 1}`;
 		onChange?.(columns);
-		return true;
+		await tick();
+
+		// Some may still be gliding from the move before.
+		for (const el of cardsOnPage()) for (const last of el.getAnimations()) last.cancel();
+		// Scroll first. Once a card is gliding, the browser thinks it's still in its old place.
+		if (pressed) follow(id, pressed);
+		for (const el of cardsOnPage()) glide(el, before.get(el.dataset.id));
 	}
 
-	// --- Pointer handlers -------------------------------------------------
-	function handleDragStart(event: DragEvent, col: number, idx: number) {
-		dragSource = { col, idx };
-		if (event.dataTransfer) {
-			event.dataTransfer.effectAllowed = 'move';
-			// Some browsers require data to be set for the drag to "take".
-			event.dataTransfer.setData('text/plain', getId(columns[col].cards[idx]));
-		}
+	/** Starts a card where it used to be, and lets it slide to where it is now. */
+	function glide(el: HTMLElement, was?: DOMRect) {
+		const now = el.getBoundingClientRect();
+		if (!was || prefersReducedMotion.current || (was.x === now.x && was.y === now.y)) return;
+		el.animate({ transform: [`translate(${was.x - now.x}px, ${was.y - now.y}px)`, 'none'] }, { duration: 250, easing: 'ease-out' });
 	}
 
-	function handleDragOverCard(event: DragEvent, col: number, idx: number) {
-		if (!dragSource) return;
-		event.preventDefault(); // allow the drop
-		// Decide whether the card would land before or after the hovered card
-		// based on which half of it the pointer is over.
-		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		const after = event.clientY - rect.top > rect.height / 2;
-		dropTarget = { col, idx: after ? idx + 1 : idx };
+	/** Keeps the keyboard on the button that was pressed, and brings the card into view on a small screen. */
+	function follow(id: string, pressed: string) {
+		const el = cardsOnPage().find((el) => el.dataset.id === id);
+		if (!el) return board.focus(); // Your onChange took it away, such as from a bin that empties itself.
+		// In its new column, a card has no button for that column, so go back to Move.
+		const button = el.querySelector<HTMLElement>(`[data-does="${pressed}"]`) ?? el.querySelector('summary')!;
+		button.focus({ preventScroll: true });
+		el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion.current ? 'auto' : 'smooth' });
 	}
 
-	function handleDragOverColumn(event: DragEvent, col: number) {
-		if (!dragSource) return;
+	function arrowKeys(event: KeyboardEvent, id: string, c: number, i: number) {
+		if (event.altKey || event.ctrlKey || event.metaKey) return; // Alt and an arrow is "go back" on Windows.
+		const rightToLeft = getComputedStyle(board).direction === 'rtl';
+		const sideways = { ArrowLeft: rightToLeft ? 1 : -1, ArrowRight: rightToLeft ? -1 : 1 }[event.key];
+		const upOrDown = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+		if (!sideways && !upOrDown) return;
+		event.preventDefault(); // Don't scroll the page as well.
+		const to = columns[c + (sideways ?? 0)];
+		if (to) move(id, to, upOrDown ? i + upOrDown : Math.min(i, to.cards.length), 'move');
+	}
+
+	function dragOver(event: DragEvent & { currentTarget: HTMLElement }, column: KanbanColumn<T>) {
+		if (!dragged || (isFull(column) && without(column, dragged).length === column.cards.length)) return;
+		event.preventDefault(); // This is how a page says "yes, you can drop it here".
+		const others = [...event.currentTarget.querySelectorAll<HTMLElement>('.tfe-kanban-card')].filter((el) => el.dataset.id !== dragged);
+		const above = others.filter((el) => {
+			const { top, height } = el.getBoundingClientRect();
+			return top + height / 2 < event.clientY;
+		});
+		landing = { column: column.id, at: above.length };
+	}
+
+	function drop(event: DragEvent, column: KanbanColumn<T>) {
+		if (!dragged || !landing) return;
 		event.preventDefault();
-		// Hovering empty column space drops at the end.
-		if (!dropTarget || dropTarget.col !== col) {
-			dropTarget = { col, idx: columns[col].cards.length };
-		}
+		move(dragged, column, landing.at);
+		stopDragging();
 	}
 
-	function handleDrop(event: DragEvent, col: number) {
-		if (!dragSource) return;
-		event.preventDefault();
-		const toIdx = dropTarget && dropTarget.col === col ? dropTarget.idx : columns[col].cards.length;
-		moveCard(dragSource.col, dragSource.idx, col, toIdx);
-		dragSource = null;
-		dropTarget = null;
-	}
-
-	function handleDragEnd() {
-		dragSource = null;
-		dropTarget = null;
-	}
-
-	// --- Keyboard handlers ------------------------------------------------
-	function handleCardKeydown(event: KeyboardEvent, col: number, idx: number) {
-		// Space / Enter toggles the lift.
-		if (event.key === ' ' || event.key === 'Enter') {
-			event.preventDefault();
-			if (!keyboardLift) {
-				keyboardLift = { originCol: col, originIdx: idx, col, idx };
-				announce(`Picked up card in ${columns[col].title}. Use arrow keys to move, Space to drop, Escape to cancel.`);
-			} else {
-				// Drop: move from the fixed origin to the current target slot.
-				const ok = moveCard(
-					keyboardLift.originCol,
-					keyboardLift.originIdx,
-					keyboardLift.col,
-					keyboardLift.idx
-				);
-				if (ok) {
-					announce(`Dropped in ${columns[keyboardLift.col].title} at position ${keyboardLift.idx + 1}.`);
-				}
-				keyboardLift = null;
-			}
-			return;
-		}
-
-		if (event.key === 'Escape' && keyboardLift) {
-			event.preventDefault();
-			announce('Move cancelled.');
-			keyboardLift = null;
-			return;
-		}
-
-		// Arrow keys only move things while a card is lifted.
-		if (!keyboardLift) return;
-		const lift = keyboardLift;
-
-		if (event.key === 'ArrowUp') {
-			event.preventDefault();
-			lift.idx = Math.max(0, lift.idx - 1);
-			keyboardLift = { ...lift };
-			announce(`Position ${lift.idx + 1} in ${columns[lift.col].title}.`);
-		} else if (event.key === 'ArrowDown') {
-			event.preventDefault();
-			const max = columns[lift.col].cards.length - 1;
-			lift.idx = Math.min(max, lift.idx + 1);
-			keyboardLift = { ...lift };
-			announce(`Position ${lift.idx + 1} in ${columns[lift.col].title}.`);
-		} else if (event.key === 'ArrowLeft') {
-			event.preventDefault();
-			if (lift.col > 0) {
-				lift.col -= 1;
-				lift.idx = Math.min(lift.idx, columns[lift.col].cards.length);
-				keyboardLift = { ...lift };
-				announce(`Moved to ${columns[lift.col].title}, position ${lift.idx + 1}.`);
-			}
-		} else if (event.key === 'ArrowRight') {
-			event.preventDefault();
-			if (lift.col < columns.length - 1) {
-				lift.col += 1;
-				lift.idx = Math.min(lift.idx, columns[lift.col].cards.length);
-				keyboardLift = { ...lift };
-				announce(`Moved to ${columns[lift.col].title}, position ${lift.idx + 1}.`);
-			}
-		}
-	}
-
-	// True when this card is the one currently lifted via keyboard. The card stays
-	// rendered at its origin until the move commits, so we match the origin slot.
-	function isLifted(col: number, idx: number): boolean {
-		return keyboardLift?.originCol === col && keyboardLift?.originIdx === idx;
-	}
-
-	// True when the live drop indicator should render before this index in a column.
-	function showDropBefore(col: number, idx: number): boolean {
-		return dragSource !== null && dropTarget?.col === col && dropTarget?.idx === idx;
-	}
-
-	function atLimit(c: KanbanColumn<T>): boolean {
-		return c.wipLimit !== undefined && c.cards.length >= c.wipLimit;
+	function stopDragging() {
+		dragged = '';
+		landing = undefined;
 	}
 </script>
 
-<div class="kb" role="group" aria-label="Kanban board">
-	<!-- Off-screen live region: announces every pick-up, move, drop and cancel. -->
-	<div class="kb-sr" aria-live="assertive" aria-atomic="true">{announcement}</div>
+<!-- Wipes the landing line each time the mouse moves. The column under the mouse then draws it again. -->
+<svelte:window ondragovercapture={() => (landing = undefined)} />
 
-	{#each columns as column, col (column.id)}
+<div class="board" role="group" aria-label={label} tabindex="-1" bind:this={board}>
+	{#each columns as column, c (column.id)}
 		<section
-			class="kb-col"
-			class:kb-col--full={atLimit(column)}
-			aria-label={column.title}
-			ondragover={(e) => handleDragOverColumn(e, col)}
-			ondrop={(e) => handleDrop(e, col)}
+			class={['column', { last: landing?.column === column.id && landing.at === without(column, dragged).length }]}
+			aria-labelledby="{uid}-{c}"
+			ondragover={(event) => dragOver(event, column)}
+			ondrop={(event) => drop(event, column)}
 		>
-			<header class="kb-col__head">
-				<h3 class="kb-col__title">{column.title}</h3>
-				<span class="kb-col__count" aria-label="{column.cards.length} cards">
-					{column.cards.length}{#if column.wipLimit !== undefined}&nbsp;/&nbsp;{column.wipLimit}{/if}
-				</span>
-			</header>
-
-			<ul class="kb-list">
-				{#each column.cards as item, idx (getId(item))}
-					{#if showDropBefore(col, idx)}
-						<li class="kb-drop" aria-hidden="true"></li>
-					{/if}
-					<li>
-						<div
-							class="kb-card"
-							class:kb-card--lifted={isLifted(col, idx)}
-							role="button"
-							tabindex="0"
-							draggable="true"
-							aria-grabbed={isLifted(col, idx)}
-							aria-roledescription="Draggable card"
-							ondragstart={(e) => handleDragStart(e, col, idx)}
-							ondragover={(e) => handleDragOverCard(e, col, idx)}
-							ondragend={handleDragEnd}
-							onkeydown={(e) => handleCardKeydown(e, col, idx)}
+			<h3 id="{uid}-{c}">
+				{column.title}
+				<span class="count">{column.cards.length}{column.limit === undefined ? '' : ` of ${column.limit}`}</span>
+			</h3>
+			<ul role="list">
+				{#each column.cards as item, i (item.id)}
+					<li
+						class={['tfe-kanban-card', { dragged: dragged === item.id, next: landing?.column === column.id && without(column, dragged)[landing.at] === item }]}
+						data-id={item.id}
+						draggable="true"
+						onpointerdown={(event) => {
+							// In a box to type in, dragging should select the words, not pick up the card.
+							const typing = (event.target as Element).closest('input, textarea, select, [contenteditable]');
+							event.currentTarget.draggable = !typing;
+						}}
+						ondragstart={(event) => {
+							dragged = item.id;
+							event.dataTransfer?.setData('text/plain', item.id); // Firefox won't start without this.
+						}}
+						ondragend={stopDragging}
+					>
+						<div id="{uid}-{c}-{i}">{@render card(item, column)}</div>
+						<details
+							open={open === item.id}
+							ontoggle={(event) => {
+								if (event.currentTarget.open) open = item.id;
+								else if (open === item.id) open = '';
+							}}
 						>
-							{@render card(item, column)}
-						</div>
+							<summary
+								id="{uid}-{c}-{i}-move"
+								aria-labelledby="{uid}-{c}-{i}-move {uid}-{c}-{i}"
+								data-does="move"
+								onkeydown={(event) => arrowKeys(event, item.id, c, i)}>Move</summary
+							>
+							<!-- aria-disabled looks and sounds switched off, but keeps the keyboard's place. -->
+							<div class="menu">
+								<button type="button" data-does="up" aria-disabled={i === 0} onclick={() => move(item.id, column, i - 1, 'up')}>
+									<span aria-hidden="true">↑</span> Up
+								</button>
+								<button
+									type="button"
+									data-does="down"
+									aria-disabled={i === column.cards.length - 1}
+									onclick={() => move(item.id, column, i + 1, 'down')}
+								>
+									<span aria-hidden="true">↓</span> Down
+								</button>
+								{#each columns.filter((other) => other !== column) as other (other.id)}
+									<button
+										type="button"
+										aria-disabled={isFull(other)}
+										onclick={() => move(item.id, other, Math.min(i, other.cards.length), 'move')}
+									>
+										{other.title}{isFull(other) ? ' (full)' : ''}
+									</button>
+								{/each}
+							</div>
+						</details>
 					</li>
+				{:else}
+					<li class="nothing">Nothing here</li>
 				{/each}
-				{#if showDropBefore(col, column.cards.length)}
-					<li class="kb-drop" aria-hidden="true"></li>
-				{/if}
-				{#if column.cards.length === 0}
-					<li class="kb-empty" aria-hidden="true">Drop cards here</li>
-				{/if}
 			</ul>
 		</section>
 	{/each}
+	<p class="news" role="status">{news}</p>
 </div>
 
 <style>
-	.kb {
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.board {
+		color-scheme: light dark;
+		position: relative; /* Keeps the hidden words below inside it. */
 		display: flex;
-		gap: 1rem;
 		align-items: flex-start;
-		overflow-x: auto;
+		gap: 1rem;
+		box-sizing: border-box;
+		width: 100%;
 		padding: 0.25rem;
-		--kb-bg: #f1f5f9;
-		--kb-col-bg: #ffffff;
-		--kb-border: #e2e8f0;
-		--kb-card-bg: #ffffff;
-		--kb-card-border: #e2e8f0;
-		--kb-text: #0f172a;
-		--kb-muted: #64748b;
-		--kb-accent: #6366f1;
-		--kb-drop: #6366f1;
-		--kb-full: #ef4444;
+		overflow-x: auto;
+		color: var(--ink, light-dark(#1c1d22, #eceef4));
+	}
+	:global([data-theme='light']) .board {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .board {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .board {
+		color-scheme: light;
 	}
 
-	.kb-sr {
+	/* They share a wide screen. On a phone they keep their width, and the board scrolls. */
+	.column {
+		flex: 1 0 min(14rem, 85%);
+		box-sizing: border-box;
+		min-width: 0;
+		padding: 0.75rem;
+		border-radius: 0.75rem;
+		background: var(--column, light-dark(#eceef3, #1b1d24));
+	}
+	h3 {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin: 0 0 0.75rem;
+		color: inherit;
+		font-size: 1rem;
+		font-weight: 700;
+	}
+	.count {
+		color: var(--quiet, light-dark(#555a66, #a9afbd));
+		font-weight: 400;
+	}
+
+	ul {
+		display: grid;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.tfe-kanban-card {
+		position: relative;
+		padding: 0.75rem;
+		border: 1px solid var(--line, light-dark(#d5d8e0, #3a3e4a));
+		border-radius: 0.5rem;
+		background: var(--paper, light-dark(#ffffff, #272a33));
+		overflow-wrap: anywhere;
+		cursor: grab;
+	}
+	.dragged {
+		opacity: 0.4;
+	}
+	.nothing {
+		padding: 0.75rem;
+		color: var(--quiet, light-dark(#555a66, #a9afbd));
+	}
+
+	/* A line where the card will land: above the next card, or under the last one. */
+	.next::before,
+	.last ul::after {
+		content: '';
+		border-top: 3px solid;
+	}
+	.next::before {
+		position: absolute;
+		inset: calc(-0.25rem - 3px) 0 auto;
+	}
+
+	summary {
+		width: fit-content;
+		margin-top: 0.25rem;
+		padding: 0.25rem 0;
+		color: var(--quiet, light-dark(#555a66, #a9afbd));
+		font-size: 0.875rem;
+		cursor: pointer;
+	}
+	.menu {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+		padding-top: 0.25rem;
+	}
+	button {
+		padding: 0.375rem 0.625rem;
+		border: 1px solid var(--line, light-dark(#d5d8e0, #3a3e4a));
+		border-radius: 0.375rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-size: 0.875rem;
+		cursor: pointer;
+	}
+	button[aria-disabled='true'] {
+		border-style: dashed;
+		color: var(--quiet, light-dark(#555a66, #a9afbd));
+		cursor: not-allowed;
+	}
+	summary:focus-visible,
+	button:focus-visible {
+		outline: 3px solid;
+		outline-offset: 2px;
+	}
+	.board:focus-visible {
+		outline: 3px solid;
+		outline-offset: -3px;
+	}
+	@media (hover: hover) {
+		button:not([aria-disabled='true']):hover {
+			background: var(--column, light-dark(#eceef3, #1b1d24));
+		}
+	}
+	/* Big enough for a thumb. */
+	@media (pointer: coarse) {
+		summary,
+		button {
+			min-width: 2.75rem;
+			min-height: 2.75rem;
+			box-sizing: border-box;
+		}
+		summary {
+			padding: 0.75rem 0.5rem 0.75rem 0;
+		}
+	}
+
+	.news {
 		position: absolute;
 		width: 1px;
 		height: 1px;
-		padding: 0;
-		margin: -1px;
+		margin: 0;
 		overflow: hidden;
-		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
 		white-space: nowrap;
-		border: 0;
-	}
-
-	.kb-col {
-		flex: 0 0 16rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		background: var(--kb-bg);
-		border: 1px solid var(--kb-border);
-		border-radius: 0.75rem;
-		padding: 0.75rem;
-		min-height: 6rem;
-	}
-
-	.kb-col__head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.kb-col__title {
-		margin: 0;
-		font-size: 0.9rem;
-		font-weight: 700;
-		color: var(--kb-text);
-		letter-spacing: 0.01em;
-	}
-
-	.kb-col__count {
-		font-size: 0.75rem;
-		font-weight: 600;
-		color: var(--kb-muted);
-		background: var(--kb-col-bg);
-		border: 1px solid var(--kb-border);
-		border-radius: 999px;
-		padding: 0.1rem 0.5rem;
-		white-space: nowrap;
-	}
-
-	.kb-col--full .kb-col__count {
-		color: var(--kb-full);
-		border-color: var(--kb-full);
-	}
-
-	.kb-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		flex: 1;
-	}
-
-	.kb-card {
-		background: var(--kb-card-bg);
-		border: 1px solid var(--kb-card-border);
-		border-radius: 0.5rem;
-		padding: 0.625rem 0.75rem;
-		color: var(--kb-text);
-		font-size: 0.875rem;
-		cursor: grab;
-		box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-		transition:
-			box-shadow 0.15s ease,
-			transform 0.15s ease,
-			border-color 0.15s ease;
-	}
-
-	.kb-card:hover {
-		border-color: var(--kb-accent);
-	}
-
-	.kb-card:focus-visible {
-		outline: 2px solid var(--kb-accent);
-		outline-offset: 2px;
-	}
-
-	.kb-card:active {
-		cursor: grabbing;
-	}
-
-	.kb-card--lifted {
-		border-color: var(--kb-accent);
-		box-shadow: 0 6px 16px rgb(99 102 241 / 0.35);
-		transform: scale(1.02);
-	}
-
-	.kb-drop {
-		height: 0.375rem;
-		border-radius: 999px;
-		background: var(--kb-drop);
-		list-style: none;
-		opacity: 0.85;
-	}
-
-	.kb-empty {
-		text-align: center;
-		font-size: 0.8rem;
-		color: var(--kb-muted);
-		border: 1px dashed var(--kb-border);
-		border-radius: 0.5rem;
-		padding: 1rem 0.5rem;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.kb-card {
-			transition: none;
-		}
-		.kb-card--lifted {
-			transform: none;
-		}
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.kb {
-			--kb-bg: #1e293b;
-			--kb-col-bg: #0f172a;
-			--kb-border: #334155;
-			--kb-card-bg: #1e293b;
-			--kb-card-border: #334155;
-			--kb-text: #e2e8f0;
-			--kb-muted: #94a3b8;
-			--kb-accent: #818cf8;
-			--kb-drop: #818cf8;
-			--kb-full: #f87171;
-		}
-		.kb-card {
-			box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-		}
 	}
 </style>

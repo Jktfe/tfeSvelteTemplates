@@ -1,358 +1,134 @@
 # DataGridFilters
 
-## What It Does
+## What Does It Do? (Plain English)
 
-DataGridFilters provides a comprehensive, collapsible filtering interface for data grids with multi-select checkboxes, range sliders, and date pickers. It demonstrates advanced state management with Svelte 5 and reactive filter counting.
+DataGridFilters is a panel of filters for a table of staff. People tick departments and statuses, slide a range of salaries, and choose when somebody was hired.
 
-**Think of it like:** The filter panel you see on shopping websites - tick boxes for categories, price sliders, date ranges - all working together to narrow down results.
+It doesn't filter anything itself. It tells your page what people asked for, and your page decides which rows to show. So it works with DataGridBasic, DataGridAdvanced, or a search on your server.
 
----
+**Is your table about something else?** Change these places in the file, and nothing else:
 
-## Quick Start
+1. `DataGridFilterValues`, at the top: the answers your page gets.
+2. `everyone`: what each answer is before anybody chooses.
+3. `inUse`: how to tell that each filter is being used.
+4. The `<fieldset>`s: there's one for each filter.
+5. `setLowest`, `setHighest` and `money`, which are about salaries in pounds.
+
+## How It Works (Pseudo-Code)
+
+```
+when the page loads, and each time a filter changes:
+  count the filters in use
+  give the page a copy of them all
+
+when someone moves one slider past the other:
+  push the other one along
+
+when a slider is at its end:
+  that end has no limit
+
+when someone leaves a date box, and the dates are the wrong way round:
+  move the other date to match
+
+when someone presses Clear all:
+  put every filter back
+  move the keyboard to the title, as the button is about to go
+```
+
+## The Core Concept: Your Page Picks The Rows
+
+Each rule is one line on your page. An empty list means that any of them will do:
 
 ```svelte
-<script>
-  import DataGridFilters from '$lib/components/DataGridFilters.svelte';
+<script lang="ts">
+  import DataGridFilters, { type DataGridFilterValues } from '#lib/components/DataGridFilters.svelte';
 
-  function handleFiltersChange(filters) {
-    console.log('Active filters:', filters);
-    // Apply filters to your data grid
-  }
+  const staff = [
+    { name: 'Mrs Cold', department: 'Housekeeping', salary: 32000 },
+    { name: 'Chef Boyle', department: 'Kitchen', salary: 45000 }
+  ];
+  let filters = $state<DataGridFilterValues>();
+
+  const found = $derived(
+    staff.filter(
+      (person) =>
+        !filters ||
+        ((!filters.departments.length || filters.departments.includes(person.department)) &&
+          person.salary >= filters.salaryMin &&
+          person.salary <= filters.salaryMax)
+    )
+  );
 </script>
 
-<DataGridFilters
-  departments={['Engineering', 'Sales', 'Marketing']}
-  statuses={['active', 'on-leave', 'inactive']}
-  salaryRange={{ min: 30000, max: 150000 }}
-  onFiltersChange={handleFiltersChange}
-/>
+<DataGridFilters departments={['Housekeeping', 'Kitchen']} onFiltersChange={(next) => (filters = next)} />
+
+{#each found as person (person.name)}<p>{person.name}</p>{/each}
 ```
 
----
+For the hire dates, keep each one as text, such as `'2026-06-20'`, and compare it with `filters.hireDateFrom` in the same way. A `Date` is a moment, not a day, and turning it into text can give you the day before.
 
-## Props
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `departments` | `string[]` | `[]` | Available department options for filtering |
-| `statuses` | `string[]` | `[]` | Available status options for filtering |
-| `salaryRange` | `{min, max}` | `{min:30000, max:150000}` | Salary range boundaries |
-| `initiallyExpanded` | `boolean` | `false` | Whether filter panel starts expanded |
-| `onFiltersChange` | `(filters) => void` | - | Callback when filters change |
-
----
-
-## Filter Values Structure
-
-The component returns a `DataGridFilterValues` object:
-
-```typescript
-interface DataGridFilterValues {
-  departments: string[];     // Selected departments
-  statuses: string[];        // Selected statuses
-  salaryMin: number;         // Minimum salary threshold
-  salaryMax: number;         // Maximum salary threshold
-  hireDateFrom: string;      // Start date (YYYY-MM-DD)
-  hireDateTo: string;        // End date (YYYY-MM-DD)
-}
-```
-
----
-
-## Usage Examples
-
-### With DataGridBasic
-
-```svelte
-<script>
-  import DataGridBasic from '$lib/components/DataGridBasic.svelte';
-  import DataGridFilters from '$lib/components/DataGridFilters.svelte';
-
-  let employees = $state([/* employee data */]);
-  let filters = $state({});
-
-  // Apply filters to data
-  let filteredEmployees = $derived(() => {
-    return employees.filter(emp => {
-      // Department filter
-      if (filters.departments?.length > 0 &&
-          !filters.departments.includes(emp.department)) {
-        return false;
-      }
-
-      // Status filter
-      if (filters.statuses?.length > 0 &&
-          !filters.statuses.includes(emp.status)) {
-        return false;
-      }
-
-      // Salary range
-      if (emp.salary < filters.salaryMin || emp.salary > filters.salaryMax) {
-        return false;
-      }
-
-      // Hire date range
-      if (filters.hireDateFrom && emp.hireDate < filters.hireDateFrom) {
-        return false;
-      }
-      if (filters.hireDateTo && emp.hireDate > filters.hireDateTo) {
-        return false;
-      }
-
-      return true;
-    });
-  });
-</script>
-
-<DataGridFilters
-  departments={['Engineering', 'Sales', 'Marketing', 'HR']}
-  statuses={['active', 'on-leave', 'inactive']}
-  salaryRange={{ min: 30000, max: 150000 }}
-  initiallyExpanded={true}
-  onFiltersChange={(f) => filters = f}
-/>
-
-<DataGridBasic data={filteredEmployees()} columns={columns} />
-```
-
-### Initially Collapsed with Active Count
-
-```svelte
-<DataGridFilters
-  departments={uniqueDepartments}
-  statuses={uniqueStatuses}
-  initiallyExpanded={false}
-  onFiltersChange={applyFilters}
-/>
-<!-- Shows: "Filters (3)" badge when 3 filters are active -->
-```
-
-### Dynamic Options from Data
-
-```svelte
-<script>
-  let employees = $state([/* data */]);
-
-  // Extract unique values for filter options
-  let departments = $derived(() => {
-    return [...new Set(employees.map(e => e.department))];
-  });
-
-  let statuses = $derived(() => {
-    return [...new Set(employees.map(e => e.status))];
-  });
-
-  let salaryRange = $derived(() => {
-    const salaries = employees.map(e => e.salary);
-    return {
-      min: Math.min(...salaries),
-      max: Math.max(...salaries)
-    };
-  });
-</script>
-
-<DataGridFilters
-  departments={departments()}
-  statuses={statuses()}
-  salaryRange={salaryRange()}
-  onFiltersChange={handleFilters}
-/>
-```
-
----
-
-## Features
-
-### Active Filter Count
-- Displays badge with number of active filters
-- A filter is "active" when it differs from default state
-- Badge appears next to "Filters" heading
-
-### Clear All Filters
-- Button appears when any filters are active
-- Resets all filters to default state
-- Triggers `onFiltersChange` callback
-
-### Collapsible Panel
-- Click "Filters" heading to expand/collapse
-- Remembers state within session
-- Smooth slide-down animation
-- `aria-expanded` for screen readers
-
-### Multi-Select Checkboxes
-- Select multiple departments
-- Select multiple statuses
-- Independent selection (not mutually exclusive)
-
-### Range Sliders
-- Minimum and maximum salary sliders
-- Live value display with currency formatting (£)
-- £5,000 step increments (configurable)
-- Visual feedback with blue thumbs
-
-### Date Range Picker
-- Native HTML5 date inputs
-- "From" and "To" date selection
-- No external date picker library required
-
----
+If your server does the picking, wait until people pause before you ask it, or a slider will send dozens of questions.
 
 ## Accessibility
 
-| Feature | Implementation |
-|---------|----------------|
-| **Expandable region** | `aria-expanded` and `aria-controls` attributes |
-| **Filter groups** | `role="group"` with `aria-label` |
-| **Active count** | `aria-label` on badge (e.g., "3 active filters") |
-| **Clear button** | `aria-label="Clear all filters"` |
-| **Form controls** | Proper `<label>` associations |
-| **Focus indicators** | Blue rings on all interactive elements |
+- The panel is the browser's own `<details>`. Enter and Space open it, and screen readers say whether it's open.
+- Each group has a title that screen readers say, and every box is inside its own label.
+- The sliders say pounds, such as "£45,000", or "no limit" at the end.
+- "Clear all" works while the panel is closed. It's next to the title and not inside it, as a button in a button confuses screen readers.
 
----
+## State Flow Diagram
 
-## Styling
-
-### Filter Header
-```css
-background: white;
-border: 1px solid #e5e7eb;
-padding: 1rem 1.25rem;
+```
+┌──────────────┐  tick, slide or choose a date   ┌──────────────┐
+│ no filters   │ ──────────────────────────────► │ 1 to 4       │ ──┐
+│ in use       │                                 │ in use       │   │ change another
+└──────────────┘ ◄────────────────────────────── └──────────────┘ ◄─┘
+                   Clear all, or undo each one
 ```
 
-### Active Filters Badge
-```css
-background: #146ef5;      /* Blue */
-color: white;
-border-radius: 12px;
-min-width: 1.5rem;
-```
+## Props Reference
 
-### Clear Button
-```css
-background: #f3f4f6;      /* Light grey */
-border: 1px solid #d1d5db;
-/* Hover: Darker grey */
-```
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `departments` | `string[]` | `[]` | The departments people can tick. |
+| `statuses` | `string[]` | `[]` | The statuses people can tick. |
+| `salaryRange` | `{ min: number; max: number }` | `{ min: 30000, max: 150000 }` | The lowest and highest salaries that the sliders reach. |
+| `salaryStep` | `number` | `5000` | How far one step of a slider goes. |
+| `open` | `boolean` | `false` | Whether the panel is open. You can bind to it. |
+| `onFiltersChange` | `(filters: DataGridFilterValues) => void` | none | Gets the filters when the page loads, and each time they change. |
 
-### Range Slider Thumbs
-```css
-background: #146ef5;      /* Blue */
-width: 18px;
-height: 18px;
-border-radius: 50%;
-```
+To change the colour, set `--filters-color` on whatever the panel is inside.
 
----
+## Moving From the Old Version
 
-## Responsive Behaviour
+| Before | Now |
+|--------|-----|
+| `initiallyExpanded` | `open` |
+| With no salary chosen, your page got the two ends of the range | It gets `-Infinity` and `Infinity`. |
+| "Clear all" left the keyboard nowhere | It goes to the title. |
+| `--dgf-accent` and the other colours | `--filters-color` |
 
-**Desktop**:
-- Filter groups in CSS Grid (auto-fit, min 250px)
-- Date inputs side-by-side
+## Edge Cases
 
-**Mobile (≤768px)**:
-- Single column layout
-- Date inputs stacked vertically
-- Full-width checkboxes
-
----
-
-## State Management Pattern
-
-The component uses Svelte 5's reactive runes for efficient state tracking:
-
-```typescript
-// Filter state
-let filters = $state<DataGridFilterValues>({
-  departments: [],
-  statuses: [],
-  salaryMin: salaryRange.min,
-  salaryMax: salaryRange.max,
-  hireDateFrom: '',
-  hireDateTo: ''
-});
-
-// Count active filters reactively
-let activeFilterCount = $derived(() => {
-  let count = 0;
-  if (filters.departments.length > 0) count++;
-  if (filters.statuses.length > 0) count++;
-  if (filters.salaryMin !== salaryRange.min ||
-      filters.salaryMax !== salaryRange.max) count++;
-  if (filters.hireDateFrom || filters.hireDateTo) count++;
-  return count;
-});
-
-// Notify parent on changes
-$effect(() => {
-  const _ = JSON.stringify(filters);
-  onFiltersChange?.(filters);
-});
-```
-
----
-
-## Common Patterns
-
-### Debounced Filter Application
-
-```svelte
-<script>
-  import { debounce } from '$lib/utils';
-
-  let filters = $state({});
-
-  const applyFilters = debounce((f) => {
-    // Expensive filtering operation
-    filteredData = performComplexFilter(data, f);
-  }, 300);
-</script>
-
-<DataGridFilters onFiltersChange={applyFilters} />
-```
-
-### Persisting Filters in URL
-
-```svelte
-<script>
-  import { goto } from '$app/navigation';
-  import { page } from '$app/stores';
-
-  function handleFiltersChange(filters) {
-    const params = new URLSearchParams();
-
-    if (filters.departments.length > 0) {
-      params.set('dept', filters.departments.join(','));
-    }
-    if (filters.salaryMin) {
-      params.set('salMin', filters.salaryMin.toString());
-    }
-
-    goto(`?${params.toString()}`, { replaceState: true });
-  }
-</script>
-```
-
----
+| Situation | What happens |
+|-----------|--------------|
+| Someone scrolls the page with a finger that lands on a slider | The page scrolls, and the slider goes back to where it was. |
+| Someone types a first date that's after the last one | When they leave the box, the other date moves to match. |
+| There are no departments or statuses | That group isn't shown. |
+| Somebody earns more than the sliders reach | They're shown, as a slider at its end means "no limit". |
+| You send the filters to a server as JSON | JSON has no `Infinity`, so a salary with no limit arrives as `null`. |
+| `salaryRange` changes later | The filters stay as they are, and "no limit" is still no limit. |
 
 ## Dependencies
 
-**Zero external dependencies.**
+None beyond Svelte 5.
 
-Uses only:
-- Svelte 5 runes (`$state`, `$derived`, `$effect`, `$bindable`)
-- Standard HTML form elements
-- Scoped CSS
-- Native date picker
+## File Structure
 
----
-
-## Related Components
-
-- **DataGridBasic**: Self-contained data grid (works great together)
-- **DataGridAdvanced**: Production grid with SVAR Grid
-- **Form components**: Uses similar patterns for inputs
-
----
-
-*Documentation created: 3 January 2026*
+```
+src/lib/components/DataGridFilters.svelte    the component
+src/lib/components/DataGridFilters.md        this guide
+src/lib/components/DataGridFilters.test.ts   unit tests
+src/routes/datagrid/+page.svelte             the demo, with both tables
+tests/datagridfilters.spec.ts                browser tests
+```

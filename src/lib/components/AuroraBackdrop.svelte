@@ -1,3 +1,48 @@
+<!--
+  ============================================================
+  AuroraBackdrop — Northern-Lights Ambient Background
+  ============================================================
+  WHAT — Four blurred conic-gradient ribbons slowly rotating over a dark
+  base colour, producing a soft aurora glow behind hero content.
+
+  WHY — A zero-asset ambient surface for hero sections, empty states and
+  sign-in pages when you want atmosphere without images or WebGL.
+
+  FEATURES
+  - Three palettes: classic (green and blue), dawn (gold and rose), deep (sea blue)
+  - Prime-number rotation periods (8s, 13s, 19s, 29s) so the ribbons
+    never visibly sync up into a repeating loop
+  - Alternating rotation directions and staggered negative delays
+  - intensity scales the periods (higher = slower; floor of 0.25x)
+  - Adjustable blur radius
+  - Pure helpers exported: pickPalette, ribbonConfig,
+    buildRibbonGradient, isReducedMotion
+
+  ACCESSIBILITY
+  - Entirely decorative: the root is aria-hidden="true"
+  - prefers-reduced-motion: reduce stops the ribbon animation via CSS
+  - Place readable content above it with its own contrast
+
+  DEPENDENCIES — Zero. Pure CSS conic gradients, filters and keyframes.
+
+  PERFORMANCE — Four elements animating transform only; the blur filter
+  is the main GPU cost, so keep blur modest on low-end devices.
+
+  USAGE
+      <div style="height: 420px">
+        <AuroraBackdrop palette="dawn" intensity={1.2} blur={24} />
+      </div>
+
+  PROPS
+  | Prop      | Type                        | Default   | Description |
+  |-----------|-----------------------------|-----------|-------------|
+  | palette   | 'classic' | 'dawn' | 'deep' | 'classic' | Colour set for the ribbons and base |
+  | intensity | number                      | 1         | Multiplies rotation periods (min 0.25) |
+  | blur      | number                      | 20        | Ribbon blur radius in pixels |
+  | paused    | boolean                     | false     | Holds the colours still |
+  | class     | string                      | ''        | Extra classes on the root |
+  ============================================================
+-->
 <script lang="ts" module>
 	export type AuroraPaletteName = 'classic' | 'dawn' | 'deep';
 
@@ -7,20 +52,21 @@
 		base: string;
 	}
 
+	// Each has light, dark, light, dark, so there's always some night between the lights.
 	const PALETTES: Record<AuroraPaletteName, AuroraPalette> = {
 		classic: {
 			name: 'classic',
-			stops: ['#22d3ee', '#a78bfa', '#34d399', '#0ea5e9'],
-			base: '#0a1020'
+			stops: ['#2f8f74', '#10151f', '#2b5f7a', '#10151f'],
+			base: '#10151f'
 		},
 		dawn: {
 			name: 'dawn',
-			stops: ['#f472b6', '#fbbf24', '#fb7185', '#a855f7'],
+			stops: ['#a87530', '#2a1626', '#94473f', '#1a0a15'],
 			base: '#1a0a15'
 		},
 		deep: {
 			name: 'deep',
-			stops: ['#0ea5e9', '#1e293b', '#22d3ee', '#312e81'],
+			stops: ['#2a6f93', '#0a1025', '#1d3f6b', '#0a1025'],
 			base: '#0a1025'
 		}
 	};
@@ -70,6 +116,8 @@
 		palette?: AuroraPaletteName;
 		intensity?: number;
 		blur?: number;
+		/** Holds the colours still. */
+		paused?: boolean;
 		class?: string;
 	}
 
@@ -77,6 +125,7 @@
 		palette: paletteName = 'classic',
 		intensity = 1,
 		blur = 20,
+		paused = false,
 		class: className = ''
 	}: Props = $props();
 
@@ -86,7 +135,7 @@
 </script>
 
 <div
-	class="ab-root {className}"
+	class={['ab-root', className, { 'ab-paused': paused }]}
 	style="
 		--ab-base: {palette.base};
 		--ab-blur: {blur}px;
@@ -112,6 +161,7 @@
 <style>
 	.ab-root {
 		position: relative;
+		isolation: isolate; /* Keeps the blending in here, and the veil behind your words. */
 		width: 100%;
 		height: 100%;
 		min-height: 360px;
@@ -129,6 +179,10 @@
 		animation-timing-function: linear;
 		will-change: transform;
 		transform: translateZ(0);
+	}
+
+	.ab-paused .ab-ribbon {
+		animation-play-state: paused;
 	}
 
 	@keyframes ab-spin {

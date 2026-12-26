@@ -3,7 +3,7 @@
 	import DatabaseStatus from '$lib/components/DatabaseStatus.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import Gantt from '$lib/components/Gantt.svelte';
-	import type { GanttTask } from '$lib/types';
+	import type { GanttTask } from '$lib/components/Gantt.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -19,131 +19,63 @@
 	let showDeps = $state(true);
 	let showProgress = $state(true);
 
-	const sprint: GanttTask[] = [
-		{
-			id: 'spec',
-			name: 'Spec & approvals',
-			start: offsetISO(-3),
-			end: offsetISO(0),
-			progress: 100,
-			group: 'Plan'
-		},
-		{
-			id: 'spec-signoff',
-			name: 'Spec sign-off',
-			start: offsetISO(0),
-			end: offsetISO(0),
-			isMilestone: true,
-			dependencies: ['spec'],
-			color: '#8b5cf6'
-		},
-		{
-			id: 'impl',
-			name: 'Implementation',
-			start: offsetISO(1),
-			end: offsetISO(8),
-			progress: 35,
-			dependencies: ['spec-signoff']
-		},
-		{
-			id: 'qa',
-			name: 'QA pass',
-			start: offsetISO(7),
-			end: offsetISO(10),
-			progress: 0,
-			dependencies: ['impl']
-		},
-		{
-			id: 'release',
-			name: 'Release',
-			start: offsetISO(11),
-			end: offsetISO(11),
-			isMilestone: true,
-			dependencies: ['qa'],
-			color: '#10b981'
-		}
+	let width = $state(0);
+	const dinner: GanttTask[] = [
+		{ id: 'shop', name: 'Brave the shops', assignee: 'Kit', start: '2026-12-20', end: '2026-12-21', progress: 100 },
+		{ id: 'pudding', name: 'Make the pudding', assignee: 'Gran', start: '2026-12-22', end: '2026-12-23', dependencies: ['shop'], progress: 100 },
+		{ id: 'peel', name: 'Peel 38 potatoes', assignee: 'Alex', start: '2026-12-24', end: '2026-12-24', dependencies: ['shop'], progress: 80 },
+		{ id: 'oven', name: 'Turn the oven on', assignee: 'Dad', start: '2026-12-25', end: '2026-12-25', isMilestone: true },
+		{ id: 'roast', name: 'Roast the potatoes', assignee: 'Alex', start: '2026-12-25', end: '2026-12-25', dependencies: ['peel', 'oven'] },
+		{ id: 'table', name: 'Find a ninth chair', assignee: 'Kit', start: '2026-12-24', end: '2026-12-25', color: '#9e6136' },
+		{ id: 'eat', name: 'Everyone sits down', assignee: 'All nine', start: '2026-12-25', end: '2026-12-25', dependencies: ['roast', 'table'], isMilestone: true },
+		{ id: 'serve', name: 'Serve the pudding', assignee: 'Gran', start: '2026-12-25', end: '2026-12-25', dependencies: ['pudding', 'eat'] }
 	];
-
-	const release: GanttTask[] = [
-		{ id: 'r1', name: 'Plan release notes', start: offsetISO(-2), end: offsetISO(2), progress: 80 },
-		{ id: 'r2', name: 'Cut RC build', start: offsetISO(3), end: offsetISO(3), isMilestone: true, dependencies: ['r1'], color: '#f59e0b' },
-		{ id: 'r3', name: 'Bake & smoke tests', start: offsetISO(4), end: offsetISO(7), progress: 20, dependencies: ['r2'] },
-		{ id: 'r4', name: 'Ship to production', start: offsetISO(8), end: offsetISO(8), isMilestone: true, dependencies: ['r3'], color: '#10b981' }
-	];
-
-	function offsetISO(days: number): string {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- pure helper, no reactive state stored
-		const d = new Date(Date.now());
-		d.setHours(0, 0, 0, 0);
-		d.setDate(d.getDate() + days);
-		return d.toISOString().slice(0, 10);
-	}
-
-	function handleClick(task: GanttTask) {
-		lastClicked = task;
-	}
+	const notes: Record<string, string> = {
+		shop: 'The queue starts in the car park.',
+		pudding: 'Gran has sworn us to secrecy about the recipe.',
+		peel: 'Eight to go. Nobody can find the peeler.',
+		oven: 'Dad has to turn the dial as well as the light.',
+		roast: 'The potatoes need peeling and the oven needs to be on.',
+		table: 'The piano stool counts.',
+		eat: 'Once the potatoes and the ninth chair arrive, we can eat.',
+		serve: 'There is always room for pudding.'
+	};
 </script>
 
 <svelte:head>
 	<title>Gantt — TFE / Svelte Templates</title>
 	<meta
 		name="description"
-		content="Native SVG Gantt chart with task bars, milestones, dependency arrows, today marker, weekend shading, % complete, light + dark, and mobile horizontal scrolling."
+		content="Native SVG Gantt chart with task bars, milestones, dependency arrows, today marker, weekend shading, % complete, light + dark, and a compact task list."
 	/>
 </svelte:head>
 
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'SVG', 'Schedule', 'A11y', 'Theme-aware', 'Zero-dep']}
-	codeExplanation="Gantt is a dependency-free SVG chart. It computes day offsets from the earliest task start, places each task as a rect (or diamond for milestones), and draws elbow-routed arrows between dependent tasks. Today, weekends, and progress are all derived state — change tasks and the chart re-renders without any imperative drawing code."
+	codeExplanation="Each row describes one job, who owns it and what it needs. On narrow screens the plan starts as a list. Switch to the timeline to follow the arrows. Diamonds mark milestones."
 >
 	{#snippet demo()}
 		<div class="g-demo">
-			<div class="g-status">
-				<DatabaseStatus
-					usingDatabase={data.gantt.usingDatabase}
-					source={data.gantt.source}
-					message={data.gantt.message}
-				/>
-			</div>
-			<section class="g-section">
+			<section class="g-section" bind:clientWidth={width}>
 				<header>
-					<h4>Project schedule</h4>
-					<p>Multi-stream plan with dependencies, two milestones, weekends shaded, today marker live.</p>
+					<h4>Christmas dinner, one oven</h4>
+					<p>A fictional plan for nine people and eight chairs. Pick a job to find out what could go wrong.</p>
 				</header>
-				<div class="g-stage">
-					<Gantt tasks={tasks} onTaskClick={handleClick} />
-				</div>
-				<p class="g-state">
-					Last clicked: <code>{lastClicked ? lastClicked.name : '—'}</code>
+				<Gantt tasks={dinner} dayWidth={Math.max(44, Math.floor((width - 222) / 7))} rowHeight={52} endDate="2026-12-26"
+					ariaLabel="Christmas dinner" onTaskClick={task => lastClicked = task} />
+				<p class="g-state" role="status">
+					{#if lastClicked}<strong>{lastClicked.name}.</strong> {notes[lastClicked.id]}
+					{:else}What happens if Dad forgets to turn the oven on?{/if}
 				</p>
 			</section>
 
 			<section class="g-section">
 				<header>
-					<h4>Sprint board</h4>
-					<p>Tighter cadence — Spec → Impl → QA → Release with milestones either end.</p>
+					<h4>Try a longer plan</h4>
+					<p>Change the timeline settings or switch to the task list to read the dates.</p>
 				</header>
-				<div class="g-stage">
-					<Gantt tasks={sprint} dayWidth={36} />
-				</div>
-			</section>
-
-			<section class="g-section">
-				<header>
-					<h4>Release train</h4>
-					<p>Smaller schedule, no dependency arrows — just the bars and milestones.</p>
-				</header>
-				<div class="g-stage">
-					<Gantt tasks={release} dayWidth={40} showDependencies={false} />
-				</div>
-			</section>
-
-			<section class="g-section">
-				<header>
-					<h4>Interactive playground</h4>
-					<p>Toggle features and re-size the day width to see the chart adapt.</p>
-				</header>
+				<DatabaseStatus usingDatabase={data.gantt.usingDatabase} source={data.gantt.source} message={data.gantt.message} />
 				<div class="g-controls" role="group" aria-label="Gantt playground controls">
 					<label>
 						Day width
@@ -171,7 +103,6 @@
 						showToday={showToday}
 						showDependencies={showDeps}
 						showProgress={showProgress}
-						onTaskClick={handleClick}
 					/>
 				</div>
 			</section>
@@ -194,7 +125,7 @@
 				<tr><td><code>showToday</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Vertical line + label at today.</td></tr>
 				<tr><td><code>showDependencies</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Render finish→start arrows.</td></tr>
 				<tr><td><code>showProgress</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Overlay percent-complete shading.</td></tr>
-				<tr><td><code>dateFormat</code></td><td><code>'short' | 'long' | (d) => string</code></td><td><code>'short'</code></td><td>Header/label date format.</td></tr>
+				<tr><td><code>dateFormat</code></td><td><code>'short' | 'long' | (d) => string</code></td><td><code>'short'</code></td><td>Task dates and summary format.</td></tr>
 				<tr><td><code>onTaskClick</code></td><td><code>(task) => void</code></td><td>—</td><td>Receives the clicked task.</td></tr>
 				<tr><td><code>ariaLabel</code></td><td><code>string</code></td><td><code>'Gantt chart'</code></td><td>Wrapper aria-label.</td></tr>
 			</tbody>
@@ -207,11 +138,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2rem;
-	}
-	.g-status {
-		display: flex;
-		justify-content: flex-start;
-		margin-bottom: 0.5rem;
 	}
 	.g-section header {
 		margin-bottom: 0.75rem;
@@ -226,22 +152,13 @@
 	.g-section p {
 		margin: 0.25rem 0 0;
 		font-size: 0.875rem;
-		color: var(--cp-muted, #64748b);
+		color: var(--fg-2);
 	}
 	.g-stage {
 		container-type: inline-size;
 	}
-	.g-state {
-		margin-top: 0.75rem;
-		font-size: 0.875rem;
-		color: var(--cp-muted, #64748b);
-	}
-	.g-state code {
-		background: color-mix(in srgb, currentColor 8%, transparent);
-		padding: 0.125rem 0.375rem;
-		border-radius: 0.25rem;
-		font-size: 0.8125rem;
-	}
+	.g-section .g-state { margin: 0.9rem 0 0; min-height: 3em; }
+	.g-section:first-child h4 { font: 500 clamp(1.65rem, 4vw, 2.5rem)/1.1 Georgia, serif; text-transform: none; letter-spacing: -0.03em; }
 	.g-controls {
 		display: flex;
 		flex-wrap: wrap;
@@ -254,7 +171,7 @@
 		font-size: 0.875rem;
 	}
 	.g-controls label {
-		display: inline-flex;
+		display: inline-flex; flex-wrap: wrap; min-width: 0;
 		align-items: center;
 		gap: 0.5rem;
 	}

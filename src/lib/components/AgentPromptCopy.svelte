@@ -31,6 +31,7 @@
   <AgentPromptCopy
     name="ShineBorder"
     componentPath="src/lib/components/ShineBorder.svelte"
+    files={[]}
     demoPath="src/routes/shineborder/+page.svelte"
     deps={[]}
     propsSignature="{ borderRadius?: number; shineColor?: string; duration?: number }"
@@ -47,9 +48,11 @@
 		summary?: string;
 		/** Source file path relative to project root, defaults to src/lib/components/<name>.svelte */
 		componentPath?: string;
-		/** Demo route source path, defaults to src/routes/<slug>/+page.svelte */
+		/** Other files the component imports, as full paths from the project root */
+		files?: string[];
+		/** Demo page to read for more examples */
 		demoPath?: string;
-		/** bun add deps required, e.g. ["gsap", "three"] */
+		/** bun add deps required, e.g. ["leaflet"] */
 		deps?: string[];
 		/** TypeScript signature string for the props object */
 		propsSignature?: string;
@@ -69,11 +72,14 @@
 		compact?: boolean;
 	}
 
+	const RAW = 'https://raw.githubusercontent.com/Jktfe/tfeSvelteTemplates/main/';
+
 	export function buildAgentPrompt(input: AgentPromptCopyProps): string {
 		const {
 			name,
 			summary,
 			componentPath = `src/lib/components/${name}.svelte`,
+			files = [],
 			demoPath,
 			deps = [],
 			propsSignature,
@@ -85,24 +91,35 @@
 		const lines: string[] = [];
 		lines.push(`# Install ${name} into my Svelte 5 project`);
 		if (summary) lines.push('', summary);
-		lines.push('', '## 1. Install dependencies');
+		// Steps are optional, so number the ones that are here.
+		let step = 0;
+		const heading = (title: string) => lines.push('', `## ${++step}. ${title}`);
+
+		heading('Install dependencies');
 		lines.push(deps.length ? `bun add ${deps.join(' ')}` : '# No external dependencies');
-		lines.push('', '## 2. Save component source');
-		lines.push(
-			`Copy the file at https://github.com/Jktfe/tfeSvelteTemplates/blob/main/${componentPath}`,
-			`to ${componentPath} in your project.`
-		);
-		if (demoPath) {
-			lines.push('', '## 3. (Optional) Save demo route');
-			lines.push(`Copy https://github.com/Jktfe/tfeSvelteTemplates/blob/main/${demoPath} to ${demoPath}.`);
+
+		if (files.length) {
+			heading('Save these files');
+			lines.push('Keep the same folders, because the files import each other.');
+		} else {
+			heading('Save this file');
 		}
+		for (const file of [componentPath, ...files]) lines.push(`- ${RAW}${file}`, `  to ${file}`);
+
 		if (propsSignature) {
-			lines.push('', '## 4. Props');
+			heading('Props');
 			lines.push('```ts', propsSignature.trim(), '```');
 		}
 		if (usage) {
-			lines.push('', '## 5. Usage');
+			heading('Usage');
 			lines.push('```svelte', usage.trim(), '```');
+		}
+		if (demoPath) {
+			heading('More examples (optional)');
+			lines.push(
+				`Read ${RAW}${demoPath}`,
+				'Do not copy that page: it uses parts of the showcase site.'
+			);
 		}
 		if (notes) {
 			lines.push('', '## Notes');
@@ -116,12 +133,13 @@
 </script>
 
 <script lang="ts">
-	import '$lib/styles/gsap-tokens.css';
+	import '$lib/styles/prompt-tokens.css';
 
 	let {
 		name,
 		summary,
 		componentPath,
+		files = [],
 		demoPath,
 		deps = [],
 		propsSignature,
@@ -132,7 +150,7 @@
 	}: AgentPromptCopyProps = $props();
 
 	const prompt = $derived(
-		buildAgentPrompt({ name, summary, componentPath, demoPath, deps, propsSignature, usage, inspiredBy, notes })
+		buildAgentPrompt({ name, summary, componentPath, files, demoPath, deps, propsSignature, usage, inspiredBy, notes })
 	);
 
 	let copied = $state(false);
@@ -248,16 +266,16 @@
 <style>
 	.agent-prompt {
 		display: grid;
-		gap: var(--gsap-space-3);
+		gap: var(--prompt-space-3);
 		box-sizing: border-box;
 		min-width: 0;
 		max-width: 100%;
-		padding: var(--gsap-space-5);
-		border: 1px solid var(--gsap-border-strong);
-		border-radius: var(--gsap-radius-md);
-		background: var(--gsap-surface-1);
-		color: var(--gsap-fg);
-		font-family: var(--gsap-font-sans);
+		padding: var(--prompt-space-5);
+		border: 1px solid var(--prompt-border-strong);
+		border-radius: var(--prompt-radius-md);
+		background: var(--prompt-surface-1);
+		color: var(--prompt-fg);
+		font-family: var(--prompt-font-sans);
 		container-type: inline-size;
 	}
 
@@ -274,7 +292,7 @@
 		padding: 0;
 		border: 0;
 		background: transparent;
-		font-family: var(--font-sans, var(--gsap-font-sans));
+		font-family: var(--font-sans, var(--prompt-font-sans));
 	}
 	/*
 	 * Muted compact copy button — quiet by default so it doesn't
@@ -311,7 +329,7 @@
 		background: var(--surface-2, #f6f6f6);
 		color: var(--fg-1, #111315);
 		border: 1px solid var(--border, #e8e8e8);
-		font-family: var(--font-mono, var(--gsap-font-mono));
+		font-family: var(--font-mono, var(--prompt-font-mono));
 		font-size: 12px;
 		padding: 12px 14px;
 		max-height: 280px;
@@ -339,23 +357,23 @@
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: var(--gsap-space-3);
+		gap: var(--prompt-space-3);
 		flex-wrap: wrap;
 	}
 
 	.agent-prompt__title {
 		display: grid;
-		gap: var(--gsap-space-2);
+		gap: var(--prompt-space-2);
 		min-width: 0;
 	}
 
 	.agent-prompt__chip {
 		justify-self: start;
 		padding: 2px 10px;
-		border-radius: var(--gsap-radius-pill);
-		background: var(--gsap-accent-soft);
-		color: var(--gsap-accent);
-		font-size: var(--gsap-text-xs);
+		border-radius: var(--prompt-radius-pill);
+		background: var(--prompt-accent-soft);
+		color: var(--prompt-accent);
+		font-size: var(--prompt-text-xs);
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -363,17 +381,17 @@
 
 	.agent-prompt__title h3 {
 		margin: 0;
-		font-size: var(--gsap-text-md);
+		font-size: var(--prompt-text-md);
 		font-weight: 700;
-		color: var(--gsap-fg-strong);
+		color: var(--prompt-fg-strong);
 		line-height: 1.3;
 	}
 
 	.agent-prompt__title code {
 		padding: 0 6px;
-		border-radius: var(--gsap-radius-xs);
-		background: var(--gsap-surface-2);
-		font-family: var(--gsap-font-mono);
+		border-radius: var(--prompt-radius-xs);
+		background: var(--prompt-surface-2);
+		font-family: var(--prompt-font-mono);
 		font-size: 0.95em;
 	}
 
@@ -383,27 +401,27 @@
 		gap: 6px;
 		padding: 8px 14px;
 		border: 1px solid transparent;
-		border-radius: var(--gsap-radius-pill);
-		background: var(--gsap-accent);
-		color: var(--gsap-accent-ink);
+		border-radius: var(--prompt-radius-pill);
+		background: var(--prompt-accent);
+		color: var(--prompt-accent-ink);
 		font: inherit;
-		font-size: var(--gsap-text-sm);
+		font-size: var(--prompt-text-sm);
 		font-weight: 600;
 		cursor: pointer;
 		transition:
-			background var(--gsap-duration-fast) var(--gsap-ease-out),
-			transform var(--gsap-duration-fast) var(--gsap-ease-out),
-			box-shadow var(--gsap-duration-fast) var(--gsap-ease-out);
+			background var(--prompt-duration-fast) var(--prompt-ease-out),
+			transform var(--prompt-duration-fast) var(--prompt-ease-out),
+			box-shadow var(--prompt-duration-fast) var(--prompt-ease-out);
 	}
 
 	.agent-prompt__copy:hover {
-		background: var(--gsap-accent-hover);
+		background: var(--prompt-accent-hover);
 		transform: translateY(-1px);
-		box-shadow: var(--gsap-shadow-glow);
+		box-shadow: var(--prompt-shadow-glow);
 	}
 
 	.agent-prompt__copy:focus-visible {
-		outline: 2px solid var(--gsap-accent);
+		outline: 2px solid var(--prompt-accent);
 		outline-offset: 2px;
 	}
 
@@ -412,18 +430,18 @@
 		min-width: 0;
 		max-width: 100%;
 		margin: 0;
-		padding: var(--gsap-space-4);
-		border-radius: var(--gsap-radius-sm);
-		background: var(--gsap-surface-ink);
-		color: var(--gsap-fg-on-ink);
-		font-family: var(--gsap-font-mono);
+		padding: var(--prompt-space-4);
+		border-radius: var(--prompt-radius-sm);
+		background: var(--prompt-surface-ink);
+		color: var(--prompt-fg-on-ink);
+		font-family: var(--prompt-font-mono);
 		font-size: 0.82rem;
 		line-height: 1.55;
 		overflow-x: auto;
 		white-space: pre;
 		max-height: 360px;
 		overflow-y: auto;
-		scrollbar-color: color-mix(in srgb, var(--gsap-accent), transparent 35%) var(--gsap-surface-ink-1);
+		scrollbar-color: color-mix(in srgb, var(--prompt-accent), transparent 35%) var(--prompt-surface-ink-1);
 		scrollbar-width: thin;
 	}
 
@@ -440,18 +458,18 @@
 	}
 
 	.agent-prompt__body::-webkit-scrollbar-track {
-		background: var(--gsap-surface-ink-1);
-		border-radius: var(--gsap-radius-pill);
+		background: var(--prompt-surface-ink-1);
+		border-radius: var(--prompt-radius-pill);
 	}
 
 	.agent-prompt__body::-webkit-scrollbar-thumb {
-		border: 2px solid var(--gsap-surface-ink-1);
-		border-radius: var(--gsap-radius-pill);
-		background: color-mix(in srgb, var(--gsap-accent), var(--gsap-fg-on-ink) 18%);
+		border: 2px solid var(--prompt-surface-ink-1);
+		border-radius: var(--prompt-radius-pill);
+		background: color-mix(in srgb, var(--prompt-accent), var(--prompt-fg-on-ink) 18%);
 	}
 
 	.agent-prompt__body::-webkit-scrollbar-thumb:hover {
-		background: var(--gsap-accent);
+		background: var(--prompt-accent);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

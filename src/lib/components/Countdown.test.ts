@@ -1,325 +1,84 @@
-/**
- * ============================================================
- * Countdown Tests
- * ============================================================
- *
- * These tests make sure our countdown timer works correctly.
- *
- * What we're checking:
- *   - It renders without exploding (always a good start!)
- *   - Different format modes display correctly (cards, labels, compact)
- *   - Time calculations produce correct values
- *   - Completion state is handled properly
- *   - Accessibility attributes are in place
- *
- * Run these tests:
- *   bun run test                    - Run once
- *   bun run test:watch              - Watch mode
- *   bun run test -- Countdown       - Just this file
- *
- * ============================================================
- */
-
 import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createRawSnippet, flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Countdown from './Countdown.svelte';
 
+const children = createRawSnippet(() => ({ render: () => '<p>Toast!</p>' }));
+const numbers = () => [...document.querySelectorAll('.spoken')].map((el) => Number(el.textContent));
+const inSeconds = (seconds: number) => Date.now() + seconds * 1000;
+function wait(seconds: number) {
+	vi.advanceTimersByTime(seconds * 1000);
+	flushSync();
+}
+
 describe('Countdown', () => {
-	// We need to control time for predictable tests!
 	beforeEach(() => {
 		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it('shares the time between the units', () => {
+		render(Countdown, { to: inSeconds(2 * 86400 + 3 * 3600 + 4 * 60 + 5) });
+		expect(numbers()).toEqual([2, 3, 4, 5]);
+		wait(6);
+		expect(numbers()).toEqual([2, 3, 3, 59]);
 	});
 
-	afterEach(() => {
-		vi.restoreAllMocks();
+	it('gives the biggest unit everything above it', () => {
+		render(Countdown, { to: inSeconds(2 * 86400 + 60), units: ['hours', 'minutes'] });
+		expect(numbers()).toEqual([48, 1]);
 	});
 
-	// First things first - does it render at all?
-	it('renders without crashing', () => {
-		// Set a target date 1 day in the future
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate }
-		});
-
-		// If we got here without errors, that's a win!
-		expect(container).toBeTruthy();
+	it('flips from the number before', () => {
+		render(Countdown, { to: inSeconds(59), units: ['minutes', 'seconds'] });
+		const old = [...document.querySelectorAll('.old.top')].map((el) => el.textContent);
+		expect(old).toEqual(['01', '00']);
 	});
 
-	// The countdown should have the correct role for accessibility
-	it('has the correct ARIA role', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		render(Countdown, {
-			props: { targetDate: futureDate }
-		});
-
-		// Countdown should be announced as a timer to screen readers
-		const timer = screen.getByRole('timer');
-		expect(timer).toBeInTheDocument();
+	it('says "minute" when there is one', () => {
+		render(Countdown, { to: inSeconds(62), units: ['minutes', 'seconds'] });
+		expect(screen.getByRole('timer').textContent).toMatch(/minute(?!s).*seconds/s);
 	});
 
-	// Test the default cards format
-	it('renders in cards format by default', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate }
-		});
-
-		// Should have the cards format class
-		const countdown = container.querySelector('.countdown--cards');
-		expect(countdown).toBeInTheDocument();
+	it.each([Date.parse('2030-01-01T00:00:09Z'), '2030-01-01T00:00:09Z', new Date('2030-01-01T00:00:09Z')])('understands %s', (to) => {
+		render(Countdown, { to, units: ['seconds'] });
+		expect(numbers()).toEqual([9]);
 	});
 
-	// Test the labels format
-	it('renders in labels format when specified', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate, format: 'labels' }
-		});
-
-		// Should have the labels format class
-		const countdown = container.querySelector('.countdown--labels');
-		expect(countdown).toBeInTheDocument();
+	it('shows what is inside when the time comes, and calls ondone once', () => {
+		const ondone = vi.fn();
+		render(Countdown, { to: inSeconds(3), children, ondone });
+		wait(2.9);
+		expect(ondone).not.toHaveBeenCalled();
+		expect(screen.queryByText('Toast!')).toBeNull();
+		wait(5);
+		expect(ondone).toHaveBeenCalledOnce();
+		expect(screen.getByRole('status').textContent).toBe('Toast!');
+		expect(screen.queryByRole('timer')).toBeNull();
 	});
 
-	// Test the compact format
-	it('renders in compact format when specified', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate, format: 'compact' }
-		});
-
-		// Should have the compact format class
-		const countdown = container.querySelector('.countdown--compact');
-		expect(countdown).toBeInTheDocument();
+	it('stays at zero with nothing inside, and starts again with a new time', async () => {
+		const { rerender } = render(Countdown, { to: inSeconds(1), units: ['seconds'] });
+		wait(2);
+		expect(numbers()).toEqual([0]);
+		await rerender({ to: inSeconds(5), units: ['seconds'] });
+		expect(numbers()).toEqual([5]);
+		wait(1);
+		expect(numbers()).toEqual([4]);
 	});
 
-	// Test that segments are created for each unit
-	it('creates segments for each requested unit', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				units: ['days', 'hours', 'minutes']
-			}
-		});
-
-		// Should have 3 segments (one for each unit)
-		const segments = container.querySelectorAll('.countdown__segment');
-		expect(segments.length).toBe(3);
+	it('is done straight away if the moment has passed', () => {
+		render(Countdown, { to: '2020-01-01', children });
+		expect(screen.getByText('Toast!')).toBeTruthy();
 	});
 
-	// Test that labels appear when showLabels is true
-	it('shows labels when showLabels is true', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				format: 'cards',
-				showLabels: true
-			}
-		});
-
-		// Should have label elements
-		const labels = container.querySelectorAll('.countdown__label');
-		expect(labels.length).toBeGreaterThan(0);
-	});
-
-	// Test that labels are hidden when showLabels is false
-	it('hides labels when showLabels is false', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				format: 'cards',
-				showLabels: false
-			}
-		});
-
-		// Should have no label elements
-		const labels = container.querySelectorAll('.countdown__label');
-		expect(labels.length).toBe(0);
-	});
-
-	// Test compact format shows separator
-	it('shows separators in compact format', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				format: 'compact',
-				separator: ':'
-			}
-		});
-
-		// Should have separator elements
-		const separators = container.querySelectorAll('.countdown__separator');
-		expect(separators.length).toBeGreaterThan(0);
-	});
-
-	// Test custom separator
-	it('uses custom separator in compact format', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				format: 'compact',
-				separator: ' | '
-			}
-		});
-
-		// Should show the custom separator
-		const separator = container.querySelector('.countdown__separator');
-		expect(separator?.textContent).toBe(' | ');
-	});
-
-	// Test completion message shows when time is up
-	it('shows completion message when countdown finishes', async () => {
-		// Set target date in the past
-		const pastDate = new Date(Date.now() - 1000);
-
-		render(Countdown, {
-			props: {
-				targetDate: pastDate,
-				completedMessage: 'All done!'
-			}
-		});
-
-		// Advance timers to trigger the interval
-		vi.advanceTimersByTime(1000);
-
-		// Should show the completion message
-		const complete = screen.getByText('All done!');
-		expect(complete).toBeInTheDocument();
-	});
-
-	// Test onComplete callback is called
-	it('calls onComplete when countdown finishes', () => {
-		const pastDate = new Date(Date.now() - 1000);
-		const onComplete = vi.fn();
-
-		render(Countdown, {
-			props: {
-				targetDate: pastDate,
-				onComplete
-			}
-		});
-
-		// Advance timers to trigger the interval
-		vi.advanceTimersByTime(1000);
-
-		// The callback should have been called
-		expect(onComplete).toHaveBeenCalled();
-	});
-
-	// Test hideOnComplete prop
-	it('hides countdown when hideOnComplete is true and complete', () => {
-		const pastDate = new Date(Date.now() - 1000);
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: pastDate,
-				hideOnComplete: true
-			}
-		});
-
-		// Advance timers to trigger the interval
-		vi.advanceTimersByTime(1000);
-
-		// The countdown should not be visible
-		const countdown = container.querySelector('.countdown');
-		expect(countdown).not.toBeInTheDocument();
-	});
-
-	// Test that values are padded by default
-	it('pads values with zeros by default', () => {
-		// Set a time that would result in single-digit minutes
-		const futureDate = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				units: ['minutes']
-			}
-		});
-
-		// Should find "05" not "5"
-		const value = container.querySelector('.countdown__value');
-		expect(value?.textContent).toBe('05');
-	});
-
-	// Test that padding can be disabled
-	it('does not pad values when padZeros is false', () => {
-		// Set a time that would result in single-digit minutes
-		const futureDate = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
-
-		const { container } = render(Countdown, {
-			props: {
-				targetDate: futureDate,
-				units: ['minutes'],
-				padZeros: false
-			}
-		});
-
-		// Advance timers to update the display
-		vi.advanceTimersByTime(100);
-
-		// Should find "5" not "05" (but the actual value depends on exact timing)
-		// Let's just check it rendered
-		const value = container.querySelector('.countdown__value');
-		expect(value).toBeInTheDocument();
-	});
-
-	// Test aria-live for accessibility
-	it('has aria-live for screen reader updates', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		render(Countdown, {
-			props: { targetDate: futureDate }
-		});
-
-		const timer = screen.getByRole('timer');
-		expect(timer.getAttribute('aria-live')).toBe('polite');
-	});
-
-	// Test that different date input formats work
-	it('accepts Date object as targetDate', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate }
-		});
-
-		expect(container.querySelector('.countdown')).toBeInTheDocument();
-	});
-
-	it('accepts ISO string as targetDate', () => {
-		const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureDate.toISOString() }
-		});
-
-		expect(container.querySelector('.countdown')).toBeInTheDocument();
-	});
-
-	it('accepts timestamp number as targetDate', () => {
-		const futureTimestamp = Date.now() + 24 * 60 * 60 * 1000;
-
-		const { container } = render(Countdown, {
-			props: { targetDate: futureTimestamp }
-		});
-
-		expect(container.querySelector('.countdown')).toBeInTheDocument();
+	it('makes a mistake in the date easy to see', () => {
+		const ondone = vi.fn();
+		render(Countdown, { to: 'next Tuesday, probably', children, ondone });
+		wait(1);
+		expect(numbers()).toEqual([NaN, NaN, NaN, NaN]);
+		expect(screen.queryByText('Toast!')).toBeNull();
+		expect(ondone).not.toHaveBeenCalled();
 	});
 });

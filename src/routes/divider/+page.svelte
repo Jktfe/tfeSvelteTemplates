@@ -5,15 +5,6 @@
 
 	const shell = catalogShellPropsForSlug('/divider')!;
 
-	const usageSnippet = `<script>
-  import Divider from '$lib/components/Divider.svelte';
-</${'script'}>
-
-<Divider />
-<Divider label="OR" />
-<Divider label="Recently active" labelPosition="left" />
-<Divider thickness="thick" lineStyle="dashed" colour="#146ef5" />
-<Divider orientation="vertical" />`;
 
 	const codeExplanation =
 		'Divider is a structural separator. With no label it renders a native <hr> for free role="separator". With a label it becomes a div[role="separator"] flanked by two lines, and switches to a vertical bar with aria-orientation when orientation="vertical".';
@@ -29,7 +20,6 @@
 
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
 	{codeExplanation}
 	tags={['Svelte 5', 'Layout', 'A11y', 'Zero deps']}
 >

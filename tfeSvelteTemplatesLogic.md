@@ -44,7 +44,7 @@ CREATE TABLE testimonials (
 );
 ```
 
-**Used by**: Marquee.svelte, MarqueeDraggable.svelte
+**Used by**: Marquee.svelte
 
 #### `expanding_cards` (ExpandingCard component)
 ```sql
@@ -112,27 +112,6 @@ CREATE TABLE employees (
 ```
 
 **Used by**: DataGridBasic.svelte, DataGridAdvanced.svelte
-
-#### `sankey_nodes` and `sankey_links` (ExpandableSankey component)
-```sql
-CREATE TABLE sankey_nodes (
-  id VARCHAR(100) PRIMARY KEY,
-  label VARCHAR(255) NOT NULL,
-  color VARCHAR(7),
-  expandable BOOLEAN DEFAULT FALSE,
-  parent VARCHAR(100),
-  category VARCHAR(50)
-);
-
-CREATE TABLE sankey_links (
-  source VARCHAR(100) NOT NULL,
-  target VARCHAR(100) NOT NULL,
-  value DECIMAL(10, 2) NOT NULL,
-  category VARCHAR(50)
-);
-```
-
-**Used by**: ExpandableSankey.svelte
 
 ---
 

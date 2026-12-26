@@ -1,33 +1,50 @@
 <!--
-	AuthStatus Component
+  ============================================================
+  AuthStatus — Better Auth Configuration Badge
+  ============================================================
+  WHAT — A pill badge that shows whether Better Auth is configured
+  ("Auth Enabled") or the app is running without it ("Auth Offline").
 
-	Visual indicator for Better Auth configuration status.
-	Follows the DatabaseStatus component pattern for consistency.
+  WHY — Follows the DatabaseStatus component pattern for consistency, so
+  demo pages can be honest about which optional services are live.
 
-	Features:
-	- Clear visual distinction between configured and demo mode
-	- Emoji icons for quick recognition (🔐 configured, 🔓 demo)
-	- Semantic colour coding (green for configured, grey for demo)
-	- Accessible with ARIA live region for status updates
-	- Reduced motion support
-	- Zero dependencies
+  FEATURES
+  - Clear visual distinction between configured and demo mode
+  - A drawn padlock: shut when configured, open when offline
+  - Ink on paper, with a green or grey edge
+  - Hover tooltip explaining which env vars enable auth
 
-	Usage:
-		<AuthStatus isConfigured={data.isConfigured} />
+  ACCESSIBILITY
+  - Accessible with ARIA live region for status updates
+    (role="status", aria-live="polite")
+  - Icon is aria-hidden; the text label carries the meaning
+  - Reduced motion support
 
-	Props:
-	- isConfigured: boolean - Whether Better Auth is configured
-	- class: string - Additional CSS classes (optional)
+  DEPENDENCIES — Zero. The props type is declared at the top of this file (AuthStatusProps), so the file needs nothing else.
 
-	@component
+  PERFORMANCE — Three derived strings; negligible.
+
+  USAGE
+      <AuthStatus isConfigured={data.isConfigured} />
+
+  PROPS
+  | Prop         | Type    | Default  | Description |
+  |--------------|---------|----------|-------------|
+  | isConfigured | boolean | required | Whether Better Auth is configured |
+  | class        | string  | ''       | Additional CSS classes (optional) |
+  ============================================================
 -->
 <script lang="ts">
-	import type { AuthStatusProps } from '$lib/types';
+	// The prop shapes live here, next to the component, so a reader who copies this
+	// one file has everything they need. The site's own pages import them from here too.
+	export interface AuthStatusProps {
+		isConfigured: boolean;
+		class?: string;
+	}
 
 	let { isConfigured, class: className = '' }: AuthStatusProps = $props();
 
 	const status = $derived(isConfigured ? 'configured' : 'demo-mode');
-	const icon = $derived(isConfigured ? '🔐' : '🔓');
 	const label = $derived(isConfigured ? 'Auth Enabled' : 'Auth Offline');
 	const description = $derived(
 		isConfigured
@@ -42,12 +59,19 @@
 	aria-live="polite"
 	title={description}
 >
-	<span class="status-icon" aria-hidden="true">{icon}</span>
+	<span class="status-icon" aria-hidden="true">
+		<svg viewBox="0 0 16 16" data-mark={isConfigured ? 'locked' : 'open'}>
+			<rect x="3.5" y="7" width="9" height="7" rx="1.5" />
+			<path d={isConfigured ? 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2' : 'M5.5 7V4.2a2.5 2.5 0 0 1 5 0'} />
+			<path d="M8 10v1.5" />
+		</svg>
+	</span>
 	<span class="status-label">{label}</span>
 </div>
 
 <style>
 	.auth-status {
+		color-scheme: light dark;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -60,21 +84,37 @@
 		cursor: help;
 	}
 
+	:global([data-theme='light']) .auth-status { color-scheme: light; }
+	:global([data-theme='dark']) .auth-status { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .auth-status { color-scheme: light; }
+
+	.auth-status {
+		background: light-dark(#fbf7ee, #10151f);
+		color: light-dark(#10151f, #f4f1ea);
+	}
+
 	.auth-status.configured {
-		background: #f0fdf4;
-		border-color: #86efac;
-		color: #166534;
+		border-color: light-dark(#2f6b45, #7fb894);
 	}
 
 	.auth-status.demo-mode {
-		background: #f3f4f6;
-		border-color: #d1d5db;
-		color: #6b7280;
+		border-color: light-dark(#8b8679, #8a93a6);
 	}
 
 	.status-icon {
-		font-size: 1rem;
-		line-height: 1;
+		display: flex;
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.status-icon svg {
+		width: 100%;
+		height: 100%;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.status-label {
@@ -87,14 +127,6 @@
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 	}
 
-	.auth-status.configured:hover {
-		background: #dcfce7;
-	}
-
-	.auth-status.demo-mode:hover {
-		background: #e5e7eb;
-	}
-
 	/* Responsive */
 	@media (max-width: 640px) {
 		.auth-status {
@@ -103,7 +135,8 @@
 		}
 
 		.status-icon {
-			font-size: 0.875rem;
+			width: 0.875rem;
+			height: 0.875rem;
 		}
 	}
 
@@ -115,30 +148,6 @@
 
 		.auth-status:hover {
 			transform: none;
-		}
-	}
-
-	/* Dark mode: keep semantic colour cues, dial brightness down so the pill
-	 * sits comfortably on the dark navbar/page chrome instead of glaring. */
-	@media (prefers-color-scheme: dark) {
-		.auth-status.configured {
-			background: rgba(34, 197, 94, 0.16);
-			border-color: rgba(134, 239, 172, 0.4);
-			color: #86efac;
-		}
-
-		.auth-status.demo-mode {
-			background: rgba(148, 163, 184, 0.12);
-			border-color: rgba(148, 163, 184, 0.3);
-			color: #cbd5e1;
-		}
-
-		.auth-status.configured:hover {
-			background: rgba(34, 197, 94, 0.24);
-		}
-
-		.auth-status.demo-mode:hover {
-			background: rgba(148, 163, 184, 0.2);
 		}
 	}
 </style>

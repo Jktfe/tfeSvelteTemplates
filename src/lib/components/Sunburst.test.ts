@@ -81,6 +81,24 @@ describe('Sunburst', () => {
 		expect(container).toBeTruthy();
 	});
 
+	it('keeps two same-named siblings apart when the data has no ids', () => {
+		// Without ids the component derives them from the path of names, so two
+		// siblings called the same thing must still get different ones.
+		const { container } = render(Sunburst, {
+			props: {
+				data: {
+						name: 'root',
+						children: [
+							{ name: 'twin', value: 1 },
+							{ name: 'twin', value: 2 },
+							{ name: 'twin', children: [{ name: 'leaf', value: 3 }] }
+						]
+				}
+			}
+		});
+		expect(container.querySelectorAll('svg path').length).toBeGreaterThanOrEqual(4);
+	});
+
 	// Should have container with correct class
 	it('has container element', () => {
 		const { container } = render(Sunburst, {
@@ -242,7 +260,7 @@ describe('Sunburst', () => {
 		const { container } = render(Sunburst, {
 			props: { data: sampleData }
 		});
-		const tooltip = container.querySelector('.tooltip');
+		const tooltip = container.querySelector('.tfe-sunburst-tip');
 		expect(tooltip).not.toBeInTheDocument();
 	});
 
@@ -309,4 +327,21 @@ describe('Sunburst', () => {
 		const labelsGroup = container.querySelector('.labels[aria-hidden="true"]');
 		expect(labelsGroup).toBeInTheDocument();
 	});
+});
+
+it('uses two half arcs per edge when one segment fills the ring', () => {
+	const data = { name: 'Root', children: [{ name: 'Only', value: 5 }, { name: 'None', value: 0 }] };
+	const { container } = render(Sunburst, { props: { data } });
+	const paths = container.querySelectorAll('path.arc');
+	expect(paths).toHaveLength(1);
+	expect(paths[0].getAttribute('d')?.match(/A/g)).toHaveLength(4);
+});
+
+it('skips empty rings and recalculates totals when data changes', async () => {
+	const { container, rerender } = render(Sunburst, {
+		props: { data: { name: 'Root', children: [{ name: 'Leaf', value: 0 }] } }
+	});
+	expect(container.querySelectorAll('path.arc')).toHaveLength(0);
+	await rerender({ data: { name: 'Root', children: [{ name: 'Leaf', value: 3 }] } });
+	expect(container.querySelector('path.arc')).toHaveAttribute('aria-label', 'Leaf: 3');
 });

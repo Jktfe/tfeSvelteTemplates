@@ -1,289 +1,386 @@
 <!--
-  ============================================================
-  ToastNotification - Accessible Global Alerts
-  ============================================================
+  ToastNotification — small messages in the corner of the screen, such as "Saved".
 
-  🎯 WHAT IT DOES
-  A notification system that displays temporary, non-blocking alerts (toasts)
-  at the edges of the screen. Supports multiple severities, auto-dismiss,
-  and keyboard/screen-reader accessibility.
+  Put it on your page once, in your root layout. Then send a message from anywhere:
 
-  ✨ FEATURES
-  • Stackable notifications with multiple positions
-  • Auto-dismiss with configurable duration
-  • Visual severities: success, error, warning, info
-  • Svelte 5 runes for reactive list management
-  • Smooth layout transitions (Pure CSS)
-  • ARIA-live support for screen readers
+    <script lang="ts">
+      import ToastNotification, { toast } from '#lib/components/ToastNotification.svelte';
+    </script>
 
-  ♿ ACCESSIBILITY
-  • ARIA: role="status" and aria-live="polite" for non-critical alerts
-  • ARIA: role="alert" and aria-live="assertive" for error alerts
-  • Keyboard: Escape to dismiss, Tab to action buttons
-  • Motion: Respects prefers-reduced-motion
+    <ToastNotification />
+    <button onclick={() => toast('Saved', { kind: 'success' })}>Save</button>
 
-  📦 DEPENDENCIES
-  Zero external dependencies (Pure CSS + Svelte 5)
-
-  ⚡ PERFORMANCE
-  • Efficient list reconciliation with Svelte 5 each-blocks
-  • Minimal DOM footprint
-
-  🎨 USAGE
-  (See ToastNotification.md for full usage examples)
-  - Add <ToastNotification /> to your root layout.
-  - Call addToast({ message: "..." }) from any component.
-
-  📋 PROPS
-  | Prop | Type | Default | Description |
-  |------|------|---------|-------------|
-  | position | ToastPosition | 'top-right' | Screen location |
-  | maxVisible | number | 5 | Max toasts shown simultaneously |
-  | class | string | '' | Container CSS classes |
-
-  ============================================================
+  They wait while someone's reading them. Errors, and anything with a button, stay until they're closed.
+  No dependencies beyond Svelte 5. ToastNotification.md has the rest.
 -->
+<script lang="ts" module>
+	import { untrack } from 'svelte';
 
-<script lang="ts">
-	import type { ToastNotificationProps } from '$lib/types';
-	import { toastState, dismissToast } from '$lib/toast.svelte';
-	import { fade, fly } from 'svelte/transition';
+	export interface ToastOptions {
+		/** Its colour and icon. An error also interrupts a screen reader. */
+		kind?: 'info' | 'success' | 'warning' | 'error';
+		/** A button, such as Undo. */
+		action?: { label: string; onclick: () => void };
+		/** How long it stays: 5, or more if there's a lot to read. 0 means until somebody closes it. */
+		seconds?: number;
+	}
 
-	let {
-		position = 'top-right',
-		maxVisible = 5,
-		offsetY = '1rem',
-		offsetX = '1rem',
-		class: className = ''
-	}: ToastNotificationProps = $props();
+	export interface ToastNotificationProps {
+		position?: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+	}
 
-	// Limit the displayed toasts to maxVisible
-	let displayedToasts = $derived(toastState.stack.slice(-maxVisible));
+	interface Toast extends ToastOptions {
+		id: number;
+		message: string;
+		remove: () => void;
+	}
 
-	// SVG icon paths for consistent rendering across platforms.
-	const severityIcons: Record<string, string> = {
-		success: 'M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
-		error: 'M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z',
-		warning:
-			'M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z',
-		info: 'm11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z'
-	};
+	let toasts = $state.raw<Toast[]>([]);
+	let sent = 0;
 
-	$effect(() => {
-		function handleKeydown(e: KeyboardEvent) {
-			if (e.key !== 'Escape' || displayedToasts.length === 0) return;
-
-			const latestToast = displayedToasts[displayedToasts.length - 1];
-			if (latestToast.dismissible) {
-				dismissToast(latestToast.id);
-			}
+	/** Shows a message. It gives you back a function that takes it away. */
+	export function toast(message: string, { kind = 'info', action, seconds }: ToastOptions = {}) {
+		seconds ??= kind === 'error' || action ? 0 : Math.max(5, message.length / 12);
+		const id = sent++;
+		const remove = () => {
+			toasts = toasts.filter((other) => other.id !== id);
+		};
+		// Everybody shares one server, so a message sent there would be shown to all of them.
+		if (typeof document !== 'undefined') {
+			// untrack, so you can send one from inside an $effect.
+			untrack(() => (toasts = [...toasts, { id, message, kind, action, seconds, remove }]));
 		}
-
-		window.addEventListener('keydown', handleKeydown);
-		return () => window.removeEventListener('keydown', handleKeydown);
-	});
+		return remove;
+	}
 </script>
 
-<div
-	class="toast-container {position} {className}"
-	style:--toast-offset-y={offsetY}
-	style:--toast-offset-x={offsetX}
-	aria-live="polite"
-	aria-label="Notifications"
-	role="status"
->
-	{#each displayedToasts as toast (toast.id)}
-		<div
-			class="toast-item {toast.severity}"
-			in:fly={{ y: position.startsWith('top') ? -20 : 20, duration: 300 }}
-			out:fade={{ duration: 200 }}
-			role={toast.severity === 'error' ? 'alert' : 'status'}
-			aria-live={toast.severity === 'error' ? 'assertive' : 'polite'}
-		>
-			<div class="toast-icon" aria-hidden="true">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-					<path stroke-linecap="round" stroke-linejoin="round" d={severityIcons[toast.severity]} />
-				</svg>
-			</div>
-			
-			<div class="toast-content">
-				<p class="toast-message">{toast.message}</p>
-				{#if toast.action && toast.action.label}
-					<button 
-						type="button"
-						class="toast-action" 
-						onclick={() => { toast.action.onclick(); dismissToast(toast.id); }}
-					>
-						{toast.action.label}
-					</button>
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { flip } from 'svelte/animate';
+	import { prefersReducedMotion } from 'svelte/motion';
+
+	let { position = 'top-right' }: ToastNotificationProps = $props();
+
+	let home: HTMLElement;
+	let box: HTMLElement;
+
+	/** The messages on the page. A new one may have to wait a moment to get here. */
+	let ready = $state.raw<Toast[]>([]);
+	let showAll = $state(false);
+
+	// Two that wait for you, and two that leave by themselves. So neither kind can keep the other off the screen.
+	// Errors go last, as the first ones are folded away when there are too many.
+	const waiting = $derived(ready.filter((toast) => !toast.seconds).sort((a, b) => +(a.kind === 'error') - +(b.kind === 'error')));
+	const folded = $derived(showAll ? 0 : Math.max(0, waiting.length - 2));
+	const shown = $derived([...waiting.slice(folded), ...ready.filter((toast) => toast.seconds).slice(0, 2)]);
+
+	$effect(() => {
+		const latest = toasts;
+		if (latest.length) moveToTop();
+		const timer = setTimeout(() => {
+			ready = latest;
+			if (waiting.length <= 2) showAll = false;
+		}, settled - performance.now());
+		return () => clearTimeout(timer);
+	});
+
+	/** Screen readers only read out what's added to a box they already know. So after a move, give them a moment. */
+	let settled = 0;
+
+	/** An open dialog covers everything outside it, and switches it off. So we move into the dialog. */
+	function moveToTop() {
+		if (!box.showPopover) return; // An older browser.
+		// The dialog on top covers the whole screen, so it's the one in the corner.
+		const place = document.elementFromPoint(1, 1)?.closest('dialog:modal') ?? home;
+		if (box.parentElement === place) return;
+		place.append(box);
+		box.showPopover();
+		watcher?.disconnect();
+		if (place !== home) watcher?.observe(document, { childList: true, subtree: true });
+		settled = performance.now() + 100;
+	}
+
+	/** If the page removes the dialog we're in, we have to get out again. */
+	let watcher: MutationObserver | undefined;
+
+	onMount(() => {
+		watcher = new MutationObserver(() => box.isConnected || moveToTop());
+		box.showPopover?.();
+		away = document.hidden;
+		return () => {
+			watcher?.disconnect();
+			box.parentElement?.removeChild(box); // It may be in somebody's dialog.
+		};
+	});
+
+	const moveIfNeeded = () => ready.length && moveToTop();
+
+	let pointing = $state(false);
+	let focused = $state(false);
+	let away = $state(false);
+
+	/** Takes a message away when its time's up. Time stands still while someone's reading, or looking at another tab. */
+	const clock = (toast: Toast) => (element: HTMLElement) => {
+		if (!toast.seconds) return;
+		// An animation of nothing is a timer that can pause. CSS on your page can't change it.
+		const length = toast.seconds * 1000;
+		const timer = element.animate(null, length);
+		timer.onfinish = toast.remove;
+		$effect(() => {
+			if (pointing || focused || away) return timer.pause();
+			// It mustn't vanish the moment they look away, so there are always 2 seconds left.
+			timer.currentTime = Math.min(Number(timer.currentTime), Math.max(0, length - 2000));
+			timer.play();
+		});
+		return () => timer.cancel();
+	};
+
+	// When the message with the keyboard on it goes, move to the next one, or back to where they were.
+	let cameFrom: HTMLElement | null = null;
+	$effect.pre(() => {
+		if (!shown.length) pointing = false;
+		if (!box?.contains(document.activeElement)) return;
+		tick().then(() => {
+			if (document.activeElement === document.body) (box.querySelector<HTMLElement>('.tfe-toast-close') ?? cameFrom)?.focus();
+			focused = box.contains(document.activeElement);
+		});
+	});
+
+	/** That moves the keyboard, so holding Enter would press whatever comes next. */
+	let enterBeganInside = false;
+	function ignoreHeldEnter(event: KeyboardEvent) {
+		if (event.key !== 'Enter') return;
+		const inside = event.composedPath().includes(box);
+		if (!event.repeat) enterBeganInside = inside;
+		else if (inside || enterBeganInside) event.preventDefault();
+	}
+
+	/**
+	 * Lots of dialogs shut when you press outside them. We're inside theirs, but not where they'd expect, so we keep our presses to ourselves.
+	 * Svelte listens for onclick further up the page, where these no longer arrive. That's why our buttons use onclickcapture.
+	 */
+	function keepPresses(element: HTMLElement) {
+		for (const type of ['pointerdown', 'mousedown', 'click']) {
+			element.addEventListener(type, (event) => event.stopPropagation());
+		}
+	}
+
+	const icons = {
+		info: 'M12 11v6M12 7v.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+		success: 'm8 12 3 3 5-6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+		warning: 'M12 9v5M12 17v.01M12 3 2 20h20Z',
+		error: 'm9 9 6 6M15 9l-6 6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'
+	};
+</script>
+
+<svelte:window onkeydown={ignoreHeldEnter} />
+<svelte:document
+	onfocusin={moveIfNeeded}
+	ontogglecapture={moveIfNeeded}
+	onclosecapture={moveToTop}
+	onvisibilitychange={() => (away = document.hidden)}
+/>
+
+{#snippet list(toasts: Toast[])}
+	{#each toasts as toast (toast.id)}
+		<div class="toast-item {toast.kind}" animate:flip={{ duration: prefersReducedMotion.current ? 0 : 200 }} {@attach clock(toast)}>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[toast.kind ?? 'info']} /></svg>
+			<div class="words">
+				<p>{toast.message}</p>
+				{#if toast.action}
+					<button type="button" class="action" onclickcapture={() => (toast.action?.onclick(), toast.remove())}>{toast.action.label}</button>
 				{/if}
 			</div>
-
-			{#if toast.dismissible}
-				<button
-					type="button"
-					class="toast-close"
-					onclick={() => dismissToast(toast.id)}
-					aria-label="Dismiss notification"
-				>
-					&times;
-				</button>
-			{/if}
+			<button type="button" class="tfe-toast-close" aria-label="Close" onclickcapture={toast.remove}>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+			</button>
 		</div>
 	{/each}
+{/snippet}
+
+<!-- This part stays where you put it. The box inside it is the part that moves. -->
+<div bind:this={home} class="home">
+	<div
+		bind:this={box}
+		class="toasts {position}"
+		popover="manual"
+		role="region"
+		aria-label="Messages"
+		{@attach keepPresses}
+		onpointerenter={() => (pointing = true)}
+		onpointerleave={() => (pointing = false)}
+		onfocusin={(event) => {
+			focused = true;
+			const from = event.relatedTarget as HTMLElement | null;
+			if (from && !box.contains(from)) cameFrom = from;
+		}}
+		onfocusout={(event) => (focused = box.contains(event.relatedTarget as Node | null))}
+	>
+		<!-- These two are always here, even when they're empty, so screen readers know to listen to them. -->
+		<div role="alert" aria-atomic="false">{@render list(shown.filter((toast) => toast.kind === 'error'))}</div>
+		<div role="status" aria-atomic="false">
+			{@render list(shown.filter((toast) => toast.kind !== 'error'))}
+			{#if folded}
+				<button type="button" class="more" onclickcapture={() => (showAll = true)}>and {folded} more</button>
+			{/if}
+		</div>
+	</div>
 </div>
 
 <style>
-	/* [CR] ============================================================ */
-	/* [CR] CONTAINER */
-	/* [CR] ============================================================ */
-
-	.toast-container {
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.home {
+		display: contents;
+	}
+	.toasts {
+		color-scheme: light dark;
+		--paper: light-dark(white, #1f2937);
+		--ink: light-dark(#1a202c, #f3f4f6);
 		position: fixed;
-		z-index: 9999;
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		pointer-events: none; /* [NTL] Don't block interaction with elements beneath the container */
-		max-width: calc(100% - 2rem);
-		width: 400px;
+		z-index: 9999; /* For older browsers, which can't put it on top of everything. */
+		inset: auto;
+		box-sizing: border-box;
+		width: min(26rem, 100% - 2 * var(--toast-gap, 1rem) + 1rem);
+		max-height: calc(100% - 2 * var(--toast-gap, 1rem) + 1rem);
+		margin: -0.5rem; /* With the padding, this is room for shadows. */
+		padding: 0.5rem;
+		overflow: auto;
+		border: 0;
+		background: none;
+		pointer-events: none; /* The gaps between messages mustn't stop anybody pressing the page. */
+	}
+	:global([data-theme='light']) .toasts {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .toasts {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .toasts {
+		color-scheme: light;
 	}
 
-	/* [NTL] Edge offsets are CSS variables so consumers can clear sticky navbars. */
-	.top-right { top: var(--toast-offset-y, 1rem); right: var(--toast-offset-x, 1rem); }
-	.top-left { top: var(--toast-offset-y, 1rem); left: var(--toast-offset-x, 1rem); }
-	.bottom-right { bottom: var(--toast-offset-y, 1rem); right: var(--toast-offset-x, 1rem); flex-direction: column-reverse; }
-	.bottom-left { bottom: var(--toast-offset-y, 1rem); left: var(--toast-offset-x, 1rem); flex-direction: column-reverse; }
+	.top-right,
+	.top-left {
+		top: var(--toast-gap, 1rem);
+	}
+	.bottom-right,
+	.bottom-left {
+		bottom: var(--toast-gap, 1rem);
+	}
+	.top-right,
+	.bottom-right {
+		right: var(--toast-gap, 1rem);
+	}
+	.top-left,
+	.bottom-left {
+		left: var(--toast-gap, 1rem);
+	}
 
-	/* [CR] ============================================================ */
-	/* [CR] TOAST ITEM */
-	/* [CR] ============================================================ */
-
-	.toast-item {
-		pointer-events: auto; /* [NTL] Re-enable interaction for the toast itself */
-		display: flex;
-		align-items: flex-start;
-		gap: 0.75rem;
-		padding: 1rem;
+	.toast-item,
+	.more {
+		box-sizing: border-box;
+		margin-bottom: 0.5rem;
+		border: 1px solid light-dark(#0000001f, #ffffff2e);
 		border-radius: 0.75rem;
-		background: white;
-		border: 1px solid rgba(0, 0, 0, 0.1);
-		box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-		color: #1a202c;
-		overflow: hidden;
-		position: relative;
+		background: var(--paper);
+		color: var(--ink);
+		box-shadow: 0 0.25rem 0.75rem #0000001f;
+		pointer-events: auto;
 	}
-
-	.toast-icon {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex-shrink: 0;
-		margin-top: 0.125rem;
-	}
-
-	.toast-icon svg {
-		width: 100%;
-		height: 100%;
-		display: block;
-	}
-
-	.toast-content {
-		flex-grow: 1;
+	.toast-item {
 		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.25rem 0.25rem 0.25rem 1rem;
+		border-inline-start: 4px solid var(--kind);
 	}
 
-	.toast-message {
+	.info {
+		--kind: light-dark(#175dcc, #80b8ff);
+	}
+	.success {
+		--kind: light-dark(#047857, #34d399);
+	}
+	.warning {
+		--kind: light-dark(#92400e, #fbbf24);
+	}
+	.error {
+		--kind: light-dark(#b91c1c, #fca5a5);
+	}
+
+	.words {
+		display: flex;
+		flex: 1;
+		flex-wrap: wrap; /* On a phone, the button goes underneath. */
+		align-items: center;
+		min-width: 0;
+	}
+	p {
+		flex: 1 1 10rem;
+		min-width: 0;
 		margin: 0;
-		font-size: 0.875rem;
-		font-weight: 500;
+		padding: 0.5rem 0;
+		overflow-wrap: anywhere;
+		font-size: 0.9375rem;
 		line-height: 1.4;
 	}
 
-	/* [CR] ============================================================ */
-	/* [CR] SEVERITY STYLES */
-	/* [CR] ============================================================ */
+	svg {
+		flex: none;
+		width: 1.25rem;
+		height: 1.25rem;
+		fill: none;
+		stroke: var(--kind);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
 
-	.success { border-left: 4px solid #10b981; }
-	.error { border-left: 4px solid #ef4444; }
-	.warning { border-left: 4px solid #f59e0b; }
-	.info { border-left: 4px solid #3b82f6; }
-
-	.success .toast-icon { color: #10b981; }
-	.error .toast-icon { color: #ef4444; }
-	.warning .toast-icon { color: #f59e0b; }
-	.info .toast-icon { color: #3b82f6; }
-
-	/* [CR] ============================================================ */
-	/* [CR] BUTTONS */
-	/* [CR] ============================================================ */
-
-	.toast-action {
-		align-self: flex-start;
-		font-family: inherit;
-		font-size: 0.75rem;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: #3b82f6;
+	button {
+		min-width: 2.75rem; /* Big enough for a thumb. */
+		min-height: 2.75rem;
+		padding: 0 0.75rem;
+		border: 0;
+		border-radius: 0.5rem;
 		background: none;
-		border: none;
+		color: inherit;
+		font: inherit;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.tfe-toast-close {
+		display: grid;
+		place-items: center;
 		padding: 0;
-		cursor: pointer;
 	}
-
-	.toast-action:hover {
+	.tfe-toast-close svg {
+		stroke: currentColor;
+	}
+	.action {
+		margin-inline-start: -0.75rem; /* So its words line up with the message above. */
 		text-decoration: underline;
+		text-underline-offset: 0.2em;
 	}
-
-	.toast-close {
-		font-family: inherit;
-		background: none;
-		border: none;
-		color: #9ca3af;
-		font-size: 1.25rem;
-		line-height: 1;
-		cursor: pointer;
-		padding: 0.25rem;
-		margin: -0.25rem -0.25rem 0 0;
-		border-radius: 0.25rem;
-		transition: background 0.2s;
+	button:focus-visible {
+		outline: 2px solid currentColor;
+		outline-offset: -4px;
 	}
-
-	.toast-close:hover {
-		background: #f3f4f6;
-		color: #4b5563;
-	}
-
-	.toast-action:focus-visible,
-	.toast-close:focus-visible {
-		outline: 2px solid #3b82f6;
-		outline-offset: 2px;
-	}
-
-	/* [CR] ============================================================ */
-	/* [CR] DARK MODE */
-	/* [CR] ============================================================ */
-
-	@media (prefers-color-scheme: dark) {
-		.toast-item {
-			background: #1f2937;
-			border-color: rgba(255, 255, 255, 0.1);
-			color: #f3f4f6;
-		}
-		.toast-close:hover {
-			background: #374151;
+	@media (hover: hover) {
+		button:hover {
+			background: light-dark(#f3f4f6, #374151);
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
+	@media (prefers-reduced-motion: no-preference) {
 		.toast-item {
-			transition: none !important;
-			animation: none !important;
+			animation: arrive 0.3s ease-out;
+		}
+	}
+	@keyframes arrive {
+		from {
+			opacity: 0;
+			scale: 0.9;
 		}
 	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.04.26 -->

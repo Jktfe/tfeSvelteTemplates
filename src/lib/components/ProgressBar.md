@@ -1,188 +1,140 @@
-# ProgressBar — Technical Logic Explainer
+# ProgressBar
 
 ## What Does It Do? (Plain English)
 
-ProgressBar is a horizontal bar that fills from left to right to show how much of a task is done. Pass a number from 0 to 100 and the fill animates smoothly to that percentage. Pass `null` and the bar switches into an indeterminate mode where a soft stripe slides across to communicate "still working — no estimate yet". You get sizes, colour variants, an optional value label, and a custom formatter — but underneath it's a single semantic `<progress>` element styled by a sibling `<div>`.
+It shows how much of something is done: a name, a number, and a bar that fills up.
 
-Think of it as a fuel gauge that screen readers can announce out loud.
+**Which one do you need?**
+
+- **ProgressBar:** something is being done, and you know how much is left. An upload, say.
+- **Spinner:** you've no idea how long it'll be.
+- **Stepper:** the stages have names, and people do them one at a time.
+- **ScrollProgressBar:** how far down the page somebody has read.
+- **The browser's own `<meter>`:** how full something is, such as a disk. It isn't going anywhere, so it isn't progress.
+
+**Think of it like:** the picture of a plane on the screen in front of your seat. It doesn't get you there any sooner, but you'd miss it.
 
 ## How It Works (Pseudo-Code)
 
 ```
-props:
-  value      = number | null                  // null = indeterminate
-  max        = number (default 100)
-  size       = 'sm' | 'md' | 'lg'             // bar height
-  variant    = 'default' | 'success' | 'warning' | 'danger'
-  showValue  = 'above' | 'inline' | 'none'
-  format     = (v, m) => string               // optional custom formatter
-  ariaLabel  = string                         // default 'Progress'
+work out how much is done, from 0 to 1
 
-derive:
-  isIndeterminate = value === null            // ! null, not 0
-  safeValue       = isIndeterminate ? 0 : clamp(value, 0, max)
-  percent         = isIndeterminate ? 0 : (safeValue / max) * 100
-  isComplete      = !isIndeterminate && safeValue >= max
-  labelText       = isIndeterminate
-                      ? ''
-                      : format ? format(safeValue, max)
-                              : `${round(percent)}%`
-
-render <div class="pb pb-{size} pb-{variant}">
-  if showValue == 'above': render label row above
-  <div class="pb-row">
-    <div class="pb-track">
-      <progress class="pb-native"   ← visually hidden but in the AT tree
-                value={isIndeterminate ? undefined : safeValue}
-                max
-                aria-label={ariaLabel} />
-      <div class="pb-fill"          ← visual bar (a styled sibling)
-           style:width={isIndeterminate ? undefined : percent%}
-           aria-hidden="true"></div>
-    </div>
-    if showValue == 'inline': render label tail
-  </div>
-</div>
+if we know:
+  write the number, in your words or as a percentage
+  fill that much of the bar
+if we don't:
+  leave the number out
+  let a short piece drift from side to side
 ```
 
-## The Core Concept: Native `<progress>` For ARIA, Styled `<div>` For Looks
+## The Bar Is the Browser's Own
 
-Native `<progress>` is the right semantic element for progress: screen readers announce "X percent" without us writing a single ARIA attribute. The problem is that styling native `<progress>` is a cross-browser nightmare — every browser exposes a different shadow DOM (Firefox, Chromium, Safari, and they're each different), and the visual treatment we want (rounded corners, gradient fills, animated stripes) cannot be achieved consistently.
+Every browser has a `<progress>`, and screen readers already know what it is. They all draw it differently, so we hide the browser's drawing and give the bar a background instead. The full part is a picture of one flat colour, made as wide as we've got. When the number changes, that picture slides to its new width.
 
-ProgressBar's solution is to use both elements at once:
+The name is a real `<label>`, and screen readers are given your words, such as "7 of 12 pieces", along with the bar.
 
-1. A real `<progress>` is in the DOM, **visually hidden** with the `clip` pattern but kept in the accessibility tree. It carries `value`, `max`, and `aria-label`. Screen readers see it and announce it.
-2. A styled `<div class="pb-fill">` sits next to it. It's `aria-hidden="true"`. This is what users *see*. We can do anything to it: gradient, transition, indeterminate stripe, success-coloured pulse on completion.
+## When You Don't Know Yet
 
-This split gives us best of both: native semantics for AT, full design control for the visible bar. There's no fighting the user agent, no `::-webkit-progress-bar` hacks, no Firefox-specific overrides.
+Use `value={null}`. The name stays, the number goes, and the bar drifts. It's common at the start of an upload, before the browser knows how big the file is:
 
-```
-DOM:
-  <progress class="pb-native"  hidden visually, present for AT />
-  <div      class="pb-fill"    visible, aria-hidden />
+```svelte
+<script lang="ts">
+	import ProgressBar from '#lib/components/ProgressBar.svelte';
 
-User experience:    sees the styled div
-Screen reader:      reads the <progress> element
-```
+	let sent = $state<number | null>(null);
+	let size = $state(0);
+	let arrived = $state(false);
 
-## The `value === null` Convention For Indeterminate
+	function send(file: File) {
+		const request = new XMLHttpRequest();
+		request.upload.onprogress = (event) => {
+			sent = event.loaded;
+			size = event.total; // This is 0 if the browser can't tell, and then the bar drifts.
+		};
+		request.onload = () => (arrived = request.status === 200);
+		request.open('POST', '/upload');
+		request.send(file);
+	}
+</script>
 
-A common bug in progress components: passing `0` accidentally trips into indeterminate mode. ProgressBar avoids that by reserving `null` (not `undefined`, not `0`) as the explicit indeterminate trigger.
-
-```
-isIndeterminate = value === null
-```
-
-`value: 0` is a *valid determinate state* — "0% done". `value: null` is "I don't know how far along we are". TypeScript enforces this in the prop type: `number | null`.
-
-## CSS Animation Strategy
-
-**Determinate fill:** the `.pb-fill` has `transition: width 0.3s ease`. As `value` changes, `width` animates smoothly. The colour comes from the variant class (`pb-success`, `pb-warning`, etc.). When `value` reaches `max`, the `pb-complete` class swaps the colour to green — a quiet acknowledgement of completion without a celebration animation.
-
-**Indeterminate stripe:** the fill is given a fixed 50% width and a horizontal gradient from transparent through the variant colour to transparent. A keyframe animation slides the entire fill from `translateX(-100%)` to `translateX(200%)`:
-
-```css
-@keyframes pb-slide {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(200%); }
-}
+<ProgressBar label="Sending your photo" value={sent} max={size} />
 ```
 
-The track has `overflow: hidden`, so the gradient appears to enter from the left, sweep across, and disappear out the right — a clean "still working" signal.
+## Saying It's Finished
 
-**Reduced motion:** `prefers-reduced-motion: reduce` removes both transitions. For indeterminate, the animation is replaced with a static half-opacity full-width fill. The user still sees the bar; it just doesn't move.
+Only your page knows what "finished" means, so that's yours to say. Put it in something with `role="status"`, and screen readers will read it out. It has to be on the page before the words arrive. For the upload above, that's when the server answers, not when the bar is full:
 
-```css
-@media (prefers-reduced-motion: reduce) {
-  .pb-fill { transition: none; }
-  .pb-indeterminate .pb-fill {
-    animation: none;
-    width: 100%;
-    opacity: 0.5;
-  }
-}
+```svelte
+<ProgressBar label="Sending your photo" value={sent} max={size} />
+<p role="status">{arrived ? 'Your photo’s arrived.' : ''}</p>
 ```
 
-## Performance
+## Colours and Size
 
-Updates are O(1) — a single `width` style mutation per change. Even at 60 FPS updates (e.g. byte-level upload progress) the cost is negligible. The native `<progress>` is updated by Svelte's normal reactivity.
+Set `--progress-colour` on the bar's parent, or anything further out. The usual colour shows up on light pages and dark ones, so if you change it, look at both. The words are the same colour as the words around them.
 
-For the indeterminate stripe, the animation is GPU-accelerated `transform`. No layout thrashing, no paint storms.
+To make it bigger, set `font-size`. The bar grows with the words.
+
+## Coming From the Old Version
+
+| Before | Now |
+|---|---|
+| `ariaLabel="Upload"` | `label="Upload"`. Everybody can see it, not only screen readers |
+| `showValue` | Gone. The name and number always show |
+| `size` | Set `font-size` around it |
+| `variant` | Set `--progress-colour` around it. It no longer turns green at 100% |
+| `class` | Put it in a `<div>` with your class |
+| `value` could be left out | It's required. Use `null` if you don't know yet |
+| The `--pb-` colours | Gone. Change them in the file, as it's yours now |
 
 ## State Flow Diagram
 
 ```
-                 ┌─────────────────────┐
-                 │  value === null     │
-                 └──────────┬──────────┘
-                            │
-                            ▼
-                 ┌─────────────────────┐
-                 │  INDETERMINATE      │
-                 │  stripe slides      │
-                 │  L→R infinitely     │
-                 │  ARIA: <progress>   │
-                 │   no value attr     │
-                 └─────────────────────┘
-
-                 ┌─────────────────────┐
-                 │  value === number   │
-                 └──────────┬──────────┘
-                            │
-                            ▼
-                 ┌─────────────────────┐
-                 │  DETERMINATE        │
-                 │  fill width =       │
-                 │  (value/max) * 100% │
-                 │  transition 0.3s    │
-                 │  ARIA: <progress>   │
-                 │   value=N max=M     │
-                 └──────────┬──────────┘
-                            │ value reaches max
-                            ▼
-                 ┌─────────────────────┐
-                 │  COMPLETE           │
-                 │  pb-complete class  │
-                 │  fill colour → green│
-                 └─────────────────────┘
+               you find out
+   drifting ───────────────► filling ──► full
+ (value={null}) ◄─────────── (any number)
+               you lose track    ▲ │
+                                 └─┘ up or down
 ```
 
 ## Props Reference
 
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `value` | `number \| null` | `0` | Current progress. `null` activates indeterminate mode. `0` is a valid determinate state. |
-| `max` | `number` | `100` | Maximum value used to compute the percentage. |
-| `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Bar height: 4px / 8px / 12px. |
-| `variant` | `'default' \| 'success' \| 'warning' \| 'danger'` | `'default'` | Colour scheme of the fill. |
-| `showValue` | `'above' \| 'inline' \| 'none'` | `'none'` | Where the value label sits relative to the bar. |
-| `format` | `(value: number, max: number) => string` | percent fn | Custom label formatter (e.g. "3 of 5 steps"). |
-| `ariaLabel` | `string` | `'Progress'` | Forwarded to the native `<progress>` for SR announcement. |
-| `class` | `string` | `''` | Extra classes appended to the wrapper. |
+| Prop | Type | Default | What it does |
+|---|---|---|---|
+| `label` | `string` | — | What they're waiting for. |
+| `value` | `number \| null` | — | How far it's got, or `null` if you don't know yet. |
+| `max` | `number` | `100` | What it's counting up to. |
+| `format` | `(value, max) => string` | a percentage | Your own words for the number, such as "7 of 12 pieces". |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| `value` is greater than `max` | Clamped to `max`. The bar sits at 100%, `pb-complete` activates, the colour shifts green. |
-| `value` is negative | Clamped to `0`. Avoids a negative-width fill that would render outside the track. |
-| `value` is `null` (indeterminate) and `showValue` is set | The label is suppressed in indeterminate mode — there's nothing meaningful to display. |
-| `value` is `0` (determinate zero) | Shown as `0%` with an empty fill. Distinct from indeterminate — `0` is not `null`. |
-| `format` callback throws | Svelte's reactivity surfaces the error; the bar stops updating until the caller fixes the formatter. |
-| User has `prefers-reduced-motion: reduce` | Determinate transition is removed; indeterminate stripe replaced with a static half-opacity full-width fill. |
-| Custom `max` (e.g. `max=5` with `value=3`) | Internal percent calculation still produces 60%, fill width is 60%. The native `<progress>` reports `value=3 max=5` to AT. |
-| Multiple bars on a page, all updating | Each is independent — no shared timer, no contention. CSS animations are GPU-isolated. |
+| Situation | What happens |
+|---|---|
+| It's 99.6% done | It says 99%. It only says 100% when everything's done. |
+| It's 0.3% done | It says 1%, so nobody thinks it's stuck. |
+| `value` is more than `max` | The bar stops at full, and the words say 12 of 12, not 13. |
+| `value` is less than 0 | It stays at 0. |
+| `value` isn't a number, or `max` is 0 | It drifts, as we can't tell. |
+| The number goes down | So does the bar. It happens, as anybody with a flat-pack wardrobe knows. |
+| A long name or number | It wraps, and the number goes underneath if there's no room beside it. |
+| The page reads right to left | The bar fills from the right. A few older browsers still fill it from the left. |
+| Less motion | It jumps to each new width. If we don't know how far it's got, the bar is striped and stands still. |
+| High-contrast mode | It uses the colours they've picked, with a line round it. |
+| Printing | The full part prints too. |
+| No JavaScript | It shows the number it was sent with. |
+
+There's a rule in there for Firefox, which has its own name for the filled part. We haven't seen it in Firefox yet, or in real Safari.
 
 ## Dependencies
 
-- **Svelte 5.x** — `$props`, `$derived`.
-- Zero external runtime dependencies. Pure scoped CSS, native `<progress>` for accessibility.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/ProgressBar.svelte         # component implementation
-src/lib/components/ProgressBar.md             # this file (rendered inside ComponentPageShell)
-src/lib/components/ProgressBar.test.ts        # vitest unit tests
-src/routes/progressbar/+page.svelte           # demo page
+src/lib/components/ProgressBar.svelte    the component
+src/lib/components/ProgressBar.md        this guide
+src/lib/components/ProgressBar.test.ts   quick tests
+src/routes/progressbar/+page.svelte      the demo
+tests/progressbar.spec.ts                tests in real browsers
 ```

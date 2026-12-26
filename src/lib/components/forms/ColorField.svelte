@@ -1,9 +1,10 @@
 <script lang="ts">
 	import FormField from './FormField.svelte';
-	import type { ColorFieldProps } from '$lib/types';
+	import type { ColorFieldProps } from './types';
 
 	let {
 		name,
+		id,
 		label,
 		value = $bindable('#146ef5'),
 		helpText = '',
@@ -18,12 +19,18 @@
 		oninput
 	}: ColorFieldProps = $props();
 
+	// Every instance gets its own id prefix from Svelte, so two forms with the
+	// same field names on one page never share ids. `name` stays the form
+	// submission key; pass `id` only when something outside needs to target
+	// the control (e.g. a skip link or an external <label for>).
+	const uid = $props.id();
+
 	/**
 	 * Generate IDs for aria associations
 	 */
-	let fieldId = $derived(`field-${name}`);
-	let helpId = $derived(`${name}-help`);
-	let errorId = $derived(`${name}-error`);
+	let fieldId = $derived(id ?? `field-${uid}`);
+	let helpId = $derived(`${fieldId}-help`);
+	let errorId = $derived(`${fieldId}-error`);
 
 	/**
 	 * Determine if field has error state for styling
@@ -39,6 +46,59 @@
 		value = target.value;
 		oninput?.(value);
 	}
+
+	/**
+	 * What is typed in the hex box. It follows the colour, but while someone is typing a
+	 * half-finished code like "#12" we keep their text and leave the colour alone.
+	 */
+	let typed = $state<string | null>(null);
+
+	// Where the field started, so a form's reset button puts it back there.
+	const start = value;
+	let container: HTMLDivElement;
+
+	/** Waits a moment, so the whole page has had its chance to call the reset off. */
+	function reset(event: Event) {
+		if (event.target !== container.closest('form')) return;
+		setTimeout(() => {
+			if (event.defaultPrevented) return;
+			typed = null;
+			value = start;
+		});
+	}
+
+	let hexText = $derived(typed ?? value);
+
+	/** Accepts "#1a2b3c", "1a2b3c" and "#abc" (short form) and gives back "#aabbcc", or null. */
+	function toHex(text: string): string | null {
+		const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text.trim());
+		if (!m) return null;
+		const digits = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+		return `#${digits.toLowerCase()}`;
+	}
+
+	function handleHexInput(e: Event) {
+		typed = (e.target as HTMLInputElement).value;
+		const hex = toHex(typed);
+		if (hex && hex !== value) {
+			value = hex;
+			oninput?.(value);
+		}
+	}
+
+	function handleHexBlur() {
+		typed = null; // Back to showing the real colour, tidied up
+		onblur?.();
+	}
+
+	/**
+	 * Browsers ignore `readonly` on colour inputs, so a read-only field turns the picker off
+	 * instead. A disabled input is not sent with the form, so we send the colour ourselves
+	 * with a hidden input. The same goes for "nothing chosen yet" (value ""): the picker can only
+	 * show black, so it stays out of the form and the hidden input sends the empty value.
+	 */
+	let pickerOff = $derived(disabled || readonly);
+	let sendHidden = $derived(!disabled && (readonly || !value));
 
 	/**
 	 * Handle preset colour selection
@@ -58,20 +118,21 @@
 	}
 </script>
 
-<FormField {name} {label} {required} {error} {touched} {helpText}>
-	<div class="color-field-container">
-		<!-- Colour Preview and Input -->
-		<div class="color-input-wrapper">
-			<div class="color-preview" style="background-color: {value};" aria-hidden="true"></div>
+<svelte:document onreset={reset} />
 
+<FormField id={fieldId} {label} {required} {error} {touched} {helpText}>
+	<div class="color-field-container" bind:this={container}>
+		<div class="color-input-wrapper">
+			<!-- The browser's own colour input, at a size a finger can hit. It opens the
+			     picker on click, tap, Enter or Space, so we don't need to rebuild any of that. -->
 			<input
 				type="color"
 				id={fieldId}
-				{name}
-				{value}
+				name={value && !readonly ? name : undefined}
+				value={value || '#000000'}
+				defaultValue={start || '#000000'}
 				{required}
-				{disabled}
-				readonly={readonly}
+				disabled={pickerOff}
 				class="color-input"
 				aria-invalid={hasError}
 				aria-describedby={helpText ? helpId : undefined}
@@ -81,13 +142,25 @@
 				onblur={handleBlur}
 			/>
 
+			{#if sendHidden}
+				<input type="hidden" {name} {value} />
+			{/if}
+
+			<!-- The same colour as a code, which can be typed or pasted. No name, so only the
+			     colour input above is sent with the form. -->
 			<input
 				type="text"
-				{value}
-				readonly
-				class="color-hex"
-				class:error={hasError}
-				aria-label="Colour hex value"
+				value={hexText}
+				defaultValue={start}
+				{disabled}
+				{readonly}
+				spellcheck="false"
+				autocomplete="off"
+				placeholder="#rrggbb"
+				class={['color-hex', { error: hasError }]}
+				aria-label="Colour code, such as #146ef5"
+				oninput={handleHexInput}
+				onblur={handleHexBlur}
 			/>
 		</div>
 
@@ -97,8 +170,10 @@
 				{#each presetColors as preset (preset)}
 					<button
 						type="button"
-						class="preset-swatch"
-						class:active={value.toLowerCase() === preset.toLowerCase()}
+						class={[
+							'preset-swatch',
+							{ active: value.toLowerCase() === preset.toLowerCase() }
+						]}
 						style="background-color: {preset};"
 						disabled={disabled || readonly}
 						title={preset}
@@ -133,15 +208,30 @@
 </FormField>
 
 <style>
-	/**
-	 * Colour Field Styles
-	 * Provides enhanced UI for colour picker with preview and presets
-	 */
-
 	.color-field-container {
+		/* The page's light or dark choice, so every colour below can be written once. */
+		color-scheme: light dark;
+		--cf-text: light-dark(#1a202c, #f6f5f1);
+		--cf-box: light-dark(#ffffff, #1b1d21);
+		--cf-line: light-dark(#cbd5e0, #3a3f47);
+		--cf-panel: light-dark(#f7fafc, #22252a);
+		--cf-error: light-dark(#dc2626, #f87171);
+		--cf-error-bg: light-dark(#fef2f2, #3a1d1f);
+		--cf-focus: light-dark(#146ef5, #6ea8ff);
+
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+
+	:global([data-theme='light']) .color-field-container {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .color-field-container {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .color-field-container {
+		color-scheme: light;
 	}
 
 	.color-input-wrapper {
@@ -150,83 +240,116 @@
 		gap: 0.75rem;
 	}
 
-	/* Colour Preview Square */
-	.color-preview {
-		width: 2.5rem;
-		height: 2.5rem;
-		border: 2px solid #cbd5e0;
-		border-radius: 0.375rem;
-		flex-shrink: 0;
-		box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
-	}
-
-	/* Hidden Native Colour Input */
+	/* The browser's colour input, 44px square (a comfortable touch target). The swatch inside
+	   fills the box; the two vendor pseudo-elements strip the browser's default padding. */
 	.color-input {
-		position: absolute;
-		opacity: 0;
-		width: 0;
-		height: 0;
-		pointer-events: none;
+		box-sizing: border-box;
+		inline-size: 2.75rem;
+		block-size: 2.75rem;
+		flex-shrink: 0;
+		padding: 2px;
+		cursor: pointer;
+		background: var(--cf-box);
+		border: 2px solid var(--cf-line);
+		border-radius: 0.5rem;
 	}
 
-	/* Hex Value Display */
+	.color-input::-webkit-color-swatch-wrapper {
+		padding: 0;
+	}
+	.color-input::-webkit-color-swatch {
+		border: none;
+		border-radius: 0.25rem;
+	}
+	.color-input::-moz-color-swatch {
+		border: none;
+		border-radius: 0.25rem;
+	}
+
+	.color-input:focus-visible,
+	.color-hex:focus-visible {
+		outline: 2px solid var(--cf-focus);
+		outline-offset: 2px;
+	}
+
+	.color-input:disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+
+	.color-input[aria-invalid='true'] {
+		border-color: var(--cf-error);
+	}
+
+	/* The colour as a code. It is a real text box, so it looks like one. */
 	.color-hex {
+		box-sizing: border-box;
 		flex: 1;
-		padding: 0.625rem 0.875rem;
-		font-size: 0.9375rem;
-		font-family: 'Courier New', monospace;
-		line-height: 1.5;
-		color: #1a202c;
-		background-color: #f7fafc;
-		border: 1px solid #cbd5e0;
+		min-inline-size: 0;
+		block-size: 2.75rem;
+		padding: 0 0.875rem;
+		font: inherit;
+		font-family: ui-monospace, 'Courier New', monospace;
+		font-size: 1rem; /* Any smaller, and an iPhone zooms in when you tap it. */
+		color: var(--cf-text);
+		background-color: var(--cf-box);
+		border: 1px solid var(--cf-line);
 		border-radius: 0.375rem;
-		cursor: default;
 		text-transform: uppercase;
 	}
 
 	.color-hex.error {
-		border-color: #dc2626;
-		background-color: #fef2f2;
+		border-color: var(--cf-error);
+		background-color: var(--cf-error-bg);
 	}
 
-	/* Preset Colours Grid */
+	.color-hex:disabled,
+	.color-hex:read-only {
+		background-color: var(--cf-panel);
+	}
+
+	.color-hex:disabled {
+		cursor: not-allowed;
+		opacity: 0.6;
+	}
+
+	/* Preset colours */
 	.color-presets {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
 		gap: 0.5rem;
 		padding: 0.5rem;
-		background-color: #f7fafc;
-		border: 1px solid #e2e8f0;
+		background-color: var(--cf-panel);
+		border: 1px solid var(--cf-line);
 		border-radius: 0.375rem;
 	}
 
 	.preset-swatch {
 		position: relative;
-		width: 2.5rem;
-		height: 2.5rem;
+		inline-size: 2.75rem;
+		block-size: 2.75rem;
 		border: 2px solid transparent;
 		border-radius: 0.375rem;
 		cursor: pointer;
-		transition: all 0.15s ease;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		transition: transform 0.15s ease;
 	}
 
 	.preset-swatch:hover:not(:disabled) {
 		transform: scale(1.1);
-		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 	}
 
 	.preset-swatch:focus-visible {
-		outline: 2px solid #146ef5;
+		outline: 2px solid var(--cf-focus);
 		outline-offset: 2px;
 	}
 
 	.preset-swatch.active {
-		border-color: #146ef5;
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.2);
+		border-color: var(--cf-focus);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--cf-focus) 30%, transparent);
 	}
 
 	.preset-swatch:disabled {
@@ -234,34 +357,14 @@
 		cursor: not-allowed;
 	}
 
-	/* Checkmark for selected preset */
 	.preset-check {
-		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
 	}
 
-	/* Responsive adjustments */
-	@media (max-width: 640px) {
-		.color-preview {
-			width: 2.25rem;
-			height: 2.25rem;
-		}
-
-		.color-hex {
-			font-size: 0.875rem;
-			padding: 0.5rem 0.75rem;
-		}
-
-		.color-presets {
-			grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr));
-			gap: 0.375rem;
-			padding: 0.375rem;
-		}
-
+	/* Reduced motion: hover and focus changes land instantly. */
+	@media (prefers-reduced-motion: reduce) {
 		.preset-swatch {
-			width: 2.25rem;
-			height: 2.25rem;
+			transition: none;
 		}
 	}
 </style>
-
-<!-- RFO Review: 27.12.25 - No optimisation opportunities identified, component optimal -->

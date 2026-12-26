@@ -1,362 +1,205 @@
-<!--
-  ============================================================
-  SplitView — Resizable two-pane layout with keyboard + touch
-  ============================================================
-
-  WHAT IT DOES
-  A two-pane layout separated by a draggable splitter. Supports
-  horizontal (left/right) and vertical (top/bottom) orientations,
-  pixel-level min/max constraints, keyboard nudging, double-click
-  to collapse, and a bindable primary-pane size. Zero dependencies;
-  pure pointer events + CSS.
-
-  FEATURES
-  - Horizontal (side-by-side) and vertical (stacked) orientations
-  - Pointer + touch drag on the splitter
-  - Arrow-key nudging when the splitter is focused
-  - Home/End keys to collapse / restore the primary pane
-  - Double-click splitter to toggle the primary pane collapsed
-  - `bind:primarySize` so parents can persist the size in localStorage
-    or feed it into another layout
-  - Min / max size constraints in pixels (default 80px / ∞)
-  - Primary pane and secondary pane rendered via Snippet props, so
-    consumers drop in anything: a DataGrid, a sidebar, a Map, a
-    Markdown editor — no slot gymnastics
-  - Reduced-motion friendly (no animated drag, just the live follow)
-  - Resize handle is `role="separator"` with full ARIA for AT users
-
-  ACCESSIBILITY
-  - role="separator" on the splitter, aria-orientation matches
-    the layout, aria-valuenow / aria-valuemin / aria-valuemax
-    reflect the current primary-pane size in pixels
-  - Splitter is keyboard-focusable (Tab → it); focus ring honours
-    the global focus-visible contract
-  - Home collapses primary to its minimum; End restores to its
-    last user-set size (or the default if never set)
-  - prefers-reduced-motion: drag is immediate, no easing
-
-  USAGE
-  Horizontal sidebar + content:
-
-      <script>
-          let size = $state(280);
-      </script>
-
-      <SplitView bind:primarySize={size} minPrimary={180} maxPrimary={500}>
-          {#snippet primary()}
-              <Sidebar />
-          {/snippet}
-          {#snippet secondary()}
-              <MainContent />
-          {/snippet}
-      </SplitView>
-
-  Vertical (header + scrolling body):
-
-      <SplitView orientation="vertical" bind:primarySize={headerHeight}>
-          {#snippet primary()}<Header />{/snippet}
-          {#snippet secondary()}<ScrollBody />{/snippet}
-      </SplitView>
-
-  THEMING
-  All chrome — track background, divider, hover/focus glow,
-  thumb halo. No brand or semantic tokens; the splitter is
-  pure structural chrome so the whole token set flips together
-  under `prefers-color-scheme: dark`.
-
-  PROPS
-  | Prop          | Type                                | Default     |
-  |---------------|-------------------------------------|-------------|
-  | orientation   | 'horizontal' \| 'vertical'          | 'horizontal'|
-  | primarySize   | number (bindable, px)               | 280         |
-  | minPrimary    | number (px)                         | 80          |
-  | maxPrimary    | number (px)                         | Infinity    |
-  | collapsed     | boolean (bindable)                  | false       |
-  | ariaLabel     | string                              | 'Resize splitter' |
-  | primary       | Snippet                             | required    |
-  | secondary     | Snippet                             | required    |
-  | class         | string                              | ''          |
-  ============================================================
--->
-
+<!-- SplitView gives two working areas adjustable space. Start with primary and secondary snippets. -->
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
-
+	import type { Snippet } from 'svelte';
 	export type SplitViewOrientation = 'horizontal' | 'vertical';
-
 	interface Props {
-		orientation?: SplitViewOrientation;
-		primarySize?: number;
-		minPrimary?: number;
-		maxPrimary?: number;
-		collapsed?: boolean;
-		ariaLabel?: string;
+		/** The first area, which can fold away. */
 		primary: Snippet;
+		/** The area that takes the remaining space. */
 		secondary: Snippet;
+		/** Choose vertical for a top and bottom pair. */
+		orientation?: SplitViewOrientation;
+		/** The first area's percentage of the usable space, from 20 to 80. */
+		primarySize?: number;
+		/** Hide the first area without losing its size or contents. */
+		collapsed?: boolean;
+		/** Name the adjustable dimension, for example “Inbox width”. */
+		ariaLabel?: string;
 		class?: string;
 	}
-
 	let {
-		orientation = 'horizontal',
-		primarySize = $bindable(280),
-		minPrimary = 80,
-		maxPrimary = Infinity,
-		collapsed = $bindable(false),
-		ariaLabel = 'Resize splitter',
 		primary,
 		secondary,
+		orientation = 'horizontal',
+		primarySize = $bindable(40),
+		collapsed = $bindable(false),
+		ariaLabel = 'First pane size',
 		class: extraClass = ''
 	}: Props = $props();
+	const size = $derived(Math.max(20, Math.min(80, Math.round(primarySize))));
+	const vertical = $derived(orientation === 'vertical');
 
-	let containerEl: HTMLDivElement | undefined = $state();
-	let splitterEl: HTMLDivElement | undefined = $state();
-	let lastExpandedSize = $state(primarySize);
-	let isDragging = $state(false);
-
-	// The size we actually render with. When collapsed we collapse
-	// to the minimum so the splitter still sits at a sensible spot
-	// (and the primary pane can show its collapsed affordance).
-	const effectiveSize = $derived(collapsed ? Math.min(minPrimary, primarySize) : primarySize);
-
-	// Inline size for the primary pane — width for horizontal, height for vertical.
-	const primaryStyle = $derived(
-		orientation === 'horizontal' ? `width: ${effectiveSize}px;` : `height: ${effectiveSize}px;`
-	);
-
-	function clamp(value: number, min: number, max: number) {
-		if (value < min) return min;
-		if (value > max) return max;
-		return value;
-	}
-
-	function sizeFromPointer(clientX: number, clientY: number): number {
-		if (!containerEl) return primarySize;
-		const rect = containerEl.getBoundingClientRect();
-		return orientation === 'horizontal' ? clientX - rect.left : clientY - rect.top;
-	}
-
-	function startDrag(event: PointerEvent) {
-		if (event.button !== 0 && event.pointerType === 'mouse') return;
+	// Browsers disagree on upright and right-to-left sliders. Follow the arrow on the key.
+	function moveJoin(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		const { key, currentTarget } = event;
+		const [back, forward] = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+		if (key !== back && key !== forward) return;
 		event.preventDefault();
-		(splitterEl as HTMLElement | undefined)?.setPointerCapture(event.pointerId);
-		isDragging = true;
-		if (collapsed) collapsed = false;
-		lastExpandedSize = primarySize;
+		const reversed = !vertical && getComputedStyle(currentTarget).direction === 'rtl';
+		const step = (key === forward ? 1 : -1) * (reversed ? -1 : 1);
+		primarySize = Math.max(20, Math.min(80, size + step));
 	}
-
-	function moveDrag(event: PointerEvent) {
-		if (!isDragging) return;
-		const raw = sizeFromPointer(event.clientX, event.clientY);
-		primarySize = clamp(raw, minPrimary, maxPrimary);
-	}
-
-	function endDrag(event: PointerEvent) {
-		if (!isDragging) return;
-		isDragging = false;
-		(splitterEl as HTMLElement | undefined)?.releasePointerCapture(event.pointerId);
-	}
-
-	function nudgeBy(delta: number) {
-		if (collapsed) {
-			collapsed = false;
-			primarySize = clamp(lastExpandedSize, minPrimary, maxPrimary);
-			return;
-		}
-		primarySize = clamp(primarySize + delta, minPrimary, maxPrimary);
-	}
-
-	function collapseOrRestore() {
-		if (collapsed) {
-			collapsed = false;
-			primarySize = clamp(lastExpandedSize, minPrimary, maxPrimary);
-		} else {
-			lastExpandedSize = primarySize;
-			collapsed = true;
-		}
-	}
-
-	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-			event.preventDefault();
-			nudgeBy(-16);
-		} else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-			event.preventDefault();
-			nudgeBy(16);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			lastExpandedSize = primarySize;
-			collapsed = true;
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			collapsed = false;
-			primarySize = clamp(lastExpandedSize, minPrimary, maxPrimary);
-		} else if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			collapseOrRestore();
-		}
-	}
-
-	// If minPrimary or maxPrimary ever shift (e.g. parent state), pull
-	// primarySize back into range. `untrack` so this only fires when
-	// the bounds themselves change, not on every keystroke.
-	$effect(() => {
-		untrack(() => {
-			if (primarySize < minPrimary) primarySize = minPrimary;
-			else if (primarySize > maxPrimary) primarySize = maxPrimary;
-		});
-	});
 </script>
 
-<div
-	bind:this={containerEl}
-	class="split-view split-view-{orientation} {isDragging ? 'is-dragging' : ''} {extraClass}"
-	data-orientation={orientation}
->
-	<div class="pane pane-primary" style={primaryStyle} data-collapsed={collapsed}>
-		{@render primary()}
-	</div>
-
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class={['split-container', extraClass]}>
 	<div
-		bind:this={splitterEl}
-		class="splitter splitter-{orientation}"
-		role="separator"
-		aria-orientation={orientation}
-		aria-label={ariaLabel}
-		aria-valuenow={Math.round(primarySize)}
-		aria-valuemin={minPrimary}
-		aria-valuemax={Number.isFinite(maxPrimary) ? maxPrimary : undefined}
-		tabindex="0"
-		onpointerdown={startDrag}
-		onpointermove={moveDrag}
-		onpointerup={endDrag}
-		onpointercancel={endDrag}
-		onkeydown={handleKeydown}
-		ondblclick={collapseOrRestore}
+		class={['split-view', { vertical, collapsed }]}
+		style:--split-tracks={collapsed ? '44px 1fr' : size + 'fr 44px ' + (100 - size) + 'fr'}
 	>
-		<span class="splitter-grip" aria-hidden="true"></span>
-	</div>
-
-	<div class="pane pane-secondary">
-		{@render secondary()}
+		<div class="pane-primary">{@render primary()}</div>
+		<div class="splitter">
+			<button
+				type="button"
+				aria-expanded={!collapsed}
+				aria-label="First pane"
+				onkeydown={(event) => event.repeat && event.key === 'Enter' && event.preventDefault()}
+				onclick={() => (collapsed = !collapsed)}>{collapsed ? '+' : '−'}</button
+			>
+			{#if !collapsed}
+				<input
+					type="range"
+					min="20"
+					max="80"
+					aria-label={ariaLabel}
+					aria-valuetext={size + '%'}
+					aria-orientation={orientation}
+					value={size}
+					onkeydown={moveJoin}
+					oninput={(event) => (primarySize = event.currentTarget.valueAsNumber)}
+				/>
+				<span aria-hidden="true">{vertical ? '↕' : '↔'}</span>
+			{/if}
+		</div>
+		<div class="pane-secondary">{@render secondary()}</div>
 	</div>
 </div>
 
 <style>
-	.split-view {
-		display: flex;
-		width: 100%;
-		height: 100%;
+	.split-container {
+		container-type: inline-size;
 		min-width: 0;
-		min-height: 0;
-		/* Chrome tokens (theme-support: full — every value below flips
-		   in the @media (prefers-color-scheme: dark) block). No brand
-		   or semantic tokens: the splitter is pure structural chrome. */
-		--sv-bg: #ffffff;
-		--sv-divider: #e5e7eb;
-		--sv-splitter-bg: #f3f4f6;
-		--sv-splitter-fg: #9ca3af;
-		--sv-splitter-hover-bg: #e5e7eb;
-		--sv-splitter-focus-ring: #2563eb;
-		--sv-collapsed-bg: #f9fafb;
 	}
-
-	.split-view-horizontal {
-		flex-direction: row;
-	}
-
-	.split-view-vertical {
-		flex-direction: column;
-	}
-
-	.split-view.is-dragging {
-		/* Prevent text selection while the user drags the splitter */
-		user-select: none;
-		cursor: inherit;
-	}
-
-	.split-view-horizontal.is-dragging {
-		cursor: col-resize;
-	}
-
-	.split-view-vertical.is-dragging {
-		cursor: row-resize;
-	}
-
-	.pane {
-		min-width: 0;
-		min-height: 0;
-		overflow: auto;
-		background: var(--sv-bg);
-	}
-
-	.pane-primary[data-collapsed='true'] {
-		background: var(--sv-collapsed-bg);
-	}
-
 	.splitter {
-		flex: 0 0 auto;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		background: var(--sv-splitter-bg);
-		color: var(--sv-splitter-fg);
-		touch-action: none;
-		transition: background-color 120ms ease-out;
+		display: none;
+		outline: 1px solid transparent; /* Forced colours reveal the edges. */
+		outline-offset: -1px;
+		color-scheme: light dark;
+		background: light-dark(#edf0f5, #272d38);
+		color: light-dark(#25344b, #edf0f5);
 	}
-
-	.split-view-horizontal .splitter {
-		width: 8px;
-		cursor: col-resize;
-		border-left: 1px solid var(--sv-divider);
-		border-right: 1px solid var(--sv-divider);
+	:global([data-theme='light']) .splitter {
+		color-scheme: light;
 	}
-
-	.split-view-vertical .splitter {
-		height: 8px;
-		cursor: row-resize;
-		border-top: 1px solid var(--sv-divider);
-		border-bottom: 1px solid var(--sv-divider);
+	:global([data-theme='dark']) .splitter {
+		color-scheme: dark;
 	}
-
-	.splitter:hover,
-	.split-view.is-dragging .splitter {
-		background: var(--sv-splitter-hover-bg);
+	:global([data-theme='dark'] [data-theme='light']) .splitter {
+		color-scheme: light;
 	}
-
-	.splitter:focus-visible {
-		outline: 2px solid var(--sv-splitter-focus-ring);
-		outline-offset: 1px;
-		z-index: 1;
+	.pane-primary,
+	.pane-secondary {
+		min-width: 0;
+		min-height: 0;
+		background: var(--sv-bg, transparent);
 	}
-
-	.splitter-grip {
-		display: block;
-		background: currentColor;
-		opacity: 0.55;
-		border-radius: 2px;
-	}
-
-	.split-view-horizontal .splitter-grip {
-		width: 2px;
-		height: 28px;
-	}
-
-	.split-view-vertical .splitter-grip {
-		width: 28px;
-		height: 2px;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.split-view {
-			--sv-bg: #0f172a;
-			--sv-divider: #1f2937;
-			--sv-splitter-bg: #111827;
-			--sv-splitter-fg: #6b7280;
-			--sv-splitter-hover-bg: #1f2937;
-			--sv-splitter-focus-ring: #60a5fa;
-			--sv-collapsed-bg: #0b1220;
+	/* Small containers and pages without JavaScript read like a normal document. */
+	@media (scripting: enabled) {
+		@container (min-width: 27rem) {
+			.split-view {
+				display: grid;
+				position: relative;
+				height: var(--split-height, 24rem);
+				grid-template-columns: var(--split-tracks);
+				grid-template-rows: 100%;
+			}
+			.split-view.vertical {
+				grid-template-columns: 100%;
+				grid-template-rows: var(--split-tracks);
+			}
+			.split-view.collapsed > .pane-primary {
+				display: none;
+			}
+			.split-view > .pane-primary,
+			.split-view > .pane-secondary {
+				overflow: auto;
+			}
+			.split-view > .splitter {
+				display: grid;
+				place-items: center;
+				font: 1.4rem system-ui;
+			}
 		}
+	}
+	button,
+	span {
+		grid-area: 1/1;
+		width: 44px;
+		height: 44px;
+		display: grid;
+		place-items: center;
+	}
+	button {
+		align-self: start;
+		position: relative;
+		z-index: 1;
+		cursor: pointer;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		border: 0;
+	}
+	.vertical > .splitter > button {
+		align-self: center;
+		justify-self: start;
+	}
+	span {
+		pointer-events: none;
+		border-radius: 50%;
+	}
+	button:focus-visible,
+	input:focus-visible + span {
+		outline: 2px solid currentColor;
+		outline-offset: -4px;
+	}
+	/* Travel between 20% and 80% of the space left after the 44px handle.
+    Only the thumb takes presses, so links in both panes still work. */
+	input {
+		position: absolute;
+		appearance: none;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		opacity: 0;
+		pointer-events: none;
+		--split-end: calc((100% - 44px) * 0.2);
+		inline-size: calc(100% - 2 * var(--split-end));
+		block-size: 44px;
+		inset-inline-start: var(--split-end);
+		inset-block-start: calc(50% - 22px);
+	}
+	.vertical > .splitter > input {
+		writing-mode: vertical-lr;
+		direction: ltr;
+	}
+	input::-webkit-slider-thumb {
+		appearance: none;
+		width: 44px;
+		height: 44px;
+		pointer-events: auto;
+		cursor: ew-resize;
+	}
+	input::-moz-range-thumb {
+		width: 44px;
+		height: 44px;
+		border: 0;
+		pointer-events: auto;
+		cursor: ew-resize;
+	}
+	.vertical > .splitter > input::-webkit-slider-thumb {
+		cursor: ns-resize;
+	}
+	.vertical > .splitter > input::-moz-range-thumb {
+		cursor: ns-resize;
 	}
 </style>

@@ -1,59 +1,72 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
-import { tick } from 'svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 import DateRangePicker from './DateRangePicker.svelte';
 
+const june = { min: '2026-06-01', max: '2026-07-31' };
+// Some browsers write 'Wednesday, 10 June 2026', and others leave out the comma.
+const day = (date: string) => screen.getByRole('button', { name: new RegExp(`day,? ${date}$`) });
+const chosen = (container: HTMLElement) => [...container.querySelectorAll('[aria-selected="true"]')].map((cell) => cell.textContent!.trim());
+
 describe('DateRangePicker', () => {
-	it('renders two month grids', () => {
-		render(DateRangePicker, { initialMonth: '2026-03-15' });
-		const grids = screen.getAllByRole('grid');
-		expect(grids).toHaveLength(2);
-		// Left panel is March, right panel rolls over to April.
-		expect(screen.getByRole('grid', { name: 'March 2026' })).toBeInTheDocument();
-		expect(screen.getByRole('grid', { name: 'April 2026' })).toBeInTheDocument();
+	it('shows each day once, in two months', () => {
+		const { container } = render(DateRangePicker, { value: { start: '2026-06-15', end: '2026-06-18' }, ...june });
+		expect([...container.querySelectorAll('caption')].map((title) => title.textContent)).toEqual(['June 2026', 'July 2026']);
+		expect(container.querySelectorAll('.day')).toHaveLength(61);
+		expect(chosen(container)).toEqual(['15', '16', '17', '18']);
 	});
 
-	it('marks the start day as pressed after the first click', async () => {
-		render(DateRangePicker, {
-			initialMonth: '2026-03-01',
-			value: { start: null, end: null }
-		});
-		const day = screen.getByRole('button', { name: '10', pressed: false });
-		day.click();
-		await tick();
-		// First click commits the start endpoint, reflected via aria-pressed.
-		expect(day).toHaveAttribute('aria-pressed', 'true');
+	it('chooses a first day, then a last day, and then starts again', async () => {
+		const { container } = render(DateRangePicker, { value: { start: '2026-06-15', end: '2026-06-18' }, ...june });
+		await fireEvent.click(day('10 June 2026'));
+		expect(chosen(container)).toEqual(['10']);
+		await fireEvent.click(day('12 June 2026'));
+		expect(chosen(container)).toEqual(['10', '11', '12']);
+		await fireEvent.click(day('11 June 2026'));
+		expect(chosen(container)).toEqual(['11']);
 	});
 
-	it('previews an in-range band between start click and a hovered day', async () => {
-		render(DateRangePicker, { initialMonth: '2026-03-01' });
-		screen.getByRole('button', { name: '10' }).click();
-		await tick();
-		// Hovering a later day should paint the days in between as in-range.
-		const later = screen.getByRole('button', { name: '14' });
-		later.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-		await tick();
-		const between = screen.getByRole('button', { name: '12' });
-		expect(between.className).toContain('drp-day--in-range');
+	it('starts again when the second day is before the first', async () => {
+		const { container } = render(DateRangePicker, { value: { start: '2026-06-15', end: null }, ...june });
+		await fireEvent.click(day('10 June 2026'));
+		expect(chosen(container)).toEqual(['10']);
 	});
 
-	it('disables days outside the min/max bounds', () => {
-		render(DateRangePicker, {
-			initialMonth: '2026-03-01',
-			min: '2026-03-05',
-			max: '2026-03-20'
-		});
-		const tooEarly = screen.getByRole('button', { name: '3' });
-		expect(tooEarly).toBeDisabled();
-		expect(tooEarly).toHaveAttribute('aria-disabled', 'true');
-		const inBounds = screen.getByRole('button', { name: '10' });
-		expect(inBounds).not.toBeDisabled();
+	it('lights up the days you point at, once there is a first day', async () => {
+		const { container } = render(DateRangePicker, { value: { start: '2026-06-29', end: null }, ...june });
+		await fireEvent.pointerEnter(day('2 July 2026'));
+		expect(chosen(container)).toEqual(['29', '30', '1', '2']);
+		await fireEvent.pointerEnter(day('26 June 2026'));
+		expect(chosen(container)).toEqual(['29']);
 	});
 
-	it('exposes a labelled group and navigation controls', () => {
-		render(DateRangePicker, { initialMonth: '2026-03-01' });
-		expect(screen.getByRole('group', { name: 'Date range picker' })).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Previous month' })).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Next month' })).toBeInTheDocument();
+	it('lights up nothing when you point at a day you can’t choose', async () => {
+		const { container } = render(DateRangePicker, { value: { start: '2026-06-15', end: null }, ...june, max: '2026-06-20' });
+		await fireEvent.pointerEnter(day('25 June 2026'));
+		expect(chosen(container)).toEqual(['15']);
+	});
+
+	it('starts the week where the place does', () => {
+		const { container } = render(DateRangePicker, { ...june, locale: 'en-US' });
+		expect(container.querySelector('th')!.textContent).toBe('Sun');
+	});
+
+	it('goes back to the days it started with, even if the page has changed its own since', async () => {
+		const form = document.body.appendChild(document.createElement('form'));
+		const stay = { start: '2026-06-15', end: '2026-06-18' };
+		render(DateRangePicker, { target: form, props: { value: stay, name: 'stay', ...june } });
+		stay.end = '2026-06-30';
+		await fireEvent.click(day('20 June 2026'));
+		expect(new FormData(form).get('stay-start')).toBe('2026-06-20');
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(new FormData(form).get('stay-end')).toBe('2026-06-18');
+	});
+
+	it('holding Enter doesn’t choose a day twice, but still turns the pages', async () => {
+		render(DateRangePicker, { value: { start: '2026-06-15', end: null } });
+		// This gives back false when something has stopped the key from working.
+		expect(await fireEvent.keyDown(day('10 June 2026'), { key: 'Enter' })).toBe(true);
+		expect(await fireEvent.keyDown(day('10 June 2026'), { key: 'Enter', repeat: true })).toBe(false);
+		expect(await fireEvent.keyDown(screen.getByRole('button', { name: 'Next month' }), { key: 'Enter', repeat: true })).toBe(true);
 	});
 });

@@ -97,3 +97,7 @@ src/lib/components/
 src/routes/suspend/
   +page.svelte        # demo (ComponentPageShell + catalog shell props) — added at gate integration
 ```
+
+## Page theme
+
+Only the built-in loading shimmer and error panel change. Your loading, error and resolved snippets keep their own styles. Set `data-theme="light"` or `data-theme="dark"` on the page or a surrounding section. Without a choice, the system setting applies. See [Theming](../../../docs/THEMING.md).

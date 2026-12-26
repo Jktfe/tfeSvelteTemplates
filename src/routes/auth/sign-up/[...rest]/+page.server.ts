@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
-import { isBetterAuthConfigured, toAuthUser } from '$lib/server/betterAuth';
+import { isBetterAuthConfigured, isSignUpOpen, toAuthUser } from '$lib/server/betterAuth';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const redirectUrl = url.searchParams.get('redirect_url') || '/dashboard';
@@ -11,6 +11,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		isConfigured: isBetterAuthConfigured(),
+		isSignUpOpen: isSignUpOpen(),
 		authUser: toAuthUser(locals.user),
 		redirectUrl
 	};

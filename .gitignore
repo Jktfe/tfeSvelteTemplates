@@ -4,7 +4,7 @@
 !.env.example
 
 # Dependencies
-node_modules/
+node_modules
 .pnpm-store/
 
 # Build outputs
@@ -72,3 +72,6 @@ output/
 # Generated documentation
 HLV/
 .env*.local
+
+# paste-all results (local, per machine)
+scripts/.paste-results.json

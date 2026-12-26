@@ -2,159 +2,137 @@
 
 ## What Does It Do? (Plain English)
 
-Typewriter reveals a list of phrases one character at a time, holds each phrase for a beat, deletes it, and types the next. The blinking cursor sits at the trailing edge throughout. It is the classic "I am a developer / designer / human" hero-section effect — typed by code rather than recorded in a video.
+Typewriter types a phrase one letter at a time, waits, rubs it out, and types the next one. It starts when it scrolls into view, and stops on the last phrase.
 
-Think of it as a tiny actor on stage with a teleprompter: the script (`phrases`) is fixed, but the cadence is yours to direct via `typeSpeed`, `deleteSpeed`, and `pauseDuration`.
+It suits the end of a heading, such as "Today I will…", with a few short endings.
+
+**Put the phrase that matters most last.** That's where it stops, and it's the only phrase some people will see, so it should make sense by itself.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  displayText  = ''
-  phraseIndex  = 0
-  charIndex    = 0
-  phase        = 'typing' | 'pausing' | 'deleting' | 'waiting'
-  started      = startDelay > 0 ? false : true
-  prefersReducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+put every phrase on the page, all in the same place
+show only the last one
 
-derive currentPhrase = phrases[phraseIndex]
-
-on mount:
-  if startDelay > 0:
-    timer = setTimeout(() => started = true, startDelay)
-
-on every state change (single $effect):
-  if not started or phrases empty: bail
-  if prefersReducedMotion: displayText = currentPhrase; bail
-
-  switch phase:
-    typing:
-      if charIndex < currentPhrase.length:
-        after typeSpeed ms → charIndex++; displayText = slice(0, charIndex)
-      else if not loop and last phrase:
-        rest at full text  // never delete
-      else:
-        after pauseDuration ms → phase = 'pausing'
-
-    pausing:
-      → phase = 'deleting'  // explicit phase aids state-flow reasoning
-
-    deleting:
-      if charIndex > 0:
-        after deleteSpeed ms → charIndex--; displayText = slice(0, charIndex)
-      else:
-        after 200ms → phase = 'waiting'
-
-    waiting:
-      phraseIndex = (phraseIndex + 1) mod phrases.length
-      charIndex = 0
-      phase = 'typing'
-
-  cleanup: clearTimeout(timer)  // cancels in-flight tick on unmount / dep change
+when it scrolls into view:
+  for each phrase:
+    show one more letter, wait a moment, and repeat
+    pause
+    if it's the last phrase: stop
+    hide one letter, wait half as long, and repeat
 ```
 
-The whole machine lives in one `$effect`. Each branch sets exactly one timeout, and the cleanup function cancels it. Phase transitions schedule themselves; nothing runs in parallel.
+## The Core Concept: Typing Without Moving the Page
 
-## The Core Concept: Single-Effect State Machine
+Adding letters to a page makes it jump. Lines wrap, headings grow, and everything below moves.
 
-Naive typewriters use `setInterval` and a tangled mess of "am I deleting yet?" booleans. This component compresses the entire lifecycle into a four-phase finite state machine driven by one `$effect`.
+So nothing is ever added. Every phrase is on the page from the start, all in the same grid cell, so there's always room for the longest. Each one has two parts:
 
-```
-  ┌─────────┐  charIndex == phrase.length   ┌──────────┐
-  │ typing  │ ─────────────────────────────▶│ pausing  │
-  └─────────┘                                └────┬─────┘
-       ▲                                          │ 0ms
-       │                                          ▼
-       │                                     ┌──────────┐
-  ┌────┴─────┐    charIndex == 0             │ deleting │
-  │ waiting  │ ◀──────────────────────────── │          │
-  └──────────┘                                └──────────┘
-       │ 200ms tick → next phrase
+```html
+<span class="phrase">
+	<span class="cursor">tidy my d</span><span class="untyped">esk.</span>
+</span>
 ```
 
-The win: every `$effect` re-run reads the current `phase`, schedules exactly one timeout, and returns a cleanup. Svelte 5 invalidates the effect when any reactive dependency changes — so changing `phrases` mid-run cleanly cancels the in-flight tick and starts the new phase.
+The second part is see-through. Typing a letter moves it from the second part to the first. Because the whole word is already there, a long word never starts on one line and hops to the next.
 
-## CSS Animation Strategy
+The cursor floats beside the text for the same reason. If it took up any room, it could push the last word onto a new line.
 
-The cursor is pure CSS — no JS toggle, no `setInterval`. A 1s `step-end` keyframe alternates `opacity: 1 ↔ 0`, which produces the chunky on-off flicker of a real terminal cursor (linear easing would look like a soft pulse).
+## Waiting in a Loop
 
-```css
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0; }
-}
-.typewriter-cursor { animation: blink 1s step-end infinite; }
+The script reads like the description above, because it can simply wait between letters:
+
+```ts
+const wait = (time: number) => new Promise((done) => (timer = setTimeout(done, time)));
+
+typing = { line, letters };
+await wait(typeSpeed * (0.5 + Math.random()));
 ```
 
-Reduced-motion users skip the entire JS animation (`displayText = currentPhrase` once) **and** the cursor freezes at full opacity (`animation: none` in the `@media` block). No flicker, no movement.
+The random part makes some letters quicker and some slower, as they are when a person types.
 
-## Performance
+To stop, it clears the timer. The promise then never finishes, so the loop never takes another step.
 
-- One `setTimeout` outstanding at any time. No interval fan-out, no parallel timers.
-- DOM is two `<span>`s: text and cursor. No per-character span tree, so re-renders are flat regardless of phrase length.
-- `displayText = currentPhrase.slice(0, charIndex)` — string slicing is O(n) but n is the live phrase, which is small (UI text). No measurable cost.
-- The cursor blink runs on the GPU compositor (opacity-only animation), so the JS thread stays free for the typing tick.
+## Letting People Stop It
+
+Words that keep changing are hard to read, and hard to read next to. If yours take more than five seconds, or you've set `loop`, give people a way to stop them:
+
+```svelte
+<script lang="ts">
+	import Typewriter from '#lib/components/Typewriter.svelte';
+	let paused = $state(false);
+</script>
+
+<h1>Today I will <Typewriter phrases={['work.', 'rest.']} loop {paused} /></h1>
+<button type="button" onclick={() => (paused = !paused)}>{paused ? 'Start' : 'Stop'} typing</button>
+```
 
 ## State Flow Diagram
 
 ```
-                  startDelay elapsed
-  [waiting-to-start] ─────────▶ [typing]
-                                   │
-                                   │ charIndex == phrase.length
-                                   ▼
-                              [pausing]  (pauseDuration ms)
-                                   │
-                                   ▼
-                              [deleting]
-                                   │
-                                   │ charIndex == 0
-                                   ▼
-                              [waiting]  (200ms)
-                                   │
-                                   ▼ phraseIndex = (i + 1) mod n
-                              [typing]   (next phrase)
+ empty, off screen
+        │ scrolls into view
+        ▼
+ ┌─► typing ──► pause ──► was it the last phrase? ── yes ──► resting
+ │                            │ no, or loop is on
+ └─────── rubbing out ◄───────┘
 
-  prefers-reduced-motion: skip the whole graph, paint final text once.
-  loop = false on last phrase: stop at end of [typing], no [pausing].
+ Scrolling away empties it, ready to play again.
+ Setting paused goes straight to resting.
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `phrases` | `string[]` | required | Array of strings to cycle through. |
-| `typeSpeed` | `number` | `80` | Milliseconds between typed characters. |
-| `deleteSpeed` | `number` | `50` | Milliseconds between deleted characters. |
-| `pauseDuration` | `number` | `2000` | Milliseconds to hold a fully-typed phrase before deleting. |
-| `loop` | `boolean` | `true` | Cycle forever, or stop at the final phrase. |
-| `showCursor` | `boolean` | `true` | Render the trailing blinking cursor. |
-| `cursorChar` | `string` | `'\|'` | Glyph used for the cursor. |
-| `startDelay` | `number` | `0` | Milliseconds to wait after mount before typing. |
-| `class` | `string` | `''` | Extra classes on the wrapper span. |
+| `phrases` | `string[]` | — | What to type, in order. It stops on the last one, so make that the one that matters. |
+| `typeSpeed` | `number` | `80` | Roughly how long each letter takes, in milliseconds. Rubbing out is twice as fast. |
+| `pauseDuration` | `number` | `1500` | How long each phrase stays before it's rubbed out, in milliseconds. |
+| `loop` | `boolean` | `false` | Start again after the last phrase, instead of stopping. |
+| `paused` | `boolean` | `false` | Stop typing and show the last phrase. Set it back to `false` to start again. |
 
 ## Edge Cases
 
 | Situation | Behaviour |
 |-----------|-----------|
-| `phrases` is `[]` | Effect bails immediately — empty span renders, no timers scheduled. |
-| `phrases` updates mid-run | `$effect` cleanup cancels the in-flight timeout; new run starts from the (still valid) current `phaseIndex` or wraps. |
-| `loop = false` and final phrase typed | Effect returns without scheduling — cursor keeps blinking on the resting text. |
-| User has `prefers-reduced-motion: reduce` | `displayText` snaps to `currentPhrase`; cursor animation freezes at opacity 1. Screen reader still gets the live `aria-label`. |
-| Component unmounts during a tick | Cleanup runs `clearTimeout(timer)`; no orphan timer fires. |
-| `typeSpeed = 0` | Each character ticks on the next event loop turn — visually instantaneous but each phrase still completes one phase at a time. |
-| Surrogate-pair character (emoji) in a phrase | `slice` operates on code units, so a multi-unit emoji may reveal half-formed for one tick; for emoji-heavy text use `Array.from(phrase)` upstream. |
+| Someone prefers less motion | They only see the last phrase, and it stays still. |
+| JavaScript is turned off | The last phrase is there from the start. |
+| The script is slow, or never loads | The space stays empty for up to two seconds, and then the last phrase appears. If the script arrives after that, it leaves the words alone until they've been scrolled away. |
+| The browser is too old to know if scripts are on | The last phrase shows straight away, and the first typing is skipped if it's already on screen. |
+| Someone uses a screen reader | They hear all the phrases, one after another, as ordinary text. |
+| A phrase has emoji in it | Each one is typed whole. Browsers from before 2024 may build a few of them up in pieces. |
+| Someone selects and copies it | They get only the words they can see. |
+| The words read from right to left | Set `dir="rtl"` on the heading, or the cursor sits at the wrong end. Arabic letters stay joined in the one phrase we tried. Other joined-up scripts are untested. |
+| It leaves the screen | It stops, and plays from the beginning when it comes back. |
+| The phrases change while it's typing | It starts again with the new ones. |
+| The speeds change while it's typing | It carries on at the new speed. |
+| `loop` is turned on after it has finished | It starts again. |
+| Someone prints the page before scrolling down to it | The space is empty. |
+| `loop` is turned off while it's typing | It carries on to the last phrase, and stops there. |
+| One phrase is much longer than the rest | The space stays that big for all of them. Try to keep them a similar length. |
+| It's in the middle of a sentence | It works, but short phrases leave a gap after them. It looks best at the end. |
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| It went round for ever unless you set `loop={false}` | It stops unless you set `loop` |
+| `deleteSpeed` | Gone. Rubbing out is always twice as fast as typing. |
+| `startDelay` | Gone. It waits until it's on screen. |
+| `showCursor`, `cursorChar` | Gone. The cursor is a line, and it goes away when the typing stops. |
+| `class` | Gone. Put it inside an element of your own, and style that. |
 
 ## Dependencies
 
-- **Svelte 5.x** — single-`$effect` state machine relies on cleanup-function semantics.
-- **`$lib/types`** — imports the shared `TypewriterProps` interface.
-- Zero runtime dependencies otherwise — no `setInterval`, no animation library.
+None beyond Svelte 5. The component works with or without Tailwind.
 
 ## File Structure
 
 ```
-src/lib/components/Typewriter.svelte   # implementation
-src/lib/components/Typewriter.md       # this file (rendered inside ComponentPageShell)
-src/routes/typewriter/+page.svelte     # demo page
+src/lib/components/Typewriter.svelte              # the component
+src/lib/components/Typewriter.md                  # this guide
+src/lib/components/Typewriter.test.ts             # tests for how it rests
+src/lib/components/Typewriter.behaviour.test.ts   # tests for the typing
+tests/typewriter.spec.ts                          # tests in real browsers
+src/routes/typewriter/+page.svelte                # the demo page
 ```

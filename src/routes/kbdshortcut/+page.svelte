@@ -1,12 +1,41 @@
 <script lang="ts">
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
-	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import KbdShortcut from '$lib/components/KbdShortcut.svelte';
+	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/kbdshortcut')!;
 
-	const codeExplanation =
-		'KbdShortcut renders each key as a real <kbd> element so screen readers know it represents keyboard input. The component auto-detects Mac vs Windows from navigator.platform (default to Mac on the server so SSR content matches the most common laptop locale, then corrects on hydration) and substitutes Cmd → ⌘, Ctrl → ⌃ on Mac, leaving readable text on Windows. The default aria-label spells the keys as words ("Cmd plus K") so screen readers say words, not glyphs.';
+	const life = [
+		{ keys: 'Cmd Z', does: 'Un-say that' },
+		{ keys: 'Cmd F', does: 'Find my actual keys' },
+		{ keys: 'Cmd Shift N', does: 'Have a nap, privately' },
+		{ keys: 'Ctrl Alt Delete', does: 'Start Monday again' },
+		{ keys: 'G then B', does: 'Go to bed' },
+		{ keys: 'Esc', does: 'Leave the party without saying goodbye' }
+	];
+
+	const computers = [
+		{ name: 'Yours', mac: undefined },
+		{ name: 'A Mac', mac: true },
+		{ name: 'Not a Mac', mac: false }
+	];
+	let computer = $state(computers[0]);
+
+	const anySays = [
+		'You found me! Everybody thinks I’m a myth.',
+		'Forty years of “press any key”, and they all press Enter.',
+		'I try not to mind.',
+		'You came back. Nobody comes back.',
+		'I’d like to thank the space bar, who always believed in me.'
+	];
+	let presses = $state(0);
+
+	/** It's the Any key, so any key will do. */
+	function pressAny(event: KeyboardEvent) {
+		if (event.repeat) {
+			if (event.key === 'Enter') event.preventDefault();
+		} else if (event.key.length === 1 && event.key !== ' ') presses++;
+	}
 </script>
 
 <svelte:head>
@@ -16,101 +45,37 @@
 
 <ComponentPageShell
 	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Keyboard', 'CSS-only', 'Theme-aware']}
-	{codeExplanation}
+	tags={['Svelte 5', 'A11y', 'Keyboard', 'Mac and Windows', 'Zero deps']}
+	codeExplanation="Cmd is ⌘ on a Mac, and Ctrl everywhere else. The page can't be sure which it is until it reaches the browser, so the keys wait a moment before they appear. Screen readers get the words, such as “Command Shift P”, instead of the symbols."
 >
 	{#snippet demo()}
-		<div class="kbd-demo">
+		<div class="kb-demo">
 			<section>
-				<h3>Single keys</h3>
-				<div class="row">
-					<KbdShortcut keys="Esc" />
-					<KbdShortcut keys="Tab" />
-					<KbdShortcut keys="Enter" />
-					<KbdShortcut keys="Space" />
-					<KbdShortcut keys="Backspace" />
+				<h3>Shortcuts for life</h3>
+				<dl class="kb-life">
+					{#each life as { keys, does } (keys)}
+						<div>
+							<dt>{does}</dt>
+							<dd><KbdShortcut {keys} mac={computer.mac} /></dd>
+						</div>
+					{/each}
+				</dl>
+				<div class="kb-computers" role="group" aria-label="Which computer?">
+					{#each computers as choice (choice.name)}
+						<button type="button" aria-pressed={computer.name === choice.name} onclick={() => (computer = choice)}>{choice.name}</button>
+					{/each}
 				</div>
 			</section>
 
 			<section>
-				<h3>Mac combos (forced)</h3>
-				<p class="note">
-					<code>{'mac={true}'}</code> renders Mac glyphs: ⌘ ⌃ ⌥ ⇧ ⏎ ⇥ ⌫.
-				</p>
-				<div class="row">
-					<KbdShortcut keys={['Cmd', 'K']} mac={true} />
-					<KbdShortcut keys={['Cmd', 'Shift', 'P']} mac={true} />
-					<KbdShortcut keys={['Cmd', 'Alt', 'I']} mac={true} />
-					<KbdShortcut keys={['Cmd', 'Shift', 'Enter']} mac={true} />
-				</div>
+				<h3>Press any key to continue</h3>
+				<button type="button" class="kb-any" onkeydown={pressAny} onclick={() => presses++}><KbdShortcut keys="Any" /></button>
+				<p role="status">{presses ? anySays[(presses - 1) % anySays.length] : ''}</p>
 			</section>
 
 			<section>
-				<h3>Windows combos (forced)</h3>
-				<p class="note">
-					<code>{'mac={false}'}</code> renders readable text: Ctrl, Shift, Alt, Win.
-				</p>
-				<div class="row">
-					<KbdShortcut keys={['Ctrl', 'K']} mac={false} />
-					<KbdShortcut keys={['Ctrl', 'Shift', 'P']} mac={false} />
-					<KbdShortcut keys={['Ctrl', 'Alt', 'Delete']} mac={false} />
-					<KbdShortcut keys={['Win', 'L']} mac={false} />
-				</div>
-			</section>
-
-			<section>
-				<h3>Auto-detect</h3>
-				<p class="note">
-					Omit <code>mac</code> and the component picks the right glyph for your platform.
-				</p>
-				<div class="row">
-					<KbdShortcut keys={['Cmd', 'K']} />
-					<KbdShortcut keys={['Cmd', 'Shift', 'P']} />
-					<KbdShortcut keys={['Cmd', 'B']} />
-				</div>
-			</section>
-
-			<section>
-				<h3>Sizes</h3>
-				<div class="row">
-					<KbdShortcut keys={['Cmd', 'K']} size="sm" />
-					<KbdShortcut keys={['Cmd', 'K']} size="md" />
-					<KbdShortcut keys={['Cmd', 'K']} size="lg" />
-				</div>
-			</section>
-
-			<section>
-				<h3>Sequential combos</h3>
-				<p class="note">
-					Use a custom separator like <code>" → "</code> to indicate "press <em>g</em>, then <em>s</em>".
-				</p>
-				<div class="row">
-					<KbdShortcut keys={['G', 'S']} separator=" → " />
-					<KbdShortcut keys={['G', 'I']} separator=" → " />
-					<KbdShortcut keys={['Y', 'Y']} separator=" → " />
-				</div>
-			</section>
-
-			<section>
-				<h3>In context</h3>
-				<ul class="context-list">
-					<li>
-						<span>Open command palette</span>
-						<KbdShortcut keys={['Cmd', 'K']} size="sm" />
-					</li>
-					<li>
-						<span>Save changes</span>
-						<KbdShortcut keys={['Cmd', 'S']} size="sm" />
-					</li>
-					<li>
-						<span>Toggle sidebar</span>
-						<KbdShortcut keys={['Cmd', 'B']} size="sm" />
-					</li>
-					<li>
-						<span>Go to inbox</span>
-						<KbdShortcut keys={['G', 'I']} separator=" → " size="sm" />
-					</li>
-				</ul>
+				<h3>It fits in with the words around it</h3>
+				<p>Press <KbdShortcut keys="Cmd K" /> to search this site. That one really works.</p>
 			</section>
 		</div>
 	{/snippet}
@@ -118,43 +83,23 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>What it does</th></tr>
 			</thead>
 			<tbody>
 				<tr>
 					<td><code>keys</code></td>
-					<td><code>string | string[]</code></td>
+					<td><code>string</code></td>
 					<td>—</td>
-					<td>Required. A single key or an array forming a combo.</td>
+					<td>
+						The keys, with spaces between them: <code>"Cmd Shift P"</code>. Put <code>then</code> between keys that are pressed one after
+						the other.
+					</td>
 				</tr>
 				<tr>
 					<td><code>mac</code></td>
 					<td><code>boolean</code></td>
-					<td>auto-detected</td>
-					<td>Force Mac glyphs (true) or readable text (false). Auto-detect when omitted.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>'sm' | 'md' | 'lg'</code></td>
-					<td><code>'md'</code></td>
-					<td>Cap font and padding.</td>
-				</tr>
-				<tr>
-					<td><code>separator</code></td>
-					<td><code>string</code></td>
-					<td><code>'+'</code></td>
-					<td>Text rendered between keys. Use " → " for sequential combos.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td>auto-generated</td>
-					<td>Override the auto "Cmd plus K" style aria label.</td>
+					<td>finds out</td>
+					<td>Which computer it's for, if you know already.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -162,61 +107,77 @@
 </ComponentPageShell>
 
 <style>
-	.kbd-demo {
+	.kb-demo {
 		display: grid;
-		gap: 2rem;
-	}
-
-	.kbd-demo h3 {
-		font-size: 0.95rem;
-		margin: 0 0 0.5rem;
+		gap: 2.5rem;
 		color: var(--fg-1);
 	}
-
-	.note {
+	h3 {
 		margin: 0 0 0.75rem;
-		color: var(--fg-2);
-		font-size: 0.88rem;
-		line-height: 1.55;
+		font-size: 1.125rem;
+	}
+	p {
+		margin: 0;
 	}
 
-	.note code {
-		background: var(--surface-2, var(--surface));
-		padding: 0.1rem 0.35rem;
-		border-radius: 0.25rem;
-		font-size: 0.875em;
+	.kb-life {
+		margin: 0 0 1rem;
 	}
-
-	.row {
+	.kb-life div {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 1rem;
-		align-items: center;
-	}
-
-	.context-list {
-		list-style: none;
-		padding: 0;
-		margin: 0;
-		border: 1px solid var(--border);
-		border-radius: 0.5rem;
-		overflow: hidden;
-		background: var(--surface);
-	}
-
-	.context-list li {
-		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.75rem 1rem;
-		border-bottom: 1px solid var(--border);
+		gap: 0.25rem 1rem;
+		padding: 0.75rem 0;
+		border-top: 1px solid var(--border);
+	}
+	dt,
+	dd {
+		margin: 0;
 	}
 
-	.context-list li:last-child {
-		border-bottom: none;
-	}
-
-	.context-list span {
+	button {
+		min-height: 2.75rem;
+		padding: 0.5rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: 0.75rem;
+		background: var(--surface);
 		color: var(--fg-1);
+		font: inherit;
+		cursor: pointer;
+	}
+	button[aria-pressed='true'] {
+		border-color: var(--fg-1);
+		background: var(--fg-1);
+		color: var(--surface);
+	}
+	@media (forced-colors: active) {
+		button[aria-pressed='true'] {
+			border-width: 4px;
+		}
+	}
+	button:focus-visible {
+		outline: 2px solid var(--fg-1);
+		outline-offset: 2px;
+	}
+	.kb-computers {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.kb-any {
+		padding: 0.25rem;
+		border: 0;
+		background: none;
+		font-size: 3rem;
+	}
+	.kb-any:active {
+		translate: 0 3px;
+	}
+	.kb-any + p {
+		min-height: 3em;
+		padding-top: 0.75rem;
 	}
 </style>

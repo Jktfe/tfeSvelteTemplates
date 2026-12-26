@@ -13,19 +13,19 @@
 	interface Props {
 		intensity?: NoiseFieldIntensity;
 		mode?: NoiseFieldMode;
-		animated?: boolean;
+		paused?: boolean;
 		opacity?: number;
 	}
 
 	let {
 		intensity = 'medium',
 		mode = 'mono',
-		animated = true,
+		paused = false,
 		opacity = 0.4
 	}: Props = $props();
 </script>
 
-<NoiseField {intensity} {mode} {animated} {opacity}>
+<NoiseField {intensity} {mode} {paused} {opacity}>
 	<div data-testid="surface" style="width: 400px; height: 300px;">
 		<button data-testid="inner-button">Hover me</button>
 	</div>

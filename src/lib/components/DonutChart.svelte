@@ -1,472 +1,256 @@
 <!--
-  ===========================================================
-  DONUT CHART
-  ===========================================================
-  WHAT — A pure-SVG donut/pie chart with legend, centre label and arc hover-to-raise.
-  FEATURES
-    • Pure SVG arc maths via stroke-dasharray on overlaid <circle> rings — no canvas, no libs
-    • Donut vs pie purely from the `thickness` prop (set thickness to the radius for a solid pie)
-    • Legend lists every slice with its value and computed percentage
-    • Hovering or focusing a slice raises it (scales out) and shows a tooltip
-    • Centre label slot for a total / headline figure (donut mode only)
-    • Light + dark mode via CSS custom properties; honours prefers-reduced-motion
-  ACCESSIBILITY
-    • The chart figure carries role="img" with an aria-label summarising every slice
-    • A visually-hidden <ul> mirrors the data so screen readers get a real list fallback
-    • Each slice is keyboard-focusable (Tab), raises on :focus-visible, and announces its label/value
-    • Tooltip text is also exposed via aria so it is not purely visual
-  DEPENDENCIES — Zero external dependencies (pure Svelte 5 + scoped CSS + inline SVG).
-  USAGE
-    <script lang="ts">
-      import DonutChart from '$lib/components/DonutChart.svelte';
-      const data = [
-        { label: 'Direct', value: 42, colour: '#6366f1' },
-        { label: 'Search', value: 30, colour: '#22c55e' },
-        { label: 'Social', value: 28, colour: '#f97316' }
-      ];
-    </script>
-    <DonutChart {data} centreLabel="100%" thickness={26} />
-  PROPS
-    | Prop         | Type           | Default       | Description                                              |
-    |--------------|----------------|---------------|----------------------------------------------------------|
-    | data         | DonutSlice[]   | []            | Slices: { label, value, colour }                         |
-    | thickness    | number         | 26            | Ring thickness in px; >= radius renders a solid pie      |
-    | size         | number         | 220           | Chart width/height in px                                 |
-    | centreLabel  | string         | ''            | Headline text shown in the donut hole (ignored for pie)  |
-    | centreSub    | string         | ''            | Smaller caption beneath the centre label                 |
-    | showLegend   | boolean        | true          | Render the legend beside/under the chart                 |
-    | gap          | number         | 1.5           | Gap between slices, in percent of the circumference      |
-    | ariaLabel    | string         | auto-generated| Override the figure's aria-label                         |
-  ===========================================================
--->
+  DonutChart — a ring of shares, and a list that says what each one is.
 
-<script lang="ts">
-	/** A single slice of the chart. */
-	interface DonutSlice {
+  The ring is the picture, and the list beside it is the chart.
+
+  No dependencies beyond Svelte 5.
+  Start with:
+    <DonutChart data={[{ label: 'Under the sofa', value: 8, colour: '#7854d6' }]} centre="socks" />
+-->
+<script lang="ts" module>
+	export interface DonutSlice {
 		label: string;
 		value: number;
 		colour: string;
 	}
 
-	interface Props {
-		data?: DonutSlice[];
-		thickness?: number;
-		size?: number;
-		centreLabel?: string;
-		centreSub?: string;
-		showLegend?: boolean;
-		gap?: number;
+	export interface DonutChartProps {
+		data: DonutSlice[];
+		/** What the chart shows. Screen readers say it. */
 		ariaLabel?: string;
-	}
-
-	let {
-		data = [],
-		thickness = 26,
-		size = 220,
-		centreLabel = '',
-		centreSub = '',
-		showLegend = true,
-		gap = 1.5,
-		ariaLabel
-	}: Props = $props();
-
-	// The SVG viewBox is a fixed 100×100 grid so the maths stays simple regardless of `size`.
-	// We draw on a circle whose radius leaves room for the stroke without clipping.
-	const VIEW = 100;
-	const cx = VIEW / 2;
-	const cy = VIEW / 2;
-
-	// Stroke width in viewBox units, derived from the pixel thickness the caller asked for.
-	const strokeVB = $derived((thickness / size) * VIEW);
-
-	// Radius of the centre-line the stroke is painted around — pulled in by half the stroke
-	// plus a small margin so the ring never touches the edge of the box.
-	const radius = $derived(Math.max(1, VIEW / 2 - strokeVB / 2 - 1));
-	const circumference = $derived(2 * Math.PI * radius);
-
-	// A solid pie is just a donut whose hole has collapsed: when thickness reaches the
-	// radius there is no inner hole left, so we treat the centre label as meaningless.
-	const isPie = $derived(thickness >= size / 2);
-
-	const total = $derived(data.reduce((sum, d) => sum + Math.max(0, d.value), 0));
-
-	// Pre-compute each slice's dash geometry once per data change.
-	// `offset` rotates the slice into place; `dash` is its visible length; the gap is
-	// subtracted so neighbouring slices read as distinct wedges.
-	interface Segment extends DonutSlice {
-		percent: number;
-		dash: number;
-		offset: number;
-	}
-
-	const segments = $derived.by<Segment[]>(() => {
-		if (total <= 0) return [];
-		const gapVB = (gap / 100) * circumference;
-		let cursor = 0;
-		return data.map((d) => {
-			const v = Math.max(0, d.value);
-			const fraction = v / total;
-			const slice = fraction * circumference;
-			// Never let the gap eat the whole slice; clamp so very thin slices stay visible.
-			const visible = Math.max(0, slice - Math.min(gapVB, slice * 0.5));
-			const seg: Segment = {
-				...d,
-				percent: fraction * 100,
-				dash: visible,
-				// stroke-dashoffset runs clockwise from 12 o'clock once we rotate the SVG -90deg.
-				offset: -cursor
-			};
-			cursor += slice;
-			return seg;
-		});
-	});
-
-	let active = $state<number | null>(null);
-
-	const autoLabel = $derived(
-		segments.length === 0
-			? 'Chart with no data'
-			: `${isPie ? 'Pie' : 'Donut'} chart: ` +
-					segments
-						.map((s) => `${s.label} ${s.value} (${s.percent.toFixed(0)}%)`)
-						.join(', ')
-	);
-
-	const figureLabel = $derived(ariaLabel ?? autoLabel);
-
-	function fmtPercent(p: number): string {
-		return `${p.toFixed(p < 10 ? 1 : 0)}%`;
-	}
-
-	function setActive(i: number | null) {
-		active = i;
+		/** A solid circle instead of a ring. */
+		pie?: boolean;
+		/** A word to go under the total in the middle of the ring, such as 'socks'. */
+		centre?: string;
+		/** Changes how numbers are written, such as (n) => '£' + n. */
+		format?: (n: number) => string;
 	}
 </script>
 
-<div class="donut" style="--donut-size: {size}px;">
-	<div class="donut__chart-wrap">
-		<!-- role="img" + aria-label gives assistive tech a single spoken summary;
-		     the hidden list below provides the granular fallback. -->
-		<svg
-			class="donut__svg"
-			class:donut--pie={isPie}
-			viewBox="0 0 {VIEW} {VIEW}"
-			role="img"
-			aria-label={figureLabel}
-		>
-			{#if segments.length === 0}
+<script lang="ts">
+	let {
+		data,
+		ariaLabel,
+		pie = false,
+		centre = '',
+		format = (n) => n.toLocaleString('en-GB', { maximumSignificantDigits: 12 })
+	}: DonutChartProps = $props();
+
+	/** The slice under the mouse, so its row and its wedge can light up together. */
+	let lit = $state<number | null>(null);
+
+	// Only numbers above zero can be a share of something.
+	const sizes = $derived(data.map(({ value }) => (Number.isFinite(value) && value > 0 ? value : 0)));
+	const total = $derived(sizes.reduce((sum, size) => sum + size, 0));
+
+	// Whole percentages that add up to 100: round them all down, then give the
+	// spare points to the ones that lost the most.
+	const points = $derived.by(() => {
+		const exact = sizes.map((size) => (total ? (size / total) * 100 : 0));
+		const whole = exact.map(Math.floor);
+		const spare = total ? 100 - whole.reduce((sum, n) => sum + n, 0) : 0;
+		exact
+			.map((n, i) => ({ i, lost: n - whole[i] }))
+			.sort((a, b) => b.lost - a.lost)
+			.slice(0, spare)
+			.forEach(({ i }) => whole[i]++);
+		return whole;
+	});
+
+	function share(i: number) {
+		const { value } = data[i];
+		if (!total || !Number.isFinite(value) || value < 0) return '—';
+		return value > 0 && points[i] === 0 ? '<1%' : `${points[i]}%`;
+	}
+
+	// The ring is measured as 100 long, so a slice's length is its percentage.
+	// A tiny slice is drawn a little bigger than it is, or nobody would see it.
+	const wedges = $derived.by(() => {
+		const drawn = sizes.map((size, i) => ({ i, length: (size / total) * 100 })).filter(({ i }) => sizes[i] > 0);
+		const roomy = drawn.map(({ i, length }) => ({ i, length: Math.max(length, 2) }));
+		const scale = 100 / roomy.reduce((sum, { length }) => sum + length, 0);
+		const gap = drawn.length > 1 ? 0.6 : 0; // one slice is a whole ring
+		let start = 0;
+		return roomy.map(({ i, length }) => {
+			const wedge = { i, start, length: length * scale - gap };
+			start += length * scale;
+			return wedge;
+		});
+	});
+
+	$effect(() => {
+		if (!import.meta.env.DEV) return;
+		for (const { label, value } of data) {
+			if (value < 0) console.warn(`DonutChart: "${label}" is below zero, so it has no slice.`);
+		}
+	});
+
+	function point(event: PointerEvent) {
+		const slice = (event.target as Element).closest<HTMLElement>('[data-slice]');
+		lit = slice ? Number(slice.dataset.slice) : null;
+	}
+</script>
+
+<figure
+	class={['donut', { pie, pointing: lit !== null && sizes[lit] > 0 }]}
+	aria-label={ariaLabel ?? (pie ? 'Pie chart' : 'Donut chart')}
+	onpointerover={point}
+	onpointerleave={() => (lit = null)}
+>
+	<div class="dial">
+		<!-- The list says everything, so screen readers skip the drawing. -->
+		<svg viewBox="0 0 42 42" aria-hidden="true">
+			<circle class="track" cx="21" cy="21" r={pie ? 10.5 : 17.5} stroke-width={pie ? 21 : 7} />
+			{#each wedges as { i, start, length } (i)}
 				<circle
-					class="donut__track"
-					{cx}
-					{cy}
-					r={radius}
-					fill="none"
-					stroke-width={strokeVB}
+					class={['slice', { lit: lit === i }]}
+					data-slice={i}
+					cx="21"
+					cy="21"
+					r={pie ? 10.5 : 17.5}
+					stroke={data[i].colour}
+					stroke-width={pie ? 21 : 7}
+					pathLength="100"
+					stroke-dasharray="{length} {100 - length}"
+					stroke-dashoffset={-start}
 				/>
-			{:else}
-				<!-- Faint track behind the slices keeps a donut readable even with tiny values. -->
-				{#if !isPie}
-					<circle
-						class="donut__track"
-						{cx}
-						{cy}
-						r={radius}
-						fill="none"
-						stroke-width={strokeVB}
-					/>
-				{/if}
-				<g class="donut__rings" transform="rotate(-90 {cx} {cy})">
-					{#each segments as seg, i (seg.label + i)}
-						<circle
-							class="donut__seg"
-							class:donut__seg--active={active === i}
-							class:donut__seg--dim={active !== null && active !== i}
-							{cx}
-							{cy}
-							r={radius}
-							fill="none"
-							stroke={seg.colour}
-							stroke-width={strokeVB}
-							stroke-dasharray="{seg.dash} {circumference - seg.dash}"
-							stroke-dashoffset={seg.offset}
-							stroke-linecap="butt"
-							tabindex="0"
-							role="button"
-							aria-label="{seg.label}: {seg.value}, {fmtPercent(seg.percent)}"
-							onmouseenter={() => setActive(i)}
-							onmouseleave={() => setActive(null)}
-							onfocus={() => setActive(i)}
-							onblur={() => setActive(null)}
-						/>
-					{/each}
-				</g>
-			{/if}
+			{/each}
 		</svg>
-
-		<!-- Centre label only makes sense when there is a hole to put it in. -->
-		{#if !isPie && (centreLabel || centreSub || active !== null)}
-			<div class="donut__centre" aria-hidden="true">
-				{#if active !== null && segments[active]}
-					<span class="donut__centre-value">{fmtPercent(segments[active].percent)}</span>
-					<span class="donut__centre-sub">{segments[active].label}</span>
-				{:else}
-					{#if centreLabel}<span class="donut__centre-value">{centreLabel}</span>{/if}
-					{#if centreSub}<span class="donut__centre-sub">{centreSub}</span>{/if}
-				{/if}
-			</div>
-		{/if}
-
-		<!-- Tooltip floats above the chart on hover/focus; text duplicated into aria above. -->
-		{#if active !== null && segments[active]}
-			<div class="donut__tooltip" role="status">
-				<span class="donut__tooltip-dot" style="background:{segments[active].colour};"></span>
-				<strong>{segments[active].label}</strong>
-				<span class="donut__tooltip-val"
-					>{segments[active].value} · {fmtPercent(segments[active].percent)}</span
-				>
+		{#if !pie}
+			<div class="centre" style:--letters={Math.max(1, format(total).length)}>
+				<strong>{format(total)}</strong>
+				{#if centre}<span>{centre}</span>{/if}
 			</div>
 		{/if}
 	</div>
 
-	{#if showLegend && segments.length > 0}
-		<ul class="donut__legend">
-			{#each segments as seg, i (seg.label + i)}
-				<li>
-					<button
-						type="button"
-						class="donut__legend-item"
-						class:donut__legend-item--active={active === i}
-						onmouseenter={() => setActive(i)}
-						onmouseleave={() => setActive(null)}
-						onfocus={() => setActive(i)}
-						onblur={() => setActive(null)}
-					>
-						<span class="donut__swatch" style="background:{seg.colour};"></span>
-						<span class="donut__legend-label">{seg.label}</span>
-						<span class="donut__legend-value">{seg.value}</span>
-						<span class="donut__legend-pct">{fmtPercent(seg.percent)}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	<!-- Visually-hidden data table fallback for assistive tech and no-CSS contexts. -->
-	<ul class="donut__sr">
-		{#each segments as seg, i (seg.label + 'sr' + i)}
-			<li>{seg.label}: {seg.value} ({fmtPercent(seg.percent)})</li>
+	<ul role="list">
+		{#each data as { label, value, colour }, i (i)}
+			<li data-slice={i} class={{ lit: lit === i }}>
+				<span class="swatch" style:background={colour}></span>
+				<span class="name">{label}</span>
+				<span class="value">{Number.isFinite(value) ? format(value) : '—'}</span>
+				<span class="share">{share(i)}</span>
+			</li>
 		{/each}
 	</ul>
-</div>
+</figure>
 
 <style>
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
 	.donut {
-		/* Light defaults live on the component root; the dark block below flips chrome only. */
-		--donut-track: #e7e8ee;
-		--donut-text: #1c1d22;
-		--donut-muted: #6b6f76;
-		--donut-tooltip-bg: #ffffff;
-		--donut-tooltip-border: #e2e3e9;
-		--donut-tooltip-shadow: rgba(20, 22, 30, 0.16);
-		--donut-focus: #4f46e5;
-		--donut-legend-hover: #f3f4f8;
-
+		color-scheme: light dark;
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: center;
 		align-items: center;
 		gap: 1.5rem;
-		color: var(--donut-text);
-		font-family:
-			ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-	}
-
-	.donut__chart-wrap {
-		position: relative;
-		width: var(--donut-size);
-		height: var(--donut-size);
-		flex: 0 0 auto;
-	}
-
-	.donut__svg {
+		box-sizing: border-box;
 		width: 100%;
-		height: 100%;
-		overflow: visible;
+		margin: 0;
+		background: var(--paper, light-dark(#ffffff, #18191c));
+		color: var(--ink, light-dark(#1c1d22, #eceef4));
+		text-align: left;
+	}
+	:global([data-theme='light']) .donut {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .donut {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .donut {
+		color-scheme: light;
+	}
+
+	.dial {
+		position: relative;
+		width: min(var(--dial, 220px), 100%);
+		aspect-ratio: 1;
+		container-type: inline-size;
+	}
+	svg {
 		display: block;
+		width: 100%;
+		rotate: -90deg; /* So the first slice starts at the top. */
+	}
+	circle {
+		fill: none;
+	}
+	.track {
+		stroke: var(--line, light-dark(#e7e8ee, #2b2d36));
 	}
 
-	.donut__track {
-		stroke: var(--donut-track);
-	}
-
-	.donut__seg {
-		cursor: pointer;
-		transition:
-			transform 180ms ease,
-			opacity 180ms ease,
-			filter 180ms ease;
-		transform-box: fill-box;
-		transform-origin: center;
-		outline: none;
-	}
-
-	/* Raise = scale the wedge out from the centre so it reads as "lifted". */
-	.donut__seg--active {
-		transform: scale(1.06);
-		filter: drop-shadow(0 1px 3px var(--donut-tooltip-shadow));
-	}
-
-	.donut__seg--dim {
-		opacity: 0.4;
-	}
-
-	.donut__seg:focus-visible {
-		filter: drop-shadow(0 0 0 3px var(--donut-focus));
-	}
-
-	.donut__centre {
+	.centre {
 		position: absolute;
 		inset: 0;
 		display: flex;
 		flex-direction: column;
-		align-items: center;
 		justify-content: center;
+		align-items: center;
+		margin: 0;
+		line-height: 1.2;
 		text-align: center;
 		pointer-events: none;
-		padding: 18%;
+	}
+	.centre strong {
+		/* Smaller for a longer number, so that it stays inside the hole. */
+		font-size: min(14cqi, 100cqi / var(--letters));
+	}
+	.centre span {
+		max-width: 56%;
+		color: var(--quiet, light-dark(#5f636b, #a2a8b4));
+		font-size: 0.8rem;
 	}
 
-	.donut__centre-value {
-		font-size: clamp(1.1rem, 5vw, 1.6rem);
-		font-weight: 700;
-		line-height: 1.1;
-	}
-
-	.donut__centre-sub {
-		font-size: 0.72rem;
-		color: var(--donut-muted);
-		margin-top: 0.15rem;
-	}
-
-	.donut__tooltip {
-		position: absolute;
-		top: -0.5rem;
-		left: 50%;
-		transform: translate(-50%, -100%);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		white-space: nowrap;
-		background: var(--donut-tooltip-bg);
-		border: 1px solid var(--donut-tooltip-border);
-		border-radius: 0.5rem;
-		padding: 0.35rem 0.55rem;
-		font-size: 0.78rem;
-		box-shadow: 0 6px 18px var(--donut-tooltip-shadow);
-		z-index: 2;
-		pointer-events: none;
-	}
-
-	.donut__tooltip-dot {
-		width: 0.6rem;
-		height: 0.6rem;
-		border-radius: 50%;
-		flex: 0 0 auto;
-	}
-
-	.donut__tooltip-val {
-		color: var(--donut-muted);
-	}
-
-	.donut__legend {
-		list-style: none;
+	ul {
+		flex: 1 1 13rem;
+		max-width: 24rem;
+		min-width: 0;
 		margin: 0;
 		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-		min-width: 0;
+		list-style: none;
 	}
-
-	.donut__legend-item {
+	li {
 		display: grid;
-		grid-template-columns: auto 1fr auto auto;
-		align-items: center;
-		gap: 0.5rem;
-		width: 100%;
-		background: none;
-		border: 1px solid transparent;
+		grid-template-columns: auto minmax(0, 1fr) auto 3rem;
+		align-items: baseline;
+		gap: 0.6rem;
+		padding: 0.4rem 0.5rem;
 		border-radius: 0.5rem;
-		padding: 0.3rem 0.5rem;
-		font: inherit;
-		color: inherit;
-		cursor: pointer;
-		text-align: left;
 	}
-
-	.donut__legend-item:hover,
-	.donut__legend-item--active {
-		background: var(--donut-legend-hover);
-	}
-
-	.donut__legend-item:focus-visible {
-		outline: 2px solid var(--donut-focus);
-		outline-offset: 1px;
-	}
-
-	.donut__swatch {
+	.swatch {
 		width: 0.8rem;
 		height: 0.8rem;
 		border-radius: 0.2rem;
-		flex: 0 0 auto;
+		forced-color-adjust: none; /* High-contrast mode would otherwise paint every square the same. */
 	}
-
-	.donut__legend-label {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.name {
+		overflow-wrap: anywhere;
 	}
-
-	.donut__legend-value {
+	.value,
+	.share {
 		font-variant-numeric: tabular-nums;
-		font-weight: 600;
-	}
-
-	.donut__legend-pct {
-		font-variant-numeric: tabular-nums;
-		color: var(--donut-muted);
-		min-width: 2.8rem;
 		text-align: right;
 	}
-
-	/* Screen-reader-only fallback list. */
-	.donut__sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-		white-space: nowrap;
-		border: 0;
+	.value {
+		font-weight: 700;
+	}
+	.share {
+		color: var(--quiet, light-dark(#5f636b, #a2a8b4));
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.donut {
-			--donut-track: #2b2d36;
-			--donut-text: #eceef4;
-			--donut-muted: #9aa0ac;
-			--donut-tooltip-bg: #1b1d24;
-			--donut-tooltip-border: #343742;
-			--donut-tooltip-shadow: rgba(0, 0, 0, 0.5);
-			--donut-focus: #818cf8;
-			--donut-legend-hover: #23262f;
+	/* Only for a mouse. After a tap it would stay lit, with nothing to say how to put it out. */
+	@media (hover: hover) {
+		.pointing .slice:not(.lit) {
+			opacity: 0.35;
+		}
+		li.lit {
+			background: color-mix(in srgb, currentColor 9%, transparent);
 		}
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.donut__seg {
-			transition: none;
+	@media (prefers-reduced-motion: no-preference) {
+		.slice {
+			transition: opacity 0.15s;
 		}
 	}
 </style>

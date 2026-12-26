@@ -5,20 +5,15 @@
 
 	const shell = catalogShellPropsForSlug('/richtexteditor')!;
 
-	// Variant 1 — blank editor; show the sanitised output live.
-	let blankHtml = $state('');
-
-	// Variant 2 — seeded with formatting so the toolbar shows active state.
-	let seededHtml = $state(
-		'<h2>Release notes</h2><p>We shipped <strong>three</strong> fixes and one <em>shiny</em> feature. See the <a href="https://example.com">changelog</a>.</p><ul><li>Faster cold start</li><li>Dark-mode polish</li></ul>'
+	let draft = $state('<p>Dear upstairs neighbour,</p><p>It is <strong>two in the morning</strong>. Must you practise the <em>same</em> four notes?</p><p>Yours, wide awake,<br>Pat in 4B</p>');
+	let notes = $state(
+		'<h2>Things to leave out</h2><p>A few phrases that may not help.</p><ul><li>As my ceiling will confirm</li><li>In the interests of your trombone</li><li>See attached recording</li></ul>'
 	);
-
-	// Variant 3 — read-only / disabled.
 	const lockedHtml =
-		'<h2>Locked draft</h2><p>This editor is <strong>disabled</strong> — useful for read-only previews.</p>';
+		'<p>Dear upstairs neighbour,</p><p>Would you mind practising a little earlier? I’d love to hear how the tune ends.</p><p>Many thanks,<br>Pat in 4B</p>';
 
 	const codeExplanation =
-		'The editor is a single contenteditable region driven by document.execCommand for formatting (deprecated but still universally implemented). On every edit it parses its own innerHTML inside a detached, inert document, walks the tree against a strict tag allowlist — keeping b/i/u/strong/em/a[href]/h2/ul/ol/li/p/br, unwrapping everything else, and rejecting unsafe link schemes — then emits the cleaned HTML through a bindable value and an onChange callback.';
+		'Paste a paragraph or select a few words to format them. The editor cleans pasted HTML before inserting it and gives you a cleaned copy after each edit. Check and clean content again on your server before displaying it.';
 </script>
 
 <svelte:head>
@@ -34,33 +29,31 @@
 	{#snippet demo()}
 		<div class="rte-demo">
 			<section class="rte-demo-block">
-				<h3>Blank editor with live output</h3>
+				<h3>Draft one · Definitely do not send</h3>
 				<p class="rte-demo-hint">
-					Type, then format with the toolbar. The sanitised HTML the component emits appears below.
+					Can you make Pat sound less cross? Select a few words and try the toolbar.
 				</p>
-				<RichTextEditor bind:value={blankHtml} placeholder="Write something brilliant…" />
+				<RichTextEditor bind:value={draft} placeholder="Write something brilliant…" />
 				<div class="rte-demo-state">
 					<span class="rte-demo-label">Sanitised output</span>
-					<pre class="rte-demo-code">{blankHtml || '(empty)'}</pre>
+					<pre class="rte-demo-code">{draft || '(empty)'}</pre>
 				</div>
 			</section>
 
 			<section class="rte-demo-block">
-				<h3>Seeded content</h3>
+				<h3>Notes to self</h3>
 				<p class="rte-demo-hint">
-					Pre-filled with a heading, bold/italic runs, a link and a bullet list. Place the caret
-					inside formatted text to see the toolbar reflect the active state.
+					Choose a line in the list. The bullet button lights up.
 				</p>
-				<RichTextEditor bind:value={seededHtml} />
+				<RichTextEditor bind:value={notes} ariaLabel="Notes to self" />
 			</section>
 
 			<section class="rte-demo-block">
-				<h3>Disabled (read-only)</h3>
+				<h3>What Pat actually sent</h3>
 				<p class="rte-demo-hint">
-					With <code>disabled</code> the surface is greyed, the toolbar is inert and the region is
-					no longer editable.
+					This copy is read-only.
 				</p>
-				<RichTextEditor value={lockedHtml} disabled />
+				<RichTextEditor value={lockedHtml} ariaLabel="Sent letter" disabled />
 			</section>
 		</div>
 	{/snippet}
@@ -80,7 +73,7 @@
 					<td><code>value</code></td>
 					<td><code>string</code> (bindable)</td>
 					<td><code>''</code></td>
-					<td>Sanitised HTML content. Reading gives clean HTML; setting it (while unfocused) replaces the editor body.</td>
+					<td>HTML for the draft. External replacements wait until focus leaves the editor and toolbar.</td>
 				</tr>
 				<tr>
 					<td><code>placeholder</code></td>

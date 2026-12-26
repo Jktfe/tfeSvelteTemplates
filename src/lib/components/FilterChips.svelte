@@ -1,288 +1,203 @@
 <!--
-  ============================================================
-  FilterChips - Toggleable filter pills
-  ============================================================
+  FilterChips — a row of chips that people press to narrow down a list. They can choose
+  as many as they like, and Clear lets them start again.
 
-  🎯 WHAT IT DOES
-  Renders a horizontal row of small "chips" that users can toggle to
-  filter content (e.g. blog tags, product categories, search facets).
-  Multi-select by default — each chip toggles independently. Switch
-  to single-select for radio-style behaviour.
+  Each chip is a real check box, so the keyboard, forms and screen readers just work.
+  You do the narrowing: it only tells you what's chosen.
 
-  ✨ FEATURES
-  • Multi-select (default) or single-select mode
-  • Active (filled) vs inactive (outlined) styling
-  • Optional removable mode — each chip gets a × to dismiss
-  • Optional "All" reset chip that clears the selection
-  • Configurable size (sm/md/lg)
-  • Custom active palette (background + text colours)
-  • Wraps onto multiple rows on narrow screens
-
-  ♿ ACCESSIBILITY
-  • role="group" with aria-label
-  • Each chip is a real <button> with aria-pressed for selection state
-  • Remove button has its own aria-label "Remove [chip label]"
-  • Keyboard: Tab between chips, Space/Enter to toggle, Tab to reach × then Space to remove
-  • Honours prefers-reduced-motion
-
-  📦 DEPENDENCIES
-  Zero dependencies. Inline × SVG + scoped CSS.
-
-  🎨 USAGE
-  let selected = $state<string[]>(['design']);
-  const options = [
-    { value: 'design', label: 'Design' },
-    { value: 'engineering', label: 'Engineering' }
-  ];
-  <FilterChips {options} bind:selected />
-
-  📋 PROPS
-  | Prop          | Type                          | Default     | Description |
-  |---------------|-------------------------------|-------------|-------------|
-  | options       | { value, label, count? }[]    | required    | Chip data |
-  | selected      | string[]                      | []          | Selected values (bindable) |
-  | mode          | 'multi' \| 'single'           | 'multi'     | Selection behaviour |
-  | size          | 'sm' \| 'md' \| 'lg'          | 'md'        | Chip size |
-  | removable     | boolean                       | false       | Show × on each chip |
-  | onRemove      | (value: string) => void       | -           | Fired when × clicked |
-  | showAll       | boolean                       | false       | Show 'All' reset chip |
-  | allLabel      | string                        | 'All'       | Label for the reset chip |
-  | activeBg      | string                        | '#1f2937'   | Active chip background |
-  | activeText    | string                        | '#ffffff'   | Active chip text colour |
-  | ariaLabel     | string                        | 'Filters'   | Group label |
-  | onChange      | (selected: string[]) => void  | -           | Selection changed |
-  | class         | string                        | ''          | Extra classes |
-
-  ============================================================
+  No dependencies beyond Svelte 5.
+  Start with <FilterChips label="Only show" options={['Alive', 'Musical']} bind:selected />
 -->
-
-<script lang="ts">
-	interface Option {
+<script lang="ts" module>
+	export interface FilterChip {
 		value: string;
 		label: string;
+		/** A number to show after the words. */
 		count?: number;
 	}
 
-	interface Props {
-		options: Option[];
+	export interface FilterChipsProps {
+		/** The words above the chips. */
+		label: string;
+		/** Plain words, or a value and a label for each. */
+		options: (string | FilterChip)[];
+		/** The ones that are chosen. Use bind:selected. */
 		selected?: string[];
-		mode?: 'multi' | 'single';
-		size?: 'sm' | 'md' | 'lg';
-		removable?: boolean;
-		onRemove?: (value: string) => void;
-		showAll?: boolean;
-		allLabel?: string;
-		activeBg?: string;
-		activeText?: string;
-		ariaLabel?: string;
-		onChange?: (selected: string[]) => void;
-		class?: string;
-	}
-
-	let {
-		options,
-		selected = $bindable([]),
-		mode = 'multi',
-		size = 'md',
-		removable = false,
-		onRemove,
-		showAll = false,
-		allLabel = 'All',
-		activeBg = '#1f2937',
-		activeText = '#ffffff',
-		ariaLabel = 'Filters',
-		onChange,
-		class: extraClass = ''
-	}: Props = $props();
-
-	function isSelected(value: string): boolean {
-		return selected.includes(value);
-	}
-
-	// Multi: toggle in/out. Single: replace selection with this value, or clear if same.
-	function toggle(value: string) {
-		if (mode === 'single') {
-			selected = isSelected(value) ? [] : [value];
-		} else {
-			selected = isSelected(value)
-				? selected.filter((v) => v !== value)
-				: [...selected, value];
-		}
-		onChange?.(selected);
-	}
-
-	function clearAll() {
-		selected = [];
-		onChange?.(selected);
-	}
-
-	function remove(value: string, event: Event) {
-		// Stop the click bubbling to the chip's own toggle handler.
-		event.stopPropagation();
-		selected = selected.filter((v) => v !== value);
-		onRemove?.(value);
-		onChange?.(selected);
+		/** The name to send them under, if they're in a form. */
+		name?: string;
 	}
 </script>
 
-<div
-	class="filter-chips chips-{size} {extraClass}"
-	role="group"
-	aria-label={ariaLabel}
->
-	{#if showAll}
-		<button
-			type="button"
-			class="chip chip-all"
-			class:chip-active={selected.length === 0}
-			aria-pressed={selected.length === 0}
-			onclick={clearAll}
-			style:--active-bg={activeBg}
-			style:--active-text={activeText}
-		>
-			{allLabel}
-		</button>
-	{/if}
+<script lang="ts">
+	let { label, options, selected = $bindable([]), name }: FilterChipsProps = $props();
 
-	{#each options as option (option.value)}
-		{@const active = isSelected(option.value)}
-		<button
-			type="button"
-			class="chip"
-			class:chip-active={active}
-			aria-pressed={active}
-			onclick={() => toggle(option.value)}
-			style:--active-bg={activeBg}
-			style:--active-text={activeText}
-		>
-			<span class="chip-label">{option.label}</span>
-			{#if option.count !== undefined}
-				<span class="chip-count">{option.count}</span>
-			{/if}
-			{#if removable && active}
-				<!--
-					Inner remove button — wrapped in a <span> so the click handler can
-					stopPropagation without firing the chip's own toggle.
-				-->
-				<span
-					class="chip-remove"
-					role="button"
-					tabindex="0"
-					aria-label="Remove {option.label}"
-					onclick={(e) => remove(option.value, e)}
-					onkeydown={(e) => {
-						if (e.key === 'Enter' || e.key === ' ') {
-							e.preventDefault();
-							remove(option.value, e);
-						}
-					}}
-				>
-					<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
-						<line x1="18" y1="6" x2="6" y2="18" />
-						<line x1="6" y1="6" x2="18" y2="18" />
-					</svg>
+	const start = $state.snapshot(selected); // A form's reset button goes back to this. A copy, as the page can add to its own list.
+	const chips = $derived(options.map((option): FilterChip => (typeof option === 'string' ? { value: option, label: option } : option)));
+	let row: HTMLElement;
+
+	function choose(value: string, on: boolean) {
+		if (on === selected.includes(value)) return;
+		selected = on ? [...selected, value] : selected.filter((other) => other !== value);
+	}
+
+	function clear(event: MouseEvent) {
+		selected = [];
+		// Clear is about to hide, so don't leave the keyboard on it. The page may scroll to show where
+		// it went, but not for a mouse or a finger. A press from the keyboard has a detail of 0.
+		row.querySelector('input')?.focus({ preventScroll: event.detail !== 0 });
+	}
+
+	// Holding Enter on Clear carries on here, on the first chip, where it would send the form.
+	function stopHeldEnter(event: KeyboardEvent) {
+		if (event.key === 'Enter' && event.repeat) event.preventDefault();
+	}
+</script>
+
+<fieldset class="tfe-chips">
+	<legend>{label}</legend>
+	<div class="tfe-chips-row" bind:this={row}>
+		{#each chips as { value, label, count } (value)}
+			<label>
+				<input
+					type="checkbox"
+					{name}
+					{value}
+					defaultChecked={start.includes(value)}
+					bind:checked={() => selected.includes(value), (on) => choose(value, on)}
+					onkeydown={stopHeldEnter}
+				/>
+				<span class="tfe-chip">
+					<!-- A plus, and then a tick, so it never depends on colour. -->
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /><path d="M4 13l5 5L20 7" /></svg>
+					<span>{label}</span>
+					{#if count !== undefined}<span class="tfe-chip-count">{count}</span>{/if}
 				</span>
-			{/if}
-		</button>
-	{/each}
-</div>
+			</label>
+		{/each}
+		<button type="button" class={['tfe-chips-clear', { 'tfe-chips-unused': !selected.length }]} onclick={clear}>Clear</button>
+	</div>
+</fieldset>
 
 <style>
-	.filter-chips {
+	/* Light or dark: data-theme if the page sets one, otherwise the system. */
+	.tfe-chips { color-scheme: light dark; }
+	:global([data-theme='light']) .tfe-chips { color-scheme: light; }
+	:global([data-theme='dark']) .tfe-chips { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .tfe-chips { color-scheme: light; }
+
+	.tfe-chips {
+		min-width: 0;
+		max-width: 100%;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	legend {
+		padding: 0 0 0.6rem;
+		font-weight: 600;
+		line-height: 1.5;
+	}
+
+	.tfe-chips-clear {
+		min-height: 2.75rem;
+		padding: 0 0.6rem;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
+	/* Hidden from everybody, the keyboard too, until there's something to clear. */
+	.tfe-chips-unused {
+		visibility: hidden;
+	}
+
+	.tfe-chips-row {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem;
-		align-items: center;
 	}
 
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.375rem;
-		background: #ffffff;
-		color: #374151;
-		border: 1px solid #d1d5db;
-		border-radius: 9999px;
-		font: inherit;
-		font-weight: 500;
+	label {
+		position: relative;
+		display: flex;
+		max-width: 100%;
 		cursor: pointer;
-		transition:
-			background 0.15s ease,
-			color 0.15s ease,
-			border-color 0.15s ease,
-			transform 0.15s ease;
 	}
 
-	.chip:hover {
-		background: #f9fafb;
-		border-color: #9ca3af;
+	/* Still there for the keyboard and screen readers, and as big as the whole chip. */
+	input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		cursor: inherit;
 	}
 
-	.chip:focus-visible {
-		outline: 2px solid #3b82f6;
-		outline-offset: 2px;
+	.tfe-chip {
+		display: flex;
+		align-items: center;
+		gap: 0.4em;
+		box-sizing: border-box;
+		min-width: 0;
+		min-height: 2.75rem; /* Room for a thumb. */
+		padding-block: 0.4rem;
+		padding-inline: 0.75rem 1rem;
+		border: 1px solid;
+		border-color: light-dark(#79818e, #8b94a3);
+		border-radius: 1.375rem;
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+		transition: background-color 0.15s, color 0.15s;
 	}
 
-	.chip-active {
-		background: var(--active-bg);
-		color: var(--active-text);
-		border-color: var(--active-bg);
-	}
-
-	.chip-active:hover {
-		background: var(--active-bg);
-		border-color: var(--active-bg);
-		filter: brightness(0.95);
-	}
-
-	.chip-count {
-		font-size: 0.8em;
-		opacity: 0.7;
+	.tfe-chip-count {
+		font-size: 0.85em;
 		font-variant-numeric: tabular-nums;
 	}
 
-	.chip-remove {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1rem;
-		height: 1rem;
-		margin-left: 0.125rem;
-		margin-right: -0.25rem;
-		border-radius: 9999px;
-		opacity: 0.85;
-		cursor: pointer;
-		transition: opacity 0.15s ease, background 0.15s ease;
+	svg {
+		flex: none;
+		width: 1em;
+		height: 1em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 3;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
-	.chip-remove:hover {
-		opacity: 1;
-		background: rgba(255, 255, 255, 0.25);
+	input:not(:checked) + .tfe-chip path:last-child,
+	input:checked + .tfe-chip path:first-child {
+		display: none;
 	}
 
-	.chip-remove:focus-visible {
-		outline: 2px solid currentColor;
-		outline-offset: 1px;
+	input:checked + .tfe-chip {
+		border-color: transparent;
+		background-color: var(--filter-chips-colour, light-dark(#1d2a44, #dfe7f7));
+		color: var(--filter-chips-ink, light-dark(#fff, #14181f));
 	}
 
-	/* Sizes */
-	.chips-sm .chip {
-		padding: 0.25rem 0.625rem;
-		font-size: 0.75rem;
+	input:focus-visible + .tfe-chip {
+		outline: 3px solid currentColor;
+		outline-offset: 2px;
 	}
-	.chips-md .chip {
-		padding: 0.375rem 0.875rem;
-		font-size: 0.875rem;
+
+	.tfe-chips-clear:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -3px;
 	}
-	.chips-lg .chip {
-		padding: 0.5rem 1.125rem;
-		font-size: 1rem;
+
+	@media (hover: hover) {
+		input:not(:checked):hover + .tfe-chip { border-color: currentColor; }
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.chip,
-		.chip-remove {
-			transition: none;
-		}
+		.tfe-chip { transition: none; }
 	}
 </style>

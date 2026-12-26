@@ -1,12 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, fireEvent, screen, cleanup } from '@testing-library/svelte';
 import ContextMenuTestHarness from './ContextMenuTestHarness.test.svelte';
 import {
 	isInteractiveItem,
-	normalizeItems,
-	clampToViewport,
 	nextEnabledIndex,
-	isReducedMotion,
 	type ContextMenuItem
 } from './ContextMenu.svelte';
 
@@ -34,95 +31,6 @@ describe('ContextMenu — pure helpers', () => {
 					danger: true
 				})
 			).toBe(true);
-		});
-	});
-
-	describe('normalizeItems', () => {
-		it('returns an empty array when given a non-array', () => {
-			expect(normalizeItems(null)).toEqual([]);
-			expect(normalizeItems(undefined)).toEqual([]);
-			expect(normalizeItems('items')).toEqual([]);
-			expect(normalizeItems(42)).toEqual([]);
-		});
-
-		it('preserves divider entries verbatim', () => {
-			expect(normalizeItems([{ type: 'divider' }])).toEqual([{ type: 'divider' }]);
-		});
-
-		it('drops items missing id or label', () => {
-			expect(
-				normalizeItems([
-					{ id: 'a', label: 'A' },
-					{ id: 'b' }, // missing label
-					{ label: 'C' }, // missing id
-					{ id: 'd', label: 'D' }
-				])
-			).toEqual([
-				{ id: 'a', label: 'A', shortcut: undefined, disabled: false, danger: false },
-				{ id: 'd', label: 'D', shortcut: undefined, disabled: false, danger: false }
-			]);
-		});
-
-		it('drops duplicates by id, keeping the first occurrence', () => {
-			const out = normalizeItems([
-				{ id: 'edit', label: 'Edit' },
-				{ id: 'edit', label: 'Edit Again' },
-				{ id: 'copy', label: 'Copy' }
-			]);
-			expect(out).toHaveLength(2);
-			expect(out[0]).toMatchObject({ id: 'edit', label: 'Edit' });
-			expect(out[1]).toMatchObject({ id: 'copy', label: 'Copy' });
-		});
-
-		it('coerces optional fields to safe defaults', () => {
-			const out = normalizeItems([
-				{ id: 'a', label: 'A', shortcut: 123, disabled: 'yes', danger: 1 }
-			]);
-			expect(out[0]).toEqual({
-				id: 'a',
-				label: 'A',
-				shortcut: undefined,
-				disabled: false,
-				danger: false
-			});
-		});
-
-		it('drops non-objects silently', () => {
-			expect(normalizeItems([null, undefined, 1, 'x', { id: 'a', label: 'A' }])).toHaveLength(1);
-		});
-	});
-
-	describe('clampToViewport', () => {
-		it('returns the input unchanged when the menu fits in the viewport', () => {
-			expect(clampToViewport(100, 100, 200, 100, 1024, 768)).toEqual({ x: 100, y: 100 });
-		});
-
-		it('flips horizontally when the menu would overflow the right edge', () => {
-			const out = clampToViewport(900, 100, 200, 100, 1024, 768);
-			expect(out.x).toBeLessThan(900);
-			expect(out.x).toBe(900 - 200);
-			expect(out.y).toBe(100);
-		});
-
-		it('flips vertically when the menu would overflow the bottom edge', () => {
-			const out = clampToViewport(100, 700, 200, 100, 1024, 768);
-			expect(out.y).toBeLessThan(700);
-			expect(out.y).toBe(700 - 100);
-			expect(out.x).toBe(100);
-		});
-
-		it('flips on both axes when overflow occurs in both', () => {
-			const out = clampToViewport(950, 700, 200, 100, 1024, 768);
-			expect(out.x).toBe(950 - 200);
-			expect(out.y).toBe(700 - 100);
-		});
-
-		it('respects the padding when clamping near the top-left', () => {
-			expect(clampToViewport(2, 2, 200, 100, 1024, 768, 8)).toEqual({ x: 8, y: 8 });
-		});
-
-		it('uses the default padding of 8px when not specified', () => {
-			expect(clampToViewport(0, 0, 200, 100, 1024, 768)).toEqual({ x: 8, y: 8 });
 		});
 	});
 
@@ -173,22 +81,6 @@ describe('ContextMenu — pure helpers', () => {
 		});
 	});
 
-	describe('isReducedMotion', () => {
-		it('returns false when matchMedia is not available', () => {
-			const original = window.matchMedia;
-			// @ts-expect-error — temporarily delete for SSR-shape simulation
-			delete window.matchMedia;
-			expect(isReducedMotion()).toBe(false);
-			window.matchMedia = original;
-		});
-
-		it('reads the prefers-reduced-motion: reduce media query', () => {
-			const original = window.matchMedia;
-			window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
-			expect(isReducedMotion()).toBe(true);
-			window.matchMedia = original;
-		});
-	});
 });
 
 describe('ContextMenu — render contract', () => {
@@ -198,7 +90,7 @@ describe('ContextMenu — render contract', () => {
 		expect(screen.getByTestId('trigger-content').textContent).toContain('Right-click target');
 	});
 
-	it('does not render the menu when closed', () => {
+	it('hides the menu from the accessibility tree when closed', () => {
 		render(ContextMenuTestHarness);
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
@@ -224,20 +116,11 @@ describe('ContextMenu — render contract', () => {
 });
 
 describe('ContextMenu — pointer interaction', () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
-	});
-
 	it('opens the menu on contextmenu event with role=menu visible', async () => {
 		const { container } = render(ContextMenuTestHarness);
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger, { clientX: 50, clientY: 50 });
-		await vi.runAllTimersAsync();
 
 		const menu = await screen.findByRole('menu');
 		expect(menu).toBeTruthy();
@@ -250,7 +133,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const items = screen.getAllByRole('menuitem');
 		expect(items).toHaveLength(3);
@@ -263,7 +145,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		expect(trigger.getAttribute('aria-expanded')).toBe('true');
 	});
@@ -274,7 +155,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const editItem = container.querySelector('[data-context-menu-item-id="edit"]') as HTMLElement;
 		await fireEvent.click(editItem);
@@ -289,7 +169,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const deleteItem = container.querySelector('[data-context-menu-item-id="delete"]') as HTMLElement;
 		expect(deleteItem.classList.contains('ctx-item-danger')).toBe(true);
@@ -300,7 +179,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
@@ -310,7 +188,6 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const copyItem = container.querySelector('[data-context-menu-item-id="copy"]');
 		expect(copyItem?.querySelector('.ctx-item-shortcut')?.textContent).toBe('⌘C');
@@ -321,30 +198,20 @@ describe('ContextMenu — pointer interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		expect(screen.queryByRole('menu')).toBeTruthy();
 
-		await fireEvent.mouseDown(document.body);
+		await fireEvent.pointerDown(document.body);
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
 });
 
 describe('ContextMenu — keyboard interaction', () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
-	});
-
 	it('opens via Shift+F10 on the trigger', async () => {
 		const { container } = render(ContextMenuTestHarness);
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
-		await vi.runAllTimersAsync();
 
 		expect(screen.queryByRole('menu')).toBeTruthy();
 	});
@@ -354,7 +221,6 @@ describe('ContextMenu — keyboard interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.keyDown(trigger, { key: 'ContextMenu' });
-		await vi.runAllTimersAsync();
 
 		expect(screen.queryByRole('menu')).toBeTruthy();
 	});
@@ -364,7 +230,6 @@ describe('ContextMenu — keyboard interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const menu = screen.getByRole('menu');
 		await fireEvent.keyDown(menu, { key: 'Escape' });
@@ -377,7 +242,6 @@ describe('ContextMenu — keyboard interaction', () => {
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
 
 		const menu = screen.getByRole('menu');
 		await fireEvent.keyDown(menu, { key: 'Tab' });
@@ -385,31 +249,68 @@ describe('ContextMenu — keyboard interaction', () => {
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
 
-	it('Enter activates the focused item and fires onSelect', async () => {
-		const onSelect = vi.fn();
-		const { container } = render(ContextMenuTestHarness, { props: { onSelect } });
+	it('moves focus to the first enabled item on open and returns it to the trigger on Escape', async () => {
+		const { container } = render(ContextMenuTestHarness);
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
+		trigger.focus();
 
-		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
+		await fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
+		expect(document.activeElement?.getAttribute('data-context-menu-item-id')).toBe('edit');
 
-		const menu = screen.getByRole('menu');
-		await fireEvent.keyDown(menu, { key: 'Enter' });
-
-		expect(onSelect).toHaveBeenCalledWith('edit');
+		await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+		expect(screen.queryByRole('menu')).toBeNull();
+		expect(document.activeElement).toBe(trigger);
 	});
 
-	it('Space activates the focused item and fires onSelect', async () => {
-		const onSelect = vi.fn();
-		const { container } = render(ContextMenuTestHarness, { props: { onSelect } });
+	it('ArrowDown/ArrowUp move focus across items, skipping dividers and wrapping', async () => {
+		const { container } = render(ContextMenuTestHarness);
 		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
 
 		await fireEvent.contextMenu(trigger);
-		await vi.runAllTimersAsync();
-
 		const menu = screen.getByRole('menu');
-		await fireEvent.keyDown(menu, { key: ' ' });
+		const focusedId = () => document.activeElement?.getAttribute('data-context-menu-item-id');
 
-		expect(onSelect).toHaveBeenCalledWith('edit');
+		await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+		expect(focusedId()).toBe('copy');
+		await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+		expect(focusedId()).toBe('delete');
+		await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+		expect(focusedId()).toBe('edit');
+		await fireEvent.keyDown(menu, { key: 'ArrowUp' });
+		expect(focusedId()).toBe('delete');
+	});
+
+	it('closes on a window-level Escape even when focus has left the menu', async () => {
+		const { container } = render(ContextMenuTestHarness);
+		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
+
+		await fireEvent.contextMenu(trigger);
+		expect(screen.getByRole('menu')).toBeTruthy();
+
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		expect(screen.queryByRole('menu')).toBeNull();
+	});
+
+	it('focuses the menu itself when no item is enabled', async () => {
+		const { container } = render(ContextMenuTestHarness, {
+			props: { items: [{ id: 'edit', label: 'Edit', disabled: true }] }
+		});
+		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
+		await fireEvent.keyDown(trigger, { key: 'Enter' });
+		const menu = screen.getByRole('menu');
+		expect(document.activeElement).toBe(menu);
+		await fireEvent.keyDown(menu, { key: 'Escape' });
+		expect(document.activeElement).toBe(trigger);
+	});
+
+	it('opens on ordinary activation without intercepting nested buttons', async () => {
+		const { container } = render(ContextMenuTestHarness);
+		const trigger = container.querySelector('.ctx-trigger') as HTMLElement;
+		const nested = document.createElement('button');
+		trigger.append(nested);
+		await fireEvent.click(nested);
+		expect(screen.queryByRole('menu')).toBeNull();
+		await fireEvent.click(screen.getByTestId('trigger-content'));
+		expect(screen.getByRole('menu')).toBeTruthy();
 	});
 });

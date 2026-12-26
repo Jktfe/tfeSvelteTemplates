@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PauseButton from '../PauseButton.svelte';
 	import NoiseField, {
 		type NoiseFieldIntensity,
 		type NoiseFieldMode
@@ -11,7 +12,6 @@
 	let liveIntensity = $state<NoiseFieldIntensity>('medium');
 	let liveMode = $state<NoiseFieldMode>('mono');
 	let liveOpacity = $state(0.45);
-	let liveAnimated = $state(true);
 
 	const intensityOptions: { id: NoiseFieldIntensity; label: string }[] = [
 		{ id: 'fine', label: 'Fine' },
@@ -25,18 +25,11 @@
 		{ id: 'retro', label: 'Retro' }
 	];
 
-	const usageSnippet = `<script>
-  import NoiseField from '$lib/components/NoiseField.svelte';
-</${'script'}>
-
-<NoiseField intensity="medium" mode="mono" opacity={0.45}>
-  <div class="hero">
-    <h1>Texture, not colour.</h1>
-  </div>
-</NoiseField>`;
 
 	const codeExplanation =
 		'NoiseField paints SVG <feTurbulence> + <feColorMatrix> grain into a single <rect> and layers it over its slot via mix-blend-mode. Three intensities pair baseFrequency with numOctaves so grain size and richness scale together; three modes cover mono, chroma RGB, and retro chromatic-plus-scanlines. The filter ID swaps from a static SSR token to a unique nf-N on mount, so hydration mismatch never shows.';
+
+	let paused = $state(false);
 </script>
 
 <svelte:head>
@@ -50,34 +43,34 @@
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'SVG filter', 'Overlay', 'Reduced-motion safe']}
-	{usageSnippet}
 	{codeExplanation}
 >
 	{#snippet demo()}
+		<PauseButton bind:paused />
 		<div class="nf-stack">
-			<NoiseField intensity="medium" mode="mono" opacity={0.45}>
+			<NoiseField {paused} intensity="medium" mode="mono" opacity={0.45}>
 				<!-- Dark stage is deliberate demo content — film grain reads on dark. -->
 				<div class="nf-stage nf-stage--mono">
 					<div class="nf-content">
-						<div class="nf-eyebrow">A NICE TERMINAL</div>
+						<div class="nf-eyebrow">FILM GRAIN</div>
 						<h3 class="nf-title">Texture, not colour.</h3>
 						<p class="nf-sub">Grain that lives over the surface, not next to it.</p>
 					</div>
 				</div>
 			</NoiseField>
 
-			<NoiseField intensity="coarse" mode="retro" opacity={0.55}>
+			<NoiseField {paused} intensity="coarse" mode="retro" opacity={0.55}>
 				<div class="nf-stage nf-stage--retro">
 					<pre class="nf-terminal">
-$ ant boot --mode=arcade
-&gt; loading kernel.................. ok
-&gt; mounting palette................ ok
-&gt; READY.
+$ play --retro-night
+&gt; dusting off the cabinet......... ok
+&gt; finding spare coins............. ok
+&gt; READY, PLAYER ONE.
 </pre>
 				</div>
 			</NoiseField>
 
-			<NoiseField intensity="fine" mode="chroma" opacity={0.35}>
+			<NoiseField {paused} intensity="fine" mode="chroma" opacity={0.35}>
 				<div class="nf-stage nf-stage--chroma">
 					<div class="nf-warm">
 						<div class="nf-warm__tag">SUMMER · 26</div>
@@ -87,19 +80,19 @@ $ ant boot --mode=arcade
 			</NoiseField>
 
 			<div class="nf-row">
-				<NoiseField intensity="fine" mode="mono" opacity={0.5}>
+				<NoiseField {paused} intensity="fine" mode="mono" opacity={0.5}>
 					<div class="nf-card">
 						<h3>Fine</h3>
 						<p>baseFreq 1.6 · 2 octaves</p>
 					</div>
 				</NoiseField>
-				<NoiseField intensity="medium" mode="mono" opacity={0.5}>
+				<NoiseField {paused} intensity="medium" mode="mono" opacity={0.5}>
 					<div class="nf-card">
 						<h3>Medium</h3>
 						<p>baseFreq 0.85 · 3 octaves</p>
 					</div>
 				</NoiseField>
-				<NoiseField intensity="coarse" mode="mono" opacity={0.5}>
+				<NoiseField {paused} intensity="coarse" mode="mono" opacity={0.5}>
 					<div class="nf-card">
 						<h3>Coarse</h3>
 						<p>baseFreq 0.4 · 4 octaves</p>
@@ -124,8 +117,7 @@ $ ant boot --mode=arcade
 							{#each intensityOptions as opt (opt.id)}
 								<button
 									type="button"
-									class="nf-pill"
-									class:nf-pill--active={liveIntensity === opt.id}
+									class={['nf-pill', { 'nf-pill--active': liveIntensity === opt.id }]}
 									onclick={() => (liveIntensity = opt.id)}
 								>{opt.label}</button>
 							{/each}
@@ -138,8 +130,7 @@ $ ant boot --mode=arcade
 							{#each modeOptions as opt (opt.id)}
 								<button
 									type="button"
-									class="nf-pill"
-									class:nf-pill--active={liveMode === opt.id}
+									class={['nf-pill', { 'nf-pill--active': liveMode === opt.id }]}
 									onclick={() => (liveMode = opt.id)}
 								>{opt.label}</button>
 							{/each}
@@ -150,32 +141,14 @@ $ ant boot --mode=arcade
 						<span class="nf-control__label">Opacity <strong>{liveOpacity.toFixed(2)}</strong></span>
 						<input type="range" min="0" max="1" step="0.05" bind:value={liveOpacity} aria-label="Grain opacity" />
 					</div>
-
-					<div class="nf-control">
-						<span class="nf-control__label">Animated</span>
-						<div class="nf-buttons">
-							<button
-								type="button"
-								class="nf-pill"
-								class:nf-pill--active={liveAnimated}
-								onclick={() => (liveAnimated = true)}
-							>On</button>
-							<button
-								type="button"
-								class="nf-pill"
-								class:nf-pill--active={!liveAnimated}
-								onclick={() => (liveAnimated = false)}
-							>Frozen</button>
-						</div>
-					</div>
 				</div>
 
-				<NoiseField intensity={liveIntensity} mode={liveMode} opacity={liveOpacity} animated={liveAnimated}>
+				<NoiseField {paused} intensity={liveIntensity} mode={liveMode} opacity={liveOpacity}>
 					<div class="nf-stage nf-stage--live">
 						<div class="nf-content">
 							<div class="nf-eyebrow">LIVE PREVIEW</div>
 							<h3 class="nf-title">{liveIntensity} · {liveMode}</h3>
-							<p class="nf-sub">opacity {liveOpacity.toFixed(2)} · {liveAnimated ? 'animated' : 'static'}</p>
+							<p class="nf-sub">opacity {liveOpacity.toFixed(2)} · {paused ? 'still' : 'moving'}</p>
 						</div>
 					</div>
 				</NoiseField>
@@ -207,10 +180,10 @@ $ ant boot --mode=arcade
 					<td>Colour matrix preset; retro adds scanlines.</td>
 				</tr>
 				<tr>
-					<td><code>animated</code></td>
+					<td><code>paused</code></td>
 					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Set false (or under reduced-motion) for a static frame.</td>
+					<td><code>false</code></td>
+					<td>Holds the grain still.</td>
 				</tr>
 				<tr>
 					<td><code>opacity</code></td>
@@ -398,7 +371,7 @@ $ ant boot --mode=arcade
 	}
 	.nf-pill--active {
 		background: var(--accent);
-		color: var(--accent-on, #fff);
+		color: var(--accent-on);
 		border-color: var(--accent);
 	}
 </style>

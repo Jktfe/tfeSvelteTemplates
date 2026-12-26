@@ -1,347 +1,182 @@
-<script lang="ts">
-	/*
-	 * ============================================================
-	 * Slider — Continuous-Value Range Input
-	 * ============================================================
-	 *
-	 * WHAT IT DOES
-	 * Continuous-value range input. Built on a native input type=range
-	 * so keyboard a11y is free (Left/Right for step, Home/End for min/max,
-	 * PageUp/PageDown for large step, screen readers announce role=slider
-	 * and current/min/max). We only style the track + thumb.
-	 *
-	 * FEATURES
-	 * - Three sizes: sm / md / lg (track height + thumb size)
-	 * - Three variants: default / success / danger (fill colour)
-	 * - Optional value bubble above the thumb (showValue=true)
-	 * - Optional label
-	 * - Honours prefers-reduced-motion (no thumb-grow on press)
-	 * - Honours prefers-color-scheme (dark flip via CSS custom properties)
-	 * - Pure Svelte 5 runes, zero dependencies
-	 *
-	 * THEMING
-	 * Six dark-aware tokens on .slider-wrapper, light defaults inline,
-	 * flipped automatically under @media (prefers-color-scheme: dark).
-	 * Plus the existing variant tokens kept for prop-driven recolouring:
-	 * - --slider-track-bg     empty track fill (light: #e2e8f0 / dark: #1f2937)
-	 * - --slider-thumb-bg     thumb background (light: #ffffff / dark: #f9fafb)
-	 * - --slider-label-fg     label text colour
-	 * - --slider-bubble-bg    bubble background and arrow fill
-	 * - --slider-bubble-fg    bubble text colour
-	 * - --slider-focus-ring   focus-visible ring colour
-	 * - --fill-color          owned by `variant` prop, overridable
-	 * - --track-h, --thumb-size  owned by `size` prop, overridable
-	 * Override the chrome tokens by targeting .slider-wrapper directly with
-	 * at least 2-class specificity — required to overcome the (0,2,0)
-	 * specificity of the component's scoped internal styles. Svelte appends
-	 * a hash class to every selector, so the component's own
-	 * .slider-wrapper.svelte-HASH rule declares the default directly on the
-	 * .slider-wrapper element. An ancestor :root or body rule sets a value
-	 * that descendants would inherit, but that inherited value is shadowed
-	 * by the component's own declaration on the same element — declared
-	 * values always win over inherited values on the element where they're
-	 * declared, regardless of the ancestor rule's specificity. The override
-	 * therefore needs to declare on the same element with ≥(0,2,0)
-	 * specificity. See docs/THEMING.md for the full mechanism. The
-	 * doubled-class trick is the cheapest unconditional override:
-	 *     body .slider-wrapper.slider-wrapper { --slider-track-bg: #fef3c7; --fill-color: #f59e0b; }
-	 *
-	 * USAGE
-	 * Two-way bind:
-	 *     Slider bind:value={volume} min={0} max={100}
-	 *
-	 * The value bubble (showValue=true) renders the current value above
-	 * the thumb. Position is computed as a % of the track via $derived.
-	 *
-	 * ============================================================
-	 */
+<!--
+  Slider — choose a number by sliding a handle.
 
-	type Size = 'sm' | 'md' | 'lg';
-	type Variant = 'default' | 'success' | 'danger';
+  It's a real range input, so the arrow keys, Home and End, touch and screen
+  readers all work by themselves. The number is always shown beside the label.
 
-	type Props = {
+  No dependencies beyond Svelte 5.
+  Start with:
+    <Slider bind:value={custard} label="How much custard?" />
+-->
+<script lang="ts" module>
+	import type { HTMLInputAttributes } from 'svelte/elements';
+
+	/** Anything else, such as `name`, `disabled` or `onchange`, goes straight to the input. */
+	export interface SliderProps extends Omit<HTMLInputAttributes, 'value' | 'type' | 'defaultValue'> {
+		/** What they're choosing. Everybody sees it. */
+		label: string;
+		/** The number. Use bind:value. It starts at the lowest if you leave it out. */
 		value?: number;
 		min?: number;
 		max?: number;
+		/** How far each press of an arrow key goes. */
 		step?: number;
-		label?: string;
-		showValue?: boolean;
-		size?: Size;
-		variant?: Variant;
-		disabled?: boolean;
-		id?: string;
-		ariaLabel?: string;
-		formatValue?: (v: number) => string;
-		onChange?: (value: number) => void;
-		class?: string;
-	};
-
-	let {
-		value = $bindable(0),
-		min = 0,
-		max = 100,
-		step = 1,
-		label = '',
-		showValue = false,
-		size = 'md',
-		variant = 'default',
-		disabled = false,
-		id,
-		ariaLabel,
-		formatValue,
-		onChange,
-		class: className = ''
-	}: Props = $props();
-
-	const uid = $props.id();
-	const inputId = $derived(id ?? `slider-${uid}`);
-	const percent = $derived(((value - min) / (max - min)) * 100);
-	const displayValue = $derived(formatValue ? formatValue(value) : String(value));
-
-	function handleInput(e: Event) {
-		const target = e.currentTarget as HTMLInputElement;
-		value = Number(target.value);
-		onChange?.(value);
+		/** How to write the number, such as `(n) => n + '%'`. */
+		format?: (value: number) => string;
 	}
 </script>
 
-<div class="slider-wrapper slider-{size} {className}" class:slider-disabled={disabled}>
-	{#if label}
-		<label class="slider-label" for={inputId}>{label}</label>
-	{/if}
+<script lang="ts">
+	let { label, min = 0, max = 100, step = 1, value = $bindable(min), format = String, id, ...rest }: SliderProps = $props();
 
-	<div class="slider-track-wrapper">
-		{#if showValue}
-			<span class="slider-bubble" style="left: {percent}%">{displayValue}</span>
-		{/if}
+	const uid = $props.id();
+	/** Where a form's reset button goes back to. */
+	const start = value;
+	/** How much of the line to colour in, from 0 to 100. */
+	const filled = $derived(((value - min) / (max - min || 1)) * 100);
+
+	// A finger moves the slider as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put the slider back where it was.
+	let landedAt = '';
+
+	function putBack(event: Event & { currentTarget: HTMLInputElement }) {
+		event.currentTarget.value = landedAt;
+		event.currentTarget.dispatchEvent(new Event('input', { bubbles: true }));
+	}
+</script>
+
+<div class="slider">
+	<div class="words">
+		<label for={id ?? uid}>{label}</label>
+		<!-- Screen readers get this from the input. -->
+		<span aria-hidden="true">{format(value)}</span>
+	</div>
+	<div class="line">
+		<div class="filled" style:width="{filled}%"></div>
 		<input
-			id={inputId}
+			id={id ?? uid}
+			{...rest}
 			type="range"
-			class="slider-input slider-{variant}"
 			{min}
 			{max}
 			{step}
-			{value}
-			{disabled}
-			aria-label={ariaLabel ?? (label ? undefined : 'Slider')}
-			oninput={handleInput}
-			style="--percent: {percent}%"
+			defaultValue={start}
+			bind:value
+			aria-valuetext={format(value)}
+			onpointerdown={(event) => (landedAt = event.currentTarget.value)}
+			onpointercancel={putBack}
 		/>
 	</div>
 </div>
 
 <style>
-	.slider-wrapper {
-		/*
-		 * Theming tokens — light defaults here, dark flip in the media
-		 * block at the bottom of this stylesheet. To retheme, target
-		 * .slider-wrapper with ≥2-class specificity — required to
-		 * overcome this rule's (0,2,0) scoped specificity. An ancestor
-		 * :root or body rule sets a value that descendants would
-		 * inherit, but that inherited value is shadowed by this rule's
-		 * own declaration on the .slider-wrapper element — declared
-		 * values always win over inherited values on the element where
-		 * they're declared. See docs/THEMING.md for the full mechanism.
-		 */
-		--slider-track-bg: #e2e8f0;
-		--slider-thumb-bg: #ffffff;
-		--slider-label-fg: #1a202c;
-		--slider-bubble-bg: #1a202c;
-		--slider-bubble-fg: #ffffff;
-		--slider-focus-ring: rgba(20, 110, 245, 0.25);
-
-		display: flex;
-		flex-direction: column;
-		gap: 0.375rem;
-		font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-	}
-
-	.slider-disabled {
-		opacity: 0.5;
-	}
-
-	.slider-label {
-		font-size: 0.875rem;
-		color: var(--slider-label-fg);
-		font-weight: 500;
-	}
-
-	.slider-track-wrapper {
-		position: relative;
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.slider {
+		--colour: var(--slider-colour, light-dark(#4f46e5, #a5b4fc));
+		color-scheme: light dark;
 		width: 100%;
+		color: var(--slider-ink, light-dark(#1f2430, #eceef4));
+	}
+	:global([data-theme='light']) .slider {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .slider {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .slider {
+		color-scheme: light;
+	}
+	.slider:has(:disabled) {
+		opacity: 0.6;
 	}
 
-	.slider-bubble {
-		position: absolute;
-		bottom: calc(100% + 0.5rem);
-		transform: translateX(-50%);
-		background-color: var(--slider-bubble-bg);
-		color: var(--slider-bubble-fg);
-		font-size: 0.75rem;
-		font-weight: 500;
-		padding: 0.125rem 0.5rem;
-		border-radius: 0.375rem;
-		pointer-events: none;
-		white-space: nowrap;
+	.words {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	label {
+		font-weight: 600;
+	}
+	span {
+		font-variant-numeric: tabular-nums; /* Every digit is as wide as the next, so it doesn't wobble. */
+	}
+	/* The number keeps to one line, and the label wraps instead. A very long one still leaves room for it. */
+	.words > :last-child {
+		flex: none;
+		max-width: 65%;
+		text-align: end;
 	}
 
-	.slider-bubble::after {
+	/* The line is drawn behind, and the input on top is see-through apart from its handle. */
+	.line {
+		position: relative;
+		height: 2.75rem; /* Easy to hit with a thumb. */
+	}
+	.line::before,
+	.filled {
 		content: '';
 		position: absolute;
-		top: 100%;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 0;
-		height: 0;
-		border-left: 4px solid transparent;
-		border-right: 4px solid transparent;
-		border-top: 4px solid var(--slider-bubble-bg);
+		top: calc(50% - 0.25rem);
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 100%;
+		height: 0.5rem;
+		border: 1px solid transparent; /* High-contrast mode draws this in. */
+		border-radius: 1rem;
+		background: light-dark(#c3c9d6, #555c70);
+	}
+	.filled {
+		background: var(--colour);
+	}
+	@media (forced-colors: active) {
+		.filled {
+			forced-color-adjust: none;
+			background: Highlight;
+		}
 	}
 
-	/* Reset native styling */
-	.slider-input {
+	input {
 		appearance: none;
-		-webkit-appearance: none;
+		position: absolute;
+		inset: 0;
 		width: 100%;
+		height: 100%;
+		margin: 0;
 		background: transparent;
 		cursor: pointer;
-		margin: 0;
-		padding: 0;
 	}
-
-	.slider-input:disabled {
+	input:disabled {
 		cursor: not-allowed;
 	}
-
-	.slider-input:focus {
+	/* The same handle twice, as browsers skip a rule if they don't know every name in it. */
+	input::-webkit-slider-thumb {
+		appearance: none;
+		box-sizing: border-box;
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 3px solid var(--colour);
+		border-radius: 50%;
+		background: #fff;
+	}
+	input::-moz-range-thumb {
+		box-sizing: border-box;
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 3px solid var(--colour);
+		border-radius: 50%;
+		background: #fff;
+	}
+	/* The outline goes round the handle, where people are looking. */
+	input:focus-visible {
 		outline: none;
 	}
-
-	/* WebKit / Chromium / Safari track */
-	.slider-input::-webkit-slider-runnable-track {
-		height: var(--track-h, 6px);
-		border-radius: 9999px;
-		background: linear-gradient(
-			to right,
-			var(--fill-color, #146ef5) 0%,
-			var(--fill-color, #146ef5) var(--percent),
-			var(--slider-track-bg) var(--percent),
-			var(--slider-track-bg) 100%
-		);
+	input:focus-visible::-webkit-slider-thumb {
+		outline: 3px solid var(--slider-ink, light-dark(#1f2430, #eceef4));
+		outline-offset: 2px;
 	}
-
-	/* WebKit thumb */
-	.slider-input::-webkit-slider-thumb {
-		appearance: none;
-		-webkit-appearance: none;
-		width: var(--thumb-size, 18px);
-		height: var(--thumb-size, 18px);
-		border-radius: 9999px;
-		background-color: var(--slider-thumb-bg);
-		border: 2px solid var(--fill-color, #146ef5);
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-		margin-top: calc((var(--track-h, 6px) - var(--thumb-size, 18px)) / 2);
-		cursor: grab;
-		transition: transform 0.15s ease;
-	}
-
-	.slider-input:active::-webkit-slider-thumb {
-		cursor: grabbing;
-		transform: scale(1.15);
-	}
-
-	.slider-input:focus-visible::-webkit-slider-thumb {
-		box-shadow: 0 0 0 4px var(--slider-focus-ring);
-	}
-
-	.slider-input:focus-visible::-moz-range-thumb {
-		box-shadow: 0 0 0 4px var(--slider-focus-ring);
-	}
-
-	/* Firefox track */
-	.slider-input::-moz-range-track {
-		height: var(--track-h, 6px);
-		border-radius: 9999px;
-		background-color: var(--slider-track-bg);
-	}
-
-	.slider-input::-moz-range-progress {
-		height: var(--track-h, 6px);
-		border-radius: 9999px;
-		background-color: var(--fill-color, #146ef5);
-	}
-
-	/* Firefox thumb */
-	.slider-input::-moz-range-thumb {
-		width: var(--thumb-size, 18px);
-		height: var(--thumb-size, 18px);
-		border-radius: 9999px;
-		background-color: var(--slider-thumb-bg);
-		border: 2px solid var(--fill-color, #146ef5);
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-		cursor: grab;
-		transition: transform 0.15s ease;
-	}
-
-	.slider-input:active::-moz-range-thumb {
-		cursor: grabbing;
-		transform: scale(1.15);
-	}
-
-	/* Sizes */
-	.slider-sm {
-		--track-h: 4px;
-		--thumb-size: 14px;
-	}
-	.slider-md {
-		--track-h: 6px;
-		--thumb-size: 18px;
-	}
-	.slider-lg {
-		--track-h: 8px;
-		--thumb-size: 22px;
-	}
-
-	/* Variants — fill colour */
-	.slider-default {
-		--fill-color: #146ef5;
-	}
-	.slider-success {
-		--fill-color: #16a34a;
-	}
-	.slider-danger {
-		--fill-color: #dc2626;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.slider-input::-webkit-slider-thumb,
-		.slider-input::-moz-range-thumb {
-			transition: none;
-		}
-		.slider-input:active::-webkit-slider-thumb,
-		.slider-input:active::-moz-range-thumb {
-			transform: none;
-		}
-	}
-
-	/*
-	 * Dark mode — flip the empty-track grey, thumb white, label charcoal,
-	 * bubble charcoal/white and focus ring tint so the slider stays
-	 * high-contrast on dark pages. Variant fill colours (--fill-color)
-	 * stay vivid in both modes — they read fine on either background.
-	 * Consumer overrides that reach ≥2-class specificity (e.g. body
-	 * .slider-wrapper.slider-wrapper) still win in dark mode — they
-	 * clear the component's scoped (0,2,0) baseline and cascade after
-	 * this block. See docs/THEMING.md for the full arithmetic.
-	 */
-	@media (prefers-color-scheme: dark) {
-		.slider-wrapper {
-			--slider-track-bg: #1f2937;
-			--slider-thumb-bg: #f9fafb;
-			--slider-label-fg: #f9fafb;
-			--slider-bubble-bg: #f9fafb;
-			--slider-bubble-fg: #111827;
-			--slider-focus-ring: rgba(96, 165, 250, 0.4);
-		}
+	input:focus-visible::-moz-range-thumb {
+		outline: 3px solid var(--slider-ink, light-dark(#1f2430, #eceef4));
+		outline-offset: 2px;
 	}
 </style>

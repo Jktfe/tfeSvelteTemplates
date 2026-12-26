@@ -1,231 +1,122 @@
-# GeoViz — Technical Logic Explainer
+# GeoMap
 
 ## What Does It Do? (Plain English)
 
-A family of three SVG-based geographic visualisations that share a projection pipeline but tell three different stories with the same shape data:
-
-- **GeoChoropleth** — paints regions in shades of one or two colours so darker areas mean "more of this thing". Election maps, population density, regional sales.
-- **GeoBubbleMap** — drops circles at coordinate points sized by value. Cities, store locations, customer counts.
-- **GeoSpikeMap** — drops vertical triangle spikes at coordinate points whose height encodes the value. The same data as a bubble map, but more dramatic — comparisons read off pixel heights instead of circle areas.
-
-All three are drawn as plain SVG inside a LayerChart `<GeoContext>`, projected through D3-geo's Mercator transform, and auto-fitted to the container. The user gets choropleths for "how does it vary across regions", bubbles for "where are the data points and how big are they", and spikes for "look how much bigger the largest one is".
-
-## How It Works (Pseudo-Code)
-
-```
-shared pipeline (all three components):
-  1. <GeoContext projection={geoMercator} fitGeojson={geojson} let:projection>
-  2. LayerChart computes the projection scale + translate so geojson fills the container
-  3. The 'projection' slot prop is a function: ([long, lat]) → [pixelX, pixelY]
-
-GeoChoropleth:
-  derive valueMap = SvelteMap<regionId, value> from data prop
-  derive [min, max] = extent of values
-  derive colorScale = scaleSequential(interpolator).domain([min, max])
-                  | scaleLinear().domain([min, mid, max]).range(colors)
-  for each feature in geojson.features:
-    regionId = feature.properties.RGN24CD
-            || feature.properties.RGN23CD
-            || feature.properties.RGN22CD
-            || feature.properties.CTRY22CD
-    value    = valueMap.get(regionId) ?? null
-    fill     = value === null ? '#eee' : colorScale(value)
-    <GeoPath {feature} fill={fill} stroke={strokeColor} on:click on:mouseover />
-
-GeoBubbleMap:
-  derive radiusScale = scaleSqrt().domain([0, maxValue]).range([minRadius, maxRadius])
-  derive sortedData  = data sorted descending by value (largest renders first)
-  for each point in sortedData:
-    [x, y]  = projection([point.long, point.lat])
-    radius  = radiusScale(point.value)
-    <Circle cx={x} cy={y} r={radius} fill={point.color ?? bubbleColor} />
-
-GeoSpikeMap:
-  derive heightScale = scaleLinear().domain([0, maxValue]).range([minSpikeHeight, maxSpikeHeight])
-  derive sortedData  = data sorted by lat descending (north-to-south, so southern spikes render on top)
-  for each point in sortedData:
-    [x, y]  = projection([point.long, point.lat])
-    h       = heightScale(point.value)
-    w       = spikeWidth
-    <path d="M {x-w/2},{y} L {x},{y-h} L {x+w/2},{y} Z" fill="url(#spike-grad)" />
-```
-
-## The Core Concept: Projections, fitGeojson, and Why scaleSqrt for Bubbles
-
-The whole family runs on D3-geo's `geoMercator()`. A projection in D3-geo is a function with an internal scale and translate that maps `[longitude, latitude]` to `[x, y]` in pixels. Out of the box it would project the entire world into a 960×500 box centred on `[0, 0]` — useless for a choropleth of, say, just the UK.
-
-`fitGeojson` is the trick. LayerChart's `<GeoContext>` calls `projection.fitSize([width, height], geojson)` under the hood, which:
-
-1. Computes the bounding box of the GeoJSON in *projected* space (sweep all coordinates through `geoMercator()`).
-2. Picks the largest scale factor that keeps the bbox inside `[width, height]`.
-3. Sets translate so the bbox is centred.
-
-The result is a projection that fills the container with whatever region your GeoJSON covers, regardless of whether that is a single county, a country, or the whole world. Pass a different GeoJSON, get a different projection automatically.
-
-For the bubble map, the maths trick is **square-root scaling**. Naïvely, you might map value to radius linearly: `radius = value × k`. But human visual perception reads circles by *area*, not radius, and area scales with radius squared. A bubble with twice the radius looks four times bigger. To make the bubble *look* twice as big, you need:
-
-```
-radius = sqrt(value) × k        // i.e. d3.scaleSqrt()
-```
-
-Now `value: 100` and `value: 400` produce circles whose visible areas are in a 1:4 ratio — matching the data. This is the same correction Charles Joseph Minard's 1869 Russia campaign map applies to its army-size circles, and it is the difference between honest data visualisation and accidentally inflating your big numbers. The component uses `d3-scale.scaleSqrt()` for exactly this reason.
-
-Spike maps do not need the correction — height is read linearly by the eye, so `scaleLinear()` is appropriate.
-
-## Performance: SVG vs. Canvas, and the Geometry-Simplification Trade-Off
-
-The components render to SVG, which means every region polygon and every bubble circle is its own DOM node. The browser pays for:
-
-- **Layout cost.** SVG elements are laid out by the browser's render tree, not the GPU compositor. A choropleth of 33 UK regions is ~33 nodes — fast. A choropleth of US census tracts is ~74,000 nodes — your laptop fan will spin up.
-- **Hit-testing.** Hover and click events route through the standard event system; no special infrastructure needed. This is the biggest argument for SVG over canvas — accessibility "just works".
-- **Animation.** SVG can be CSS-transitioned (e.g. `transition: fill 0.2s` on hover), GPU-accelerated, no canvas redraw loop needed.
-
-The practical limit is roughly **5,000 SVG nodes** before performance degrades on a mid-range laptop. Above that, switch to canvas (D3 supports it natively) or pre-render the static layer to a PNG and overlay only the interactive markers as SVG.
-
-The other performance lever is **geometry simplification**. ONS GeoJSON files for UK regions can be 2–10 MB; once simplified to ~5% of their original vertex count via [mapshaper.org](https://mapshaper.org), they drop to 100–300 KB with no visible difference at typical map sizes. Always simplify before shipping; never serve raw census-bureau geometries to the browser.
-
-For sorting performance, the rendering order matters:
-
-- Bubbles sort *largest first* so smaller circles draw on top — otherwise a tiny city would be hidden under a big one.
-- Spikes sort by *latitude descending* (north to south) so southern spikes render on top of northern ones — otherwise distant tall spikes would visually obscure nearer short ones.
-
-## Accessibility Deep-Dive
-
-SVG-based geographic visualisations have a baseline accessibility advantage over canvas: every region or marker is a focusable, hit-testable DOM element. The components lean on that:
-
-- **Tooltips fire on `mouseover` and `focus`.** Keyboard users can Tab through `<GeoPath>` regions and `<Circle>` bubbles to read values; screen readers announce them via the configured `aria-label`.
-- **Region/marker click handlers** receive structured data (`GeoRegionProperties`, `GeoDataPoint`) so the parent can wire keyboard `Enter` / `Space` activation if needed.
-- **The legend renders as semantic HTML.** Colour swatches are `<div>`s with adjacent text labels, not buried in SVG, so AT users get the value scale without needing to interpret a colour gradient.
-- **Choropleths with no data for a region** colour them grey (`#eee`) and label them "No data" in the tooltip — important for users who otherwise cannot distinguish "low value" (light blue) from "no value at all".
-
-The hard part is colour blindness: a sequential blue-scale choropleth is fine, but red-green diverging scales are unreadable for ~8% of men. The components accept any colour array via the `colorScale.colors` prop, so designers can substitute viridis or cividis (perceptually uniform, colourblind-safe palettes from the matplotlib world) without modifying the component itself.
-
-For motion-sensitive users, the components have no auto-animations — fills change on hover via short CSS transitions only, which `prefers-reduced-motion` users can override globally with their browser settings.
-
-## State Flow Diagram
-
-```
-       ┌────────────────────────┐
-       │  PARENT supplies:      │
-       │   geojson + data array │
-       └───────────┬────────────┘
-                   │
-                   ▼
-       ┌────────────────────────┐
-       │  GeoContext mounts     │  fitGeojson computes scale + translate
-       │  projection ready      │  let:projection slot exposes ([lng,lat]) → [x,y]
-       └───────────┬────────────┘
-                   │
-       ┌───────────┼───────────┬───────────────────────┐
-       │           │           │                       │
-       ▼           ▼           ▼                       ▼
-  ┌─────────┐ ┌──────────┐ ┌──────────┐         ┌──────────┐
-  │CHOROPLETH│ │BUBBLEMAP │ │SPIKEMAP  │  paths/ │ LEGEND   │
-  │paths fill│ │circles by│ │triangles │  markers│ HTML LIs │
-  │by region │ │area sqrt │ │by linear │  rendered│ + colours│
-  └────┬─────┘ └─────┬────┘ └────┬─────┘         └──────────┘
-       │ hover/focus  │ hover     │ hover
-       ▼              ▼           ▼
-  ┌────────────────────────────────────┐
-  │  TOOLTIP (LayerChart slot)         │
-  │  showing value, label, region name │
-  └─────────────┬──────────────────────┘
-                │ click
-                ▼
-  ┌────────────────────────────────────┐
-  │  onRegionClick / onBubbleClick /   │
-  │  onSpikeClick fires with payload   │
-  └────────────────────────────────────┘
-```
-
-## Props Reference
-
-### GeoChoropleth
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `geojson` | `GeoJSON.FeatureCollection` | required | Region boundaries. Features must have an ID-bearing property (RGN24CD, etc.). |
-| `data` | `GeoRegionData[]` | `[]` | Array of `{ regionId, value, label? }`. `regionId` must match the GeoJSON feature property. |
-| `colorScale` | `GeoColorScale` | sequential blues | `{ type: 'sequential' \| 'diverging', colors: string[], domain?: [min, max] }`. |
-| `height` | `number` | `500` | Container height. Width is 100% of parent. |
-| `showLegend` | `boolean` | `true` | Render the colour-swatch legend below the map. |
-| `showTooltip` | `boolean` | `true` | Show LayerChart tooltip on hover. |
-| `strokeColor` | `string` | `'#fff'` | Region border colour. |
-| `strokeWidth` | `number` | `1` | Region border width in pixels. |
-| `onRegionClick` | `(region: GeoRegionProperties) => void` | `undefined` | Fires on region click. |
-| `onRegionHover` | `(region: GeoRegionProperties \| null) => void` | `undefined` | Fires on enter/leave; `null` on leave. |
-| `class` | `string` | `''` | Extra classes. |
-
-### GeoBubbleMap
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `geojson` | `GeoJSON.FeatureCollection` | optional | Background outline (countries, regions). Bubbles draw on top. |
-| `data` | `GeoDataPoint[]` | required | `{ id, name, lat, long, value, color?, category? }[]`. |
-| `height` | `number` | `500` | Container height. |
-| `minRadius` | `number` | `4` | Smallest bubble size in pixels. |
-| `maxRadius` | `number` | `40` | Largest bubble size in pixels. |
-| `bubbleColor` | `string` | `'rgba(59, 130, 246, 0.6)'` | Default fill when point has no `color`. |
-| `bubbleStroke` | `string` | `'#fff'` | Bubble border colour. |
-| `showLabels` | `boolean` | `false` | Show name labels on the largest bubbles. |
-| `showTooltip` | `boolean` | `true` | Hover tooltip. |
-| `onBubbleClick` | `(point: GeoDataPoint) => void` | `undefined` | Fires on bubble click. |
-| `class` | `string` | `''` | Extra classes. |
-
-### GeoSpikeMap
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `geojson` | `GeoJSON.FeatureCollection` | optional | Background outline. |
-| `data` | `GeoDataPoint[]` | required | Same shape as bubble map. |
-| `height` | `number` | `500` | Container height. |
-| `minSpikeHeight` | `number` | `5` | Shortest spike in pixels. |
-| `maxSpikeHeight` | `number` | `80` | Tallest spike in pixels. |
-| `spikeWidth` | `number` | `3` | Triangle base width in pixels. |
-| `spikeColor` | `string` | `'#ef4444'` | Spike fill colour. |
-| `showTooltip` | `boolean` | `true` | Hover tooltip. |
-| `onSpikeClick` | `(point: GeoDataPoint) => void` | `undefined` | Fires on spike click. |
-| `class` | `string` | `''` | Extra classes. |
-
-## Edge Cases
-
-| Situation | Behaviour |
-|-----------|-----------|
-| Region in GeoJSON but no entry in `data` | Coloured neutral grey (`#eee`); tooltip reads "No data". |
-| `data` entry with `regionId` that does not match any feature | Silently ignored. No console warning — add validation in your loader if you want one. |
-| GeoJSON property is `RGN23CD` not `RGN24CD` | The fallback chain in property lookup catches it (`RGN24CD || RGN23CD || RGN22CD || CTRY22CD`). |
-| All values identical | `extent` returns `[v, v]`; the colour scale collapses to a single colour. Add `domain: [0, v]` manually if you want a gradient anchored at zero. |
-| Bubble with `value = 0` | `scaleSqrt(0) = minRadius` (the lower bound), so it still renders as the smallest bubble — not invisible. |
-| Spike with `value = 0` | Renders at `minSpikeHeight` — visible but minimal. Filter zero-values out in the parent if you want them gone. |
-| Container width is 0 (e.g. inside a hidden tab) | `fitGeojson` divides by zero or produces NaN; the SVG renders nothing. Mount inside a visible container or set explicit dimensions. |
-| Massive GeoJSON (>5 MB) | Performance degrades; simplify with mapshaper.org before shipping. Aim for <500 KB after gzip. |
-| Two bubbles at the exact same coordinate | Both render; the second overlays the first. Cluster in the parent if needed. |
-| Diverging colour scale with all-positive data | Half the gradient is wasted. Use a sequential scale unless your data crosses zero. |
-| User has colour blindness | Component is colourway-agnostic — pass a colourblind-safe palette via `colorScale.colors` (viridis, cividis, etc.). |
+Use regions to compare areas, bubbles to compare amounts at particular places, or spikes when circles would overlap. The list gives the exact numbers, including places too small to tap.
 
 ## Dependencies
 
-- **layerchart** — SVG charting library with first-class GeoContext support. Provides the projection wrapper, fit-to-container logic, tooltip slot, and `<GeoPath>` component.
-- **d3-geo** — Geographic projection module. Mercator is the only projection used here, but D3-geo also offers Albers, Equirectangular, Orthographic if you fork.
-- **d3-scale** — `scaleSequential`, `scaleLinear`, `scaleSqrt`. Underpins all colour and size encoding.
-- **d3-scale-chromatic** — `interpolateBlues`, `interpolateOrRd`, etc. Bundled colour interpolators.
-- **geojson** type definitions — TypeScript-only, no runtime cost.
-- **No Leaflet** — these are pure SVG visualisations, *not* tile-based maps. Use `MapLive` or `MapLocateMe` if you need tiles, panning, or zooming.
+Copy `GeoMap.svelte`. Install `d3-geo` and, for TypeScript, `@types/d3-geo` and `@types/geojson`. The map draws its own SVG. It needs no tile server or location permission.
 
-Tree-shaken bundle impact: ~50 KB gzip for the full LayerChart + d3 submodules combination. Justified by the 100+ hours of D3-geo expertise that would otherwise need replicating.
+## Show your own country
+
+1. Get a GeoJSON FeatureCollection of the areas you want to compare. Choose simplified polygons in WGS84 longitude and latitude, and check the licence. Some downloads need converting from a shapefile to GeoJSON.
+   - [ONS Open Geography Portal](https://geoportal.statistics.gov.uk/) for UK areas
+   - [Census Bureau](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) for US states and counties
+   - [Eurostat GISCO](https://gisco-services.ec.europa.eu/distribution/v2/nuts/) for European regions
+   - [Natural Earth](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/) for countries
+   - [geoBoundaries](https://www.geoboundaries.org/countryDownloads) for administrative areas in other countries
+2. Look at the first feature’s properties. Find the code that identifies the area and the name you want people to read.
+3. Use those codes as IDs in your own figures. Keep leading zeros in codes such as `"01"`. With your boundaries in `data.districts`, an example looks like this.
+
+```svelte
+<GeoMap
+  geojson={data.districts}
+  idField="district_code"
+  nameField="district_name"
+  label="Library visits this week"
+  data={[{ id: '01', value: 82 }, { id: '02', value: 0 }]}
+/>
+```
+
+By default the map looks for `properties.id` (then `feature.id`) and `properties.name`. Give every place a unique ID. The browser console warns about duplicate or unmatched codes and missing boundaries. If an area is grey, check the code first. The map ignores numbers with no matching area when choosing the scale.
+
+## Show points
+
+Use the same rows for bubbles and spikes. You can leave out the boundaries for a plot of points alone.
+
+```svelte
+<GeoMap
+  mode="bubbles"
+  label="Apologies per hour"
+  data={[
+    { id: 'bfs', name: 'Belfast', long: -5.93, lat: 54.6, value: 18 },
+    { id: 'edi', name: 'Edinburgh', long: -3.19, lat: 55.95, value: 21 }
+  ]}
+  onSelect={(place) => selected = place.name}
+/>
+```
+
+Declare a string such as `let selected = $state<string | undefined>()` if you use that callback. Leave it out if the built-in selection is enough. The callback runs when someone chooses a shape or presses a button. Hovering and focusing only preview a place.
+
+## Reading the numbers
+
+| View | What grows | Zero | No data |
+| --- | --- | --- | --- |
+| `regions` (default) | Darker blue means more | Palest blue | Grey |
+| `bubbles` | Circle area | Hollow circle | Cross |
+| `spikes` | Triangle height | Hollow circle | Cross |
+
+Use non-negative counts. Missing and non-finite values read as “No data”. Negative values keep their number in the list and readout but share the grey or crossed mark. A point with missing or invalid coordinates stays in the list. Give `label` the unit of measurement. All scales run from zero to the largest available value. Doubling the number doubles the circle’s area, so the radius grows by the square root of the ratio.
+
+Tab through the list and press Enter or Space to select. Touch users can press either the shape or its row. A second set of keyboard stops on the drawing would repeat the same choices, so screen readers get the list once. There are no animations.
+
+## Props Reference
+
+Import the types with `import type { Place, GeoMapProps } from './GeoMap.svelte'`. Use `Place[]` for your data.
+
+| Prop | Default | What to pass |
+| --- | --- | --- |
+| `data` | Required | A list of places with a unique `id` and a `value`. Include `name`, `long` and `lat` for points. |
+| `geojson` | None | A FeatureCollection. Required for shaded regions, optional behind points. |
+| `mode` | `regions` | Choose `regions`, `bubbles` or `spikes`. |
+| `idField` | `id` | The feature property containing the area code. |
+| `nameField` | `name` | The feature property containing the place name. |
+| `label` | `Map` | An accessible name, including the units. |
+| `format` | British number grouping | A function such as `(n) => n + '%'` for the list, readout and scale. |
+| `onSelect` | None | A function that receives the chosen place. |
+
+## How It Works (Pseudo-Code)
+
+```text
+Match each region to its number, or use the point rows directly.
+Fit the outlines and points inside the drawing.
+Find the largest number among the rows.
+Draw each shape and give it a matching button.
+```
+
+## State Flow Diagram
+
+```text
+Focus or hover → preview a place → leave to return to the chosen place
+Tap or press → remember the ID → update the outline and button → call onSelect
+```
+
+## Edge Cases
+
+D3 fits a Mercator projection to the shapes and points together. The map leaves room above the points for spike tips. An isolated point goes in the middle. Most GeoJSON tools wind outer rings the opposite way to D3. GeoMap reverses those rings and their holes on a copy. Use ordinary local or country outlines smaller than a hemisphere. Mercator cannot plot the poles.
+
+## Coming from the old version
+
+| Before | Now |
+| --- | --- |
+| GeoChoropleth with `regionId` | GeoMap with `id`. Set the two field names for your boundary file. |
+| GeoBubbleMap or GeoSpikeMap | Set `mode` to `bubbles` or `spikes`. Keep `long` and `lat`. |
+| `onBubbleClick`, `onRegionClick`, `onSpikeClick` | `onSelect` receives the selected place. |
+| Hover callbacks, floating tooltips, custom palettes and size settings | A fixed readout and list. Change the drawing or scoped styles for custom sizes and colours. |
+| LayerChart and D3 scale packages | Only `d3-geo` at runtime. Remove old dependencies if nothing else uses them. |
+
+## Boundary credits
+
+The demo uses December 2022 boundaries saved in `src/routes/geo/boundaries`. Keep these two lines beneath the map if you reuse those files. For other shapes, check the supplier’s terms.
+
+Source: Office for National Statistics licensed under the [Open Government Licence v.3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+
+Contains OS data © Crown copyright and database right 2022.
+
 
 ## File Structure
 
-```
-src/lib/components/GeoChoropleth.svelte    # region-colouring choropleth
-src/lib/components/GeoBubbleMap.svelte     # sized circles at coordinates
-src/lib/components/GeoSpikeMap.svelte      # vertical spikes at coordinates
-src/lib/components/GeoViz.md               # this file (rendered inside ComponentPageShell)
-src/routes/geo/+page.svelte                # demo page (all three variants)
-src/lib/types.ts                           # GeoChoroplethProps, GeoBubbleMapProps,
-                                           # GeoSpikeMapProps, GeoDataPoint, GeoRegionData,
-                                           # GeoColorScale, GeoRegionProperties
-src/lib/constants.ts                       # GEO_COLOR_SCALES (blues, orangeRed, diverging)
-static/geojson/                            # cached, simplified GeoJSON files (UK regions, etc.)
-database/schema_geo.sql                    # geo_data_points schema (optional Neon table)
-```
+- `GeoMap.svelte` contains the complete component.
+- `src/routes/geo/+page.svelte` supplies fictional figures and switches views.
+- `src/routes/geo/+page.server.ts` reads the two local boundary files. You only need a loader if your app gets its shapes on the server.

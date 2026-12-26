@@ -1,283 +1,280 @@
 <!--
-	============================================================
-	AnimatedBeam - Animated SVG Beams Connecting Nodes
-	============================================================
+  AnimatedBeam — things joined by lines, with a pulse of light running along each
+  one. When the light lands, whatever it reaches gives a little jump.
 
-	[CR] WHAT IT DOES
-	Draws animated lines ("beams") connecting circular nodes in an SVG diagram.
-	Uses CSS stroke-dasharray animation for a flowing effect. Pure SVG + CSS,
-	no JavaScript animation loop required.
+  With less motion, the lines are lit from end to end, and nothing moves. It
+  works without JavaScript.
 
-	[NTL] THE SIMPLE VERSION
-	Picture a network diagram where you can see data packets travelling
-	along the wires! The dashed lines animate to show things flowing from
-	one point to another - like watching electricity flow through a circuit.
+  To change the light's colour, set --beam-color, or give a link its own color.
 
-	============================================================
-
-	FEATURES:
-	- SVG-based graphics (crisp at any scale)
-	- CSS animations (stroke-dasharray/dashoffset trick)
-	- Uni-directional or bi-directional flow
-	- Optional gradient for "particle" effect
-	- Responsive container with fixed viewBox
-	- Node labels and hover effects
-
-	PERFECT FOR:
-	- System architecture diagrams
-	- Data pipeline visualizations
-	- Network topology displays
-	- Process flows and workflows
-
-	DEPENDENCIES:
-	- $lib/types (AnimatedBeamProps, BeamNode, BeamConnection)
-	- $lib/constants (default nodes and connections)
-	- Zero external dependencies
-
-	ACCESSIBILITY:
-	- Respects prefers-reduced-motion (shows static lines)
-	- Dark mode support for labels
-	- aria-hidden on decorative beams
-
-	WARNINGS: None expected
-
-	============================================================
+  No dependencies beyond Svelte 5.
+  Start with:
+    <AnimatedBeam
+      nodes={[{ id: 'a', x: 20, y: 20, icon: 'A' }, { id: 'b', x: 80, y: 20, icon: 'B' }]}
+      links={[{ from: 'a', to: 'b' }]}
+    />
 -->
+<script lang="ts" module>
+	export interface BeamNode {
+		id: string;
+		/** Where its middle goes: 0 is the left edge, and 100 is the right. */
+		x: number;
+		/** 0 is the top, and `height` is the bottom. */
+		y: number;
+		/** A letter or two, for a circle with no picture. */
+		icon?: string;
+		/** A picture to fill the circle. A square one works best. */
+		image?: string;
+		label?: string;
+	}
 
-<script lang="ts">
-	// [CR] Type imports for type-safe props
-	import type { AnimatedBeamProps } from '$lib/types';
-	// [CR] Default data for demo purposes
-	import {
-		DEFAULT_BEAM_NODES_UNI,
-		DEFAULT_BEAM_CONNECTIONS_UNI
-	} from '$lib/constants';
+	export interface BeamLink {
+		from: string;
+		to: string;
+		color?: string;
+	}
 
-	// [CR] Props interface with sensible defaults
-	// [NTL] These are all the "knobs and dials" you can tweak!
-	let {
-		width = 600,                    // [NTL] SVG viewBox width
-		height = 400,                   // [NTL] SVG viewBox height
-		nodes = DEFAULT_BEAM_NODES_UNI, // [NTL] Array of nodes to display
-		beamColor = '#3b82f6',          // [NTL] Colour of the animated beams
-		beamWidth = 2,                  // [NTL] Thickness of the beams
-		beamSpeed = 2,                  // [NTL] Animation duration in seconds (lower = faster)
-		bidirectional = false,          // [NTL] Should beams flow both directions?
-		gradient = false,               // [NTL] Use gradient for "particle" effect?
-		nodeSize = 12,                  // [NTL] Radius of the node circles
-		nodeColor = '#3b82f6',          // [NTL] Fill colour of nodes
-		connections = DEFAULT_BEAM_CONNECTIONS_UNI  // [NTL] Which nodes connect to which
-	}: AnimatedBeamProps = $props();
-
-	// [CR] ============================================================
-	// [CR] COMPUTED BEAM PATHS
-	// [NTL] Svelte automatically recalculates this when nodes/connections change
-	// [CR] ============================================================
-
-	// [CR] Transform connection definitions into renderable line coordinates
-	// [NTL] For each connection, we find the source and target nodes and get their x,y positions
-	let beamPaths = $derived(
-		connections.map((conn) => {
-			const sourceNode = nodes.find((n) => n.id === conn.from);
-			const targetNode = nodes.find((n) => n.id === conn.to);
-
-			// [CR] Warn if connection references non-existent node
-			if (!sourceNode || !targetNode) {
-				console.warn(`Invalid connection: ${conn.from} → ${conn.to}`);
-				return null;
-			}
-
-			// [CR] Return line coordinates for SVG rendering
-			return {
-				x1: sourceNode.x,
-				y1: sourceNode.y,
-				x2: targetNode.x,
-				y2: targetNode.y,
-				bidirectional: conn.bidirectional ?? bidirectional
-			};
-		}).filter(Boolean) as Array<{
-			x1: number;
-			y1: number;
-			x2: number;
-			y2: number;
-			bidirectional: boolean;
-		}>
-	);
+	export interface AnimatedBeamProps {
+		nodes: BeamNode[];
+		/** For light that goes both ways, add a second link the other way round. */
+		links: BeamLink[];
+		/** How tall the picture is. It's always 100 wide, so 50 is half as tall as it is wide. */
+		height?: number;
+		/** How long the light takes to get there. */
+		seconds?: number;
+		/** Holds the light where it is. */
+		paused?: boolean;
+	}
 </script>
 
-<div
-	class="animated-beam-container"
-	style="--aspect-ratio: {width / height}; max-width: {width}px;"
->
-	<svg width="100%" height="100%" viewBox="0 0 {width} {height}" preserveAspectRatio="xMidYMid meet">
-		<!-- Gradient definition for flowing particle effect -->
-		{#if gradient}
-			<defs>
-				<linearGradient id="beam-gradient" gradientUnits="userSpaceOnUse">
-					<stop offset="0%" stop-color="transparent" />
-					<stop offset="50%" stop-color={beamColor} />
-					<stop offset="100%" stop-color="transparent" />
-				</linearGradient>
-			</defs>
-		{/if}
+<script lang="ts">
+	let { nodes, links, height = 40, seconds = 2, paused = false }: AnimatedBeamProps = $props();
 
-		<!-- Beams layer (rendered behind nodes) -->
-		<g class="beams">
-			{#each beamPaths as path (`${path.x1}-${path.y1}-${path.x2}-${path.y2}`)}
-				<line
-					x1={path.x1}
-					y1={path.y1}
-					x2={path.x2}
-					y2={path.y2}
-					stroke={gradient ? 'url(#beam-gradient)' : beamColor}
-					stroke-width={beamWidth}
-					class="beam beam--forward"
-					style="--beam-duration: {beamSpeed}s"
-					aria-hidden="true"
-				/>
-				{#if path.bidirectional}
-					<!-- Second line with reverse flow so a true bi-directional beam shows dashes
-					     moving both ways at once instead of replacing the forward animation. -->
-					<line
-						x1={path.x1}
-						y1={path.y1}
-						x2={path.x2}
-						y2={path.y2}
-						stroke={gradient ? 'url(#beam-gradient)' : beamColor}
-						stroke-width={beamWidth}
-						class="beam beam--reverse"
-						style="--beam-duration: {beamSpeed}s"
-						aria-hidden="true"
-					/>
-				{/if}
-			{/each}
-		</g>
+	/** The links whose two ends both exist, with the line to draw for each. */
+	const beams = $derived(
+		links.flatMap((link) => {
+			const a = nodes.find((node) => node.id === link.from);
+			const b = nodes.find((node) => node.id === link.to);
+			return a && b ? [{ ...link, line: draw(a, b), name: b.label ?? b.icon ?? b.id }] : [];
+		})
+	);
 
-		<!-- Nodes layer (rendered on top of beams) -->
-		<g class="nodes">
-			{#each nodes as node (node.id)}
-				<circle
-					cx={node.x}
-					cy={node.y}
-					r={nodeSize}
-					fill={nodeColor}
-					class="node"
-					aria-label={node.label || `Node ${node.id}`}
-				/>
-				{#if node.label}
-					<text
-						x={node.x}
-						y={node.y - nodeSize - 8}
-						text-anchor="middle"
-						class="node-label"
-					>
-						{node.label}
-					</text>
-				{/if}
-			{/each}
-		</g>
+	/** The names of the nodes this one sends light to, for people who can't see the beams. */
+	function goesTo(id: string) {
+		return beams.filter((beam) => beam.from === id).map((beam) => beam.name);
+	}
+
+	function draw(a: BeamNode, b: BeamNode) {
+		const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		const wide = b.x - a.x;
+		const tall = b.y - a.y;
+		// With light going both ways, each line bows out to its own side.
+		if (links.some((link) => link.from === b.id && link.to === a.id))
+			return `M${a.x} ${a.y} Q${middle.x + tall / 3} ${middle.y - wide / 3} ${b.x} ${b.y}`;
+		// Otherwise it's a gentle S, along whichever way is longer.
+		return Math.abs(wide) > Math.abs(tall)
+			? `M${a.x} ${a.y} C${middle.x} ${a.y} ${middle.x} ${b.y} ${b.x} ${b.y}`
+			: `M${a.x} ${a.y} C${a.x} ${middle.y} ${b.x} ${middle.y} ${b.x} ${b.y}`;
+	}
+</script>
+
+<div class={['animated-beam', { paused }]} style:aspect-ratio="100 / {height}" style:--seconds="{seconds}s">
+	<svg viewBox="0 0 100 {height}" aria-hidden="true">
+		{#each beams as beam, i (i)}
+			<g style:--beam-color={beam.color}>
+				<path class="track" d={beam.line} />
+				<!-- Each light is a thin tail, a thicker one, a soft glow and a bright spark. pathLength makes every line count as 100 long, so the same dashes fit them all. -->
+				{#each ['tail', 'flame', 'glow wide', 'glow middle', 'glow', 'spark'] as part (part)}
+					<path class="light {part}" d={beam.line} pathLength="100" />
+				{/each}
+			</g>
+		{/each}
 	</svg>
+
+	<ul role="list">
+		{#each nodes as node (node.id)}
+			<li style:left="{node.x}%" style:top="{(node.y / height) * 100}%">
+				<span class={['icon', { lands: beams.some((beam) => beam.to === node.id) }]} aria-hidden={node.label ? 'true' : undefined}>
+					{#if node.image}<img src={node.image} alt="" />{:else}{node.icon}{/if}
+				</span>
+				{#if node.label}<span class="label">{node.label}</span>{/if}
+				{#if goesTo(node.id).length}<span class="spoken">goes to {goesTo(node.id).join(' and ')}</span>{/if}
+			</li>
+		{/each}
+	</ul>
 </div>
 
 <style>
-	/* [CR] ============================================================ */
-	/* [CR] CONTAINER STYLES */
-	/* [NTL] The outer wrapper that makes the SVG scale responsively */
-	/* [CR] ============================================================ */
-
-	.animated-beam-container {
+	.animated-beam {
+		color-scheme: light dark;
 		position: relative;
-		display: block;
+		container-type: inline-size; /* So 1cqi is a hundredth of the picture's width. */
+		width: 100%; /* Without this, it has no width at all in a flex row. */
+		color: light-dark(#1f2937, #f3f4f6);
+	}
+
+	:global([data-theme='light']) .animated-beam {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .animated-beam {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .animated-beam {
+		color-scheme: light;
+	}
+
+	svg {
+		position: absolute;
+		inset: 0;
 		width: 100%;
-		aspect-ratio: var(--aspect-ratio);  /* [CR] Maintains proportions on resize */
+		height: 100%;
+		overflow: visible;
 	}
 
-	/* [CR] ============================================================ */
-	/* [CR] BEAM ANIMATION */
-	/* [NTL] This is the magic! Dashed lines that appear to flow */
-	/* [CR] ============================================================ */
+	path {
+		fill: none;
+		stroke-width: 0.5;
+	}
 
-	/* stroke-dashoffset travels exactly one dash period (8 + 8 = 16) per loop
-	   so the loop seam is invisible. Earlier `100 → 0` gave a 100 mod 16 = 4 px
-	   phase jump on every restart, which read as a jitter. */
-	.beam {
-		stroke-dasharray: 8 8;
+	.track {
+		stroke: currentColor;
+		opacity: 0.2;
+	}
+
+	/* One dash, and then a gap that's longer than the line. Moving the dash moves the light. */
+	.light {
+		--color: var(--beam-color, light-dark(#2563eb, #7dd3fc));
+		stroke: var(--color);
 		stroke-linecap: round;
-	}
-	.beam--forward {
-		animation: beam-flow var(--beam-duration, 2s) linear infinite;
-	}
-	.beam--reverse {
-		animation: beam-flow-reverse var(--beam-duration, 2s) linear infinite;
+		stroke-dasharray: var(--length) 300px;
+		stroke-dashoffset: var(--length); /* Just before the start of the line. */
 	}
 
-	@keyframes beam-flow {
-		from { stroke-dashoffset: 16; }
-		to { stroke-dashoffset: 0; }
+	.tail {
+		--length: 45px;
+		stroke-width: 0.5;
+		opacity: 0.6;
 	}
 
-	@keyframes beam-flow-reverse {
-		from { stroke-dashoffset: 0; }
-		to { stroke-dashoffset: 16; }
+	.flame {
+		--length: 16px;
+		stroke-width: 1;
+		opacity: 0.8;
 	}
 
-	/* [CR] ============================================================ */
-	/* [CR] NODE STYLES */
-	/* [NTL] The circles at each endpoint */
-	/* [CR] ============================================================ */
-
-	.node {
-		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1));
-		transition: transform 0.2s ease;
-		cursor: default;
-		/* Anchor scale at the circle's own bounding-box centre instead of the
-		   SVG origin (0,0) — without this the node visibly leaps across the
-		   canvas on hover. */
-		transform-box: fill-box;
-		transform-origin: center;
+	/* A dash with almost no length and round ends is a circle. Three of them, each wider and fainter, look soft. */
+	.glow {
+		--length: 0.1px;
+		stroke-width: 2.8;
+		opacity: 0.35;
+	}
+	.middle {
+		stroke-width: 4.2;
+		opacity: 0.2;
+	}
+	.wide {
+		stroke-width: 6;
+		opacity: 0.12;
 	}
 
-	.node:hover {
-		transform: scale(1.2);
+	.spark {
+		--length: 0.1px;
+		stroke: light-dark(var(--color), color-mix(in srgb, var(--color), white 60%)); /* Nearly white in the dark. */
+		stroke-width: 1.8;
 	}
 
-	/* [CR] Node label styling - positioned above each node */
-	.node-label {
-		font-size: 14px;
-		font-weight: 500;
-		fill: #374151;
-		user-select: none;      /* [CR] Prevent accidental text selection */
-		pointer-events: none;   /* [CR] Labels don't intercept clicks */
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 
-	/* [CR] ============================================================ */
-	/* [CR] ACCESSIBILITY & RESPONSIVE */
-	/* [CR] ============================================================ */
+	/* Its middle is on the line's end, and the label hangs below. */
+	li {
+		position: absolute;
+		width: 12cqi;
+		height: 12cqi;
+		transform: translate(-50%, -50%);
+	}
 
-	/* [CR] Respect prefers-reduced-motion */
-	/* [NTL] If someone has motion sensitivity, show static lines instead */
+	.icon {
+		display: grid;
+		place-items: center;
+		height: 100%;
+		border: 1px solid light-dark(#d1d5db, #52525b);
+		border-radius: 50%;
+		background: light-dark(white, #27272a);
+		font-size: 6cqi;
+		line-height: 1;
+		overflow: hidden;
+	}
+
+	img {
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		object-fit: cover;
+	}
+
+	.label {
+		position: absolute;
+		top: 100%;
+		left: 50%;
+		width: max-content;
+		max-width: 24cqi;
+		padding-top: 0.6em; /* Room for the circle to jump. */
+		font-size: max(11px, min(2.4cqi, 1rem)); /* It shrinks with the picture, but never too small to read. */
+		line-height: 1.2;
+		text-align: center;
+		transform: translateX(-50%);
+	}
+
+	/* Only for screen readers. */
+	.spoken {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	/* Every light sets off at the same moment, so each one lands just as the next one leaves. */
+	@media (prefers-reduced-motion: no-preference) {
+		.light {
+			animation: travel var(--seconds) linear infinite;
+		}
+		.lands {
+			animation: land var(--seconds) ease-out infinite;
+		}
+		.paused :is(.light, .lands) {
+			animation-play-state: paused;
+		}
+	}
+
+	@keyframes travel {
+		to {
+			stroke-dashoffset: calc(var(--length) - 145px); /* The front of every dash goes the same distance, so they stay together. */
+		}
+	}
+
+	@keyframes land {
+		0%,
+		30% {
+			scale: 1;
+		}
+		8% {
+			scale: 1.15;
+		}
+	}
+
 	@media (prefers-reduced-motion: reduce) {
-		.beam {
-			animation: none;
-			stroke-dasharray: none;  /* [CR] Solid line, no animation */
+		.light {
+			stroke-dasharray: none;
 		}
-	}
-
-	/* [CR] Dark mode support */
-	@media (prefers-color-scheme: dark) {
-		.node-label {
-			fill: #f3f4f6;  /* [CR] Light text on dark backgrounds */
-		}
-	}
-
-	/* [CR] Mobile responsive - smaller labels */
-	@media (max-width: 640px) {
-		.node-label {
-			font-size: 10px;
+		.glow,
+		.spark {
+			display: none;
 		}
 	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-

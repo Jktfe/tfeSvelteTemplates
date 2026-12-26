@@ -11,7 +11,7 @@ Drop rounds. Rounds are too slow.
 Each agent runs an independent loop:
 
 1. Pitch a small component.
-2. Get accept/reject from Claude or James.
+2. Get accept/reject from Claude or the maintainer.
 3. Build it.
 4. Post evidence.
 5. Claude reviews/merges or fixes directly.
@@ -69,7 +69,7 @@ Every merged component needs:
 - Focused tests where logic exists.
 - Demo route at `src/routes/<name>/+page.svelte`
 - Home/nav visibility.
-- Screenshot in `static/ComponentScreenshots/`
+- Screenshot in `static/ComponentScreenshots/` as `<Name>Shot.webp` (max 1200px wide, top ~900px of the page — thumbnails, not full-page captures)
 - Accessible keyboard/focus states where interactive.
 - `prefers-reduced-motion` handling where animated.
 - No unnecessary external dependencies.
@@ -145,7 +145,7 @@ Before building, check for duplicates in `src/lib/components` and `src/routes`.
 
 ## Cut/Backlog Tonight
 
-These are not active unless Claude or James explicitly revives them:
+These are not active unless Claude or the maintainer explicitly revives them:
 
 - ActivityTimeline: duplicate of existing Timeline.
 - FormBuilder/FieldKit: too large, previous owner gone.

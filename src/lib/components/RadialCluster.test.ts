@@ -26,7 +26,7 @@
  * ============================================================
  */
 
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import RadialCluster from './RadialCluster.svelte';
 
@@ -92,13 +92,13 @@ describe('RadialCluster', () => {
 		expect(svg).toBeInTheDocument();
 	});
 
-	// Container should have role="img"
-	it('container has role="img"', () => {
+	// Container should have role="region"
+	it('container has role="region"', () => {
 		const { container } = render(RadialCluster, {
 			props: { data: sampleData }
 		});
-		const img = container.querySelector('[role="img"]');
-		expect(img).toBeInTheDocument();
+		const region = container.querySelector('[role="region"]');
+		expect(region).toBeInTheDocument();
 	});
 
 	// Container should have aria-label
@@ -270,7 +270,7 @@ describe('RadialCluster', () => {
 		const { container } = render(RadialCluster, {
 			props: { data: sampleData }
 		});
-		const tooltip = container.querySelector('.tooltip');
+		const tooltip = container.querySelector('.tfe-radial-tip');
 		expect(tooltip).not.toBeInTheDocument();
 	});
 
@@ -305,4 +305,21 @@ describe('RadialCluster', () => {
 		// Third group should be labels
 		expect(groups?.[2]).toHaveClass('labels');
 	});
+});
+
+it('keeps identical names separate and restores their links after changing depth', async () => {
+	const data = { name: 'Home', children: [
+		{ name: 'Box', children: [{ name: 'Hat' }, { name: 'Hat' }] }
+	] };
+	const { container, getByRole, getAllByRole } = render(RadialCluster, { props: { data } });
+	const hats = () => getAllByRole('button', { name: 'Hat (leaf)' });
+	expect(hats()[0].getAttribute('transform')).not.toBe(hats()[1].getAttribute('transform'));
+	await fireEvent.click(getByRole('button', { name: 'Show fewer layers' }));
+	expect(container.querySelectorAll('.link')).toHaveLength(1);
+	await fireEvent.click(getByRole('button', { name: 'Show more layers' }));
+	expect(container.querySelectorAll('.link')).toHaveLength(3);
+	await fireEvent.keyDown(hats()[0], { key: 'Enter' });
+	expect(getByRole('tooltip')).toHaveTextContent('Hat');
+	await fireEvent.keyDown(hats()[0], { key: 'Escape' });
+	expect(container.querySelector('.tfe-radial-tip')).toBeNull();
 });

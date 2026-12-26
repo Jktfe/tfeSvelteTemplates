@@ -1,220 +1,103 @@
-<!--
-	RippleGrid Demo Page (TFE shell)
--->
-
 <script lang="ts">
+	import { innerHeight } from 'svelte/reactivity/window';
 	import RippleGrid from '$lib/components/RippleGrid.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/ripplegrid')!;
+	const waves = [
+		{ name: 'Circle', mode: 'euclidean', colour: '#40ebce' },
+		{ name: 'Diamond', mode: 'manhattan', colour: '#ff80c4' },
+		{ name: 'Square', mode: 'chebyshev', colour: '#ffbb50' }
+	] as const;
+	let selected = $state(0);
+	let width = $state(0);
+	let wave = $derived(waves[selected]);
+	let cols = $derived(Math.max(5, Math.min(17, 2 * Math.floor((width - 37) / 68) + 1)));
+	let cellSize = $derived(Math.max(28, Math.floor((width - 3) / cols) - 3));
+	let last = $state('');
+	let pond: HTMLDivElement;
+	let grid = $state<RippleGrid>();
 
-	let lastEvent = $state<{ row: number; col: number } | null>(null);
-
-	const usageSnippet = `<script>
-  import RippleGrid from '$lib/components/RippleGrid.svelte';
-</${'script'}>
-
-<RippleGrid
-  rows={12}
-  cols={20}
-  cellSize={28}
-  colour="#6366f1"
-  onRipple={({ row, col }) => console.log(row, col)}
-/>`;
-
-	const codeExplanation =
-		'RippleGrid renders a grid of cells that fire one-shot CSS keyframes when clicked. Each cell\'s arrival delay is its grid distance from the click — Manhattan, Chebyshev, or Euclidean — so the wave shape is configurable. Multiple ripples compose using mix-blend-mode: screen, and a maxConcurrent cap keeps DOM cost bounded under rapid clicking.';
+	let height = $state(0);
+	let previewed = false;
+	$effect(() => {
+		if (!height || !innerHeight.current || previewed) return;
+		// On a short landscape screen the whole grid may never fit.
+		const threshold = Math.min(.6, .7 * innerHeight.current / height);
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry.intersectionRatio < threshold || previewed) return;
+			previewed = true;
+			observer.disconnect();
+			grid?.preview();
+		}, { threshold });
+		observer.observe(pond);
+		return () => observer.disconnect();
+	});
 </script>
 
 <svelte:head>
 	<title>RippleGrid — TFE / Svelte Templates</title>
-	<meta
-		name="description"
-		content="Interactive grid where clicks become animated waves. Configurable wavefront, density, and palette."
-	/>
+	<meta name="description" content="Tap tiles to send ripples of coloured light across a grid. Try circles, diamonds and squares." />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'Click', 'CSS-only', 'Keyboard-accessible']}
-	{usageSnippet}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props}>
 	{#snippet demo()}
 		<div class="rg-demo">
-			<section class="rg-section">
-				<h3>Default — 20×12 indigo, euclidean</h3>
-				<div class="rg-stage">
-					<RippleGrid />
+			<h2>Make waves</h2>
+			<p>Tap a tile to start a ripple. <span>Try two corners in quick succession.</span></p>
+			<fieldset>
+				<legend>Wave shape</legend>
+				{#each waves as shape, i (shape.mode)}
+					<label>
+						<input type="radio" name="shape" value={i} bind:group={selected} onchange={() => (last = '')} />
+						{shape.name}
+					</label>
+				{/each}
+			</fieldset>
+			<div class="pond" bind:this={pond} bind:clientHeight={height}>
+				<div bind:clientWidth={width}>
+					{#key selected}
+						<RippleGrid bind:this={grid} {cols} rows={9} {cellSize} gap={3}
+							colour={wave.colour} distanceMode={wave.mode}
+							onRipple={({ row, col }) => (last = `${wave.name} · Row ${row + 1}, column ${col + 1}`)} />
+					{/key}
 				</div>
-			</section>
-
-			<section class="rg-section">
-				<h3>Hex variant — manhattan, emerald</h3>
-				<div class="rg-stage">
-					<RippleGrid
-						rows={10}
-						cols={14}
-						cellSize={28}
-						gap={3}
-						variant="hex"
-						distanceMode="manhattan"
-						colour="#10b981"
-					/>
-				</div>
-			</section>
-
-			<section class="rg-section">
-				<h3>Big-cell — click-to-log readout</h3>
-				<div class="rg-stage rg-stage--col">
-					<RippleGrid
-						rows={6}
-						cols={8}
-						cellSize={64}
-						gap={4}
-						colour="#ec4899"
-						onRipple={(e) => (lastEvent = e)}
-					/>
-					<div class="rg-readout">
-						{#if lastEvent}
-							Last fire: <code>row {lastEvent.row}, col {lastEvent.col}</code>
-						{:else}
-							Click any cell to see the coordinates here.
-						{/if}
-					</div>
-				</div>
-			</section>
-
-			<section class="rg-section">
-				<h3>Chebyshev wavefront — slow &amp; ceremonial</h3>
-				<div class="rg-stage">
-					<RippleGrid
-						rows={12}
-						cols={20}
-						cellSize={28}
-						gap={3}
-						distanceMode="chebyshev"
-						rippleSpeed={6}
-						rippleDuration={900}
-						maxConcurrent={2}
-						colour="#a855f7"
-					/>
-				</div>
-			</section>
+			</div>
+			<p role="status">
+				{#if last}
+					{last}
+				{:else}
+					Use the arrow keys to move and Space to start a ripple.
+				{/if}
+			</p>
 		</div>
-	{/snippet}
-
-	{#snippet api()}
-		<table>
-			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr>
-					<td><code>rows</code> / <code>cols</code></td>
-					<td><code>number</code></td>
-					<td><code>12</code> / <code>20</code></td>
-					<td>Grid dimensions.</td>
-				</tr>
-				<tr>
-					<td><code>cellSize</code> / <code>gap</code></td>
-					<td><code>number</code></td>
-					<td><code>24</code> / <code>2</code></td>
-					<td>Cell size and inter-cell gap in pixels.</td>
-				</tr>
-				<tr>
-					<td><code>colour</code></td>
-					<td><code>string</code></td>
-					<td><code>'#6366f1'</code></td>
-					<td>Cell pulse colour.</td>
-				</tr>
-				<tr>
-					<td><code>variant</code></td>
-					<td><code>'rect' | 'hex'</code></td>
-					<td><code>'rect'</code></td>
-					<td>Hex offsets odd rows by half a cell.</td>
-				</tr>
-				<tr>
-					<td><code>distanceMode</code></td>
-					<td><code>'manhattan' | 'chebyshev' | 'euclidean'</code></td>
-					<td><code>'euclidean'</code></td>
-					<td>Wavefront shape.</td>
-				</tr>
-				<tr>
-					<td><code>rippleSpeed</code></td>
-					<td><code>number</code></td>
-					<td><code>12</code></td>
-					<td>Wavefront propagation speed.</td>
-				</tr>
-				<tr>
-					<td><code>rippleDuration</code></td>
-					<td><code>number</code></td>
-					<td><code>700</code></td>
-					<td>Per-cell pulse duration in ms.</td>
-				</tr>
-				<tr>
-					<td><code>maxConcurrent</code></td>
-					<td><code>number</code></td>
-					<td><code>3</code></td>
-					<td>Hard cap on simultaneous live ripples.</td>
-				</tr>
-				<tr>
-					<td><code>onRipple</code></td>
-					<td><code>(e) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires with <code>{`{ row, col }`}</code> on each ripple.</td>
-				</tr>
-			</tbody>
-		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.rg-demo {
-		display: grid;
-		gap: 24px;
-	}
-	.rg-section {
-		display: grid;
-		gap: 10px;
-	}
-	.rg-section h3 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 18px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--fg-1);
-	}
-	.rg-stage {
-		display: flex;
-		justify-content: center;
+	.rg-demo { max-width: 40rem; margin: auto; color: var(--fg-1); }
+	h2 { margin: 0; font: 500 2rem/1.1 Georgia, serif; }
+	p { margin: .5rem 0; }
+	fieldset { position: relative; display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 0 .75rem; padding: 0; border: 0; min-width: 0; }
+	legend { position: absolute; clip-path: inset(50%); }
+	label {
+		display: inline-flex;
 		align-items: center;
-		padding: 32px 24px;
-		border-radius: 12px;
-		background: var(--surface);
+		gap: .35rem;
 		border: 1px solid var(--border);
+		border-radius: 2rem;
+		padding: 0 .7rem;
+		min-height: 44px;
+		font-size: .875rem;
+		cursor: pointer;
 	}
-	.rg-stage--col {
-		flex-direction: column;
-		gap: 12px;
+	label:has(:checked) { color: white; background: #153055; }
+	input { margin: 0; accent-color: #00766c; }
+	@media (prefers-reduced-motion: reduce) {
+		p span { display: none; }
 	}
-	.rg-readout {
-		font-size: 13px;
-		color: var(--fg-2);
-	}
-	.rg-readout code {
-		font-family: var(--font-mono);
-		font-size: 12px;
-		background: var(--surface-2);
-		padding: 2px 6px;
-		border-radius: 4px;
-	}
+	.pond { background: #091731; border-radius: 1rem; padding: clamp(.4rem, 2%, 1rem); }
+	.pond > div { display: flex; justify-content: center; }
+	[role=status] { color: var(--fg-2); font-size: .9rem; }
 </style>

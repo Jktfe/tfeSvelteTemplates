@@ -24,7 +24,7 @@
   • Keyboard: Tab to focus, Enter/Space to activate (consumer wires the handler)
 
   📦 DEPENDENCIES
-  Zero external dependencies (Svelte 5 + Tailwind utility classes only)
+  Zero external dependencies (the prop shapes are declared at the top of this file; Tailwind is optional)
 
   ⚡ PERFORMANCE
   • Visible avatars rendered to the DOM only (max + 1 nodes max)
@@ -34,8 +34,8 @@
   <script lang="ts">
     import AvatarStack from '$lib/components/AvatarStack.svelte';
     const team = [
-      { name: 'Ada Lovelace', src: '/img/ada.jpg' },
-      { name: 'Grace Hopper' },
+      { name: 'Ana Silva', src: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&h=200&fit=crop' },
+      { name: 'Ben Carter' },
       { name: 'Margaret Hamilton' },
       { name: 'Katherine Johnson' },
       { name: 'Hedy Lamarr' }
@@ -58,8 +58,29 @@
 -->
 
 <script lang="ts">
-	import type { AvatarStackProps, AvatarStackPerson } from '$lib/types';
-	import { cn } from '$lib/utils';
+	// The prop shapes live here, next to the component, so a reader who copies this
+	// one file has everything they need. The site's own pages import them from here too.
+	export interface AvatarStackProps {
+		people: AvatarStackPerson[];
+		max?: number;
+		size?: number;
+		overlap?: number;
+		borderColor?: string;
+		showOverflow?: boolean;
+		class?: string;
+	}
+	export interface AvatarStackPerson {
+		/** Display name. Used for alt text, tooltip, and initials fallback. */
+		name: string;
+		/** Image URL. Falls back to initials when missing or failing to load. */
+		src?: string;
+		/** Optional explicit alt text override. Defaults to `name`. */
+		alt?: string;
+		/** Optional explicit initials override. Defaults to first letter of each word in `name`, max 2. */
+		initials?: string;
+		/** Optional explicit background colour for the initials fallback. Defaults to a deterministic colour derived from `name`. */
+		color?: string;
+	}
 
 	let {
 		people = [],
@@ -71,10 +92,10 @@
 		class: className = ''
 	}: AvatarStackProps = $props();
 
-	// 8-colour palette — chosen to be readable with white text and visually distinct.
+	// All dark enough for white initials to be easy to read.
 	const palette = [
-		'#0ea5e9', '#10b981', '#f59e0b', '#ef4444',
-		'#8b5cf6', '#ec4899', '#14b8a6', '#6366f1'
+		'#34445f', '#7d2e22', '#4c5a34', '#7a5c18',
+		'#5b3a52', '#2f5a5a', '#6b4a34', '#46506b'
 	];
 
 	// Track which images have failed to load so we can swap to the initials fallback.
@@ -100,22 +121,30 @@
 
 	// Pre-compute the visible slice and overflow count once per `people` change.
 	let visiblePeople = $derived(people.slice(0, max));
+
+	/** What each avatar needs to draw itself: the picture (unless it failed to load), initials and colour. */
+	const avatars = $derived(
+		visiblePeople.map((person, i) => ({
+			person,
+			i,
+			showImg: person.src && !failedImages[i],
+			initials: deriveInitials(person),
+			bg: deriveColor(person)
+		}))
+	);
 	let overflowCount = $derived(Math.max(0, people.length - max));
 	let nextPerson = $derived(people[max]); // first person in the overflow, used for the tile's tooltip
 </script>
 
 <div
-	class={cn('avatar-stack inline-flex items-center', className)}
+	class={['avatar-stack', className]}
 	style:--avatar-size={`${size}px`}
 	style:--avatar-overlap={`${overlap}px`}
 	style:--avatar-border={borderColor}
 	role="list"
 	aria-label="People"
 >
-	{#each visiblePeople as person, i (person.name + i)}
-		{@const showImg = person.src && !failedImages[i]}
-		{@const initials = deriveInitials(person)}
-		{@const bg = deriveColor(person)}
+	{#each avatars as { person, i, showImg, initials, bg } (person.name + i)}
 		<button
 			type="button"
 			class="avatar-item"
@@ -150,6 +179,8 @@
 
 <style>
 	.avatar-stack {
+		display: inline-flex;
+		align-items: center;
 		isolation: isolate;
 	}
 
@@ -198,8 +229,13 @@
 	}
 
 	.avatar-initials {
+		font-size: 0.85em;
 		line-height: 1;
-		letter-spacing: 0.02em;
+	}
+
+	/* The next circle covers this one's right side, so the letters sit in the middle of what's left. */
+	.avatar-item:not(:last-child) .avatar-initials {
+		margin-right: var(--avatar-overlap);
 	}
 
 	.avatar-overflow {

@@ -46,15 +46,14 @@
 </script>
 
 <script lang="ts">
-	import '$lib/styles/gsap-tokens.css';
+	import '$lib/styles/prompt-tokens.css';
 
 	let { kind = 'davevault', sourceLabel, sourceUrl, tone = 'soft' }: BadgeProvenanceProps = $props();
 	const label = $derived(provenanceText(kind, sourceLabel));
 </script>
 
 <a
-	class="badge"
-	class:badge--ink={tone === 'ink'}
+	class={['badge', { 'badge--ink': tone === 'ink' }]}
 	href={sourceUrl}
 	target="_blank"
 	rel="noopener noreferrer"
@@ -86,47 +85,47 @@
 		min-width: 0;
 		max-width: 100%;
 		padding: 6px 12px 6px 10px;
-		border: 1px solid var(--gsap-border);
-		border-radius: var(--gsap-radius-pill);
-		background: var(--gsap-surface-1);
-		color: var(--gsap-fg-muted);
-		font-family: var(--gsap-font-sans);
-		font-size: var(--gsap-text-xs);
+		border: 1px solid var(--prompt-border);
+		border-radius: var(--prompt-radius-pill);
+		background: var(--prompt-surface-1);
+		color: var(--prompt-fg-muted);
+		font-family: var(--prompt-font-sans);
+		font-size: var(--prompt-text-xs);
 		font-weight: 600;
 		letter-spacing: 0.02em;
 		text-decoration: none;
 		transition:
-			background var(--gsap-duration-fast) var(--gsap-ease-out),
-			color var(--gsap-duration-fast) var(--gsap-ease-out),
-			border-color var(--gsap-duration-fast) var(--gsap-ease-out);
+			background var(--prompt-duration-fast) var(--prompt-ease-out),
+			color var(--prompt-duration-fast) var(--prompt-ease-out),
+			border-color var(--prompt-duration-fast) var(--prompt-ease-out);
 	}
 
 	.badge:hover,
 	.badge:focus-visible {
-		background: var(--gsap-surface-2);
-		border-color: var(--gsap-border-strong);
-		color: var(--gsap-fg-strong);
+		background: var(--prompt-surface-2);
+		border-color: var(--prompt-border-strong);
+		color: var(--prompt-fg-strong);
 		outline: none;
 	}
 
 	.badge--ink {
 		background: rgba(245, 243, 236, 0.06);
-		border-color: var(--gsap-border-on-ink);
-		color: var(--gsap-fg-on-ink-muted);
+		border-color: var(--prompt-border-on-ink);
+		color: var(--prompt-fg-on-ink-muted);
 	}
 
 	.badge--ink:hover,
 	.badge--ink:focus-visible {
 		background: rgba(245, 243, 236, 0.12);
-		border-color: var(--gsap-border-strong-on-ink);
-		color: var(--gsap-fg-on-ink);
+		border-color: var(--prompt-border-strong-on-ink);
+		color: var(--prompt-fg-on-ink);
 	}
 
 	.badge__dot {
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
-		background: var(--gsap-accent);
+		background: var(--prompt-accent);
 		flex: 0 0 auto;
 	}
 

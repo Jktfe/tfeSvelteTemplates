@@ -1,227 +1,219 @@
 <!--
-	============================================================
-	LinkImageHover - Link with Floating Image Preview
-	============================================================
+  LinkImageHover — a link that shows a picture of where it leads.
+  Hover over it, or Tab to it, and the picture springs up beside it.
+  On a touch screen it's an ordinary link: one tap follows it.
 
-	[CR] WHAT IT DOES
-	Interactive link that shows a floating image preview on hover (desktop)
-	or tap (mobile). Uses Svelte's built-in blur transition for smooth
-	appearance, and handles touch vs pointer devices appropriately.
+  The browser does the hard parts:
+  - popover lifts the picture above everything, so no parent can cut it off
+  - CSS anchor positioning puts it above the link, or below if there's no room
+  - loading="lazy" means the picture isn't downloaded until it's needed
+  Older browsers show the picture above the link, or at the bottom of the screen.
 
-	[NTL] THE SIMPLE VERSION
-	A link that shows a sneak peek image when you hover over it! On phones,
-	you tap once to see the preview, then tap the preview to follow the link.
-	It's like a tooltip, but with pictures!
-
-	============================================================
-
-	FEATURES:
-	- Desktop: Hover to preview, click to navigate
-	- Mobile: Tap to preview, tap preview to navigate
-	- Smooth blur transition on image appearance
-	- Absolute positioning above link text
-	- Click-outside to dismiss on mobile
-	- Security attributes for external links
-
-	PERFECT FOR:
-	- Documentation with visual references
-	- Resource lists with preview images
-	- Product links in content
-	- Portfolio or project references
-
-	DEPENDENCIES:
-	- svelte/transition (blur effect - built into Svelte)
-	- $lib/types (LinkImageHoverProps)
-	- Zero external dependencies
-
-	ACCESSIBILITY:
-	- Alt text on preview images
-	- ARIA label on mobile button
-	- Standard link accessibility
-
-	WARNINGS: None expected
-
-	============================================================
+  No dependencies beyond Svelte 5.
+  Start with <LinkImageHover href="/tokyo" text="Tokyo" imageSrc="/tokyo.webp" />.
 -->
-
-<script lang="ts">
-	// [CR] Svelte's built-in blur transition for smooth image appearance
-	import { blur } from 'svelte/transition';
-	import { onMount } from 'svelte';
-	import type { LinkImageHoverProps } from '$lib/types';
-
-	// [CR] Props interface imported from types
-	// [NTL] These are the "knobs and dials" for customising the link preview!
-	let {
-		href = 'https://example.com',        // [NTL] Where does the link go?
-		text = 'Link Text',                   // [NTL] What text does the link show?
-		imageSrc = 'https://i.pinimg.com/736x/7e/61/74/7e6174c858a5aa169de033f55fc3050c.jpg',  // [NTL] Preview image URL
-		imageAlt = 'Preview Image',           // [NTL] Alt text for screen readers
-		imageWidth = 'h-44 w-44',             // [NTL] Tailwind classes for image size
-		target = '_blank'                     // [NTL] Open in new tab by default
-	}: LinkImageHoverProps = $props();
-
-	// [CR] ============================================================
-	// [CR] STATE MANAGEMENT
-	// [NTL] These variables keep track of what's happening
-	// [CR] ============================================================
-
-	// [CR] Track hover state for desktop (mouse) interaction
-	let isHover = $state(false);
-
-	// [CR] Track tap state for mobile (touch) interaction
-	// [NTL] On mobile, we need to track this separately since there's no hover!
-	let showPreviewMobile = $state(false);
-
-	// [CR] Detect if device uses touch as primary input
-	let isTouchDevice = $state(false);
-
-	// [CR] Reference to container for click-outside detection
-	let containerRef: HTMLDivElement;
-
-	// [CR] ============================================================
-	// [CR] LIFECYCLE
-	// [NTL] When the component first appears, we detect what device you're on
-	// [CR] ============================================================
-
-	onMount(() => {
-		// [CR] Use pointer media query for reliable touch detection
-		// [NTL] This tells us if you're using a finger (coarse) or mouse (fine)
-		isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
-	});
-
-	// [CR] ============================================================
-	// [CR] CLICK-OUTSIDE DETECTION (Mobile only)
-	// [NTL] On mobile, tapping outside the preview dismisses it
-	// [CR] ============================================================
-
-	$effect(() => {
-		if (isTouchDevice && showPreviewMobile) {
-			const handleClickOutside = (event: MouseEvent) => {
-				// [CR] Check if click was outside our component
-				if (containerRef && !containerRef.contains(event.target as Node)) {
-					showPreviewMobile = false;
-				}
-			};
-
-			// [CR] Small delay to prevent immediate closure from same tap
-			const timeoutId = setTimeout(() => {
-				document.addEventListener('click', handleClickOutside);
-			}, 10);
-
-			// [CR] Cleanup listener when effect re-runs or component unmounts
-			return () => {
-				clearTimeout(timeoutId);
-				document.removeEventListener('click', handleClickOutside);
-			};
-		}
-	});
-
-	// [CR] ============================================================
-	// [CR] EVENT HANDLERS
-	// [NTL] Different behavior for touch screens vs mouse devices
-	// [CR] ============================================================
-
-	// [CR] Handle link click - different behaviour for touch vs mouse devices
-	// [NTL] On phone: tap once = show preview, tap again = go to link
-	// [NTL] On computer: just click = go to link immediately
-	function handleLinkClick(event: MouseEvent) {
-		// [CR] Only intercept clicks on touch devices
-		if (isTouchDevice) {
-			// [CR] If preview not shown yet, prevent navigation and show it
-			if (!showPreviewMobile) {
-				event.preventDefault();
-				showPreviewMobile = true;
-			}
-			// [CR] If preview is already shown, allow navigation (link will follow href)
-		}
-		// [CR] On desktop, always allow navigation immediately
-	}
-
-	// [CR] Handle preview image click on mobile
-	// [NTL] Tapping the preview image follows the link
-	function handlePreviewClick(event: MouseEvent) {
-		event.stopPropagation(); // [CR] Prevent triggering link click
-		showPreviewMobile = false; // [CR] Hide preview
-		window.open(href, target); // [CR] Follow the link
-	}
-
-	// [CR] Svelte action to handle mouse enter/leave events for desktop hover
-	// [NTL] This is the "magic" that shows the image when you hover!
-	function linkEffect(node: HTMLElement) {
-		const handleMouseEnter = () => {
-			isHover = true;
-		};
-
-		const handleMouseLeave = () => {
-			isHover = false;
-		};
-
-		// [CR] Add hover listeners for desktop
-		node.addEventListener('mouseenter', handleMouseEnter);
-		node.addEventListener('mouseleave', handleMouseLeave);
-
-		// [CR] Cleanup event listeners when component is destroyed
-		return {
-			destroy() {
-				node.removeEventListener('mouseenter', handleMouseEnter);
-				node.removeEventListener('mouseleave', handleMouseLeave);
-			}
-		};
+<script lang="ts" module>
+	export interface LinkImageHoverProps {
+		/** Where the link goes. */
+		href: string;
+		/** The words of the link. */
+		text: string;
+		/** The picture to show. */
+		imageSrc: string;
+		/** What the picture shows, if it adds something the link's words don't say. */
+		imageAlt?: string;
+		/** Width and height of the picture, as any CSS length. */
+		imageSize?: string;
+		/** Use "_blank" to open the link in a new tab. */
+		target?: string;
 	}
 </script>
 
-<div bind:this={containerRef} class="relative z-50 flex w-full items-center justify-center">
-	<!-- Image preview that appears on hover (desktop) or tap (mobile) -->
-	{#if (isHover && !isTouchDevice) || (showPreviewMobile && isTouchDevice)}
-		{#if isTouchDevice}
-			<!-- On mobile: make image clickable to follow link -->
-			<button
-				type="button"
-				class="absolute z-50 border-0 bg-transparent p-0"
-				style="bottom: 40px;"
-				onclick={handlePreviewClick}
-				aria-label="Open {text}"
-			>
-				<img
-					in:blur={{ duration: 300 }}
-					src={imageSrc}
-					alt={imageAlt}
-					class="{imageWidth} rounded-lg shadow-lg"
-				/>
-			</button>
-		{:else}
-			<!-- On desktop: static image preview -->
-			<img
-				in:blur={{ duration: 300 }}
-				style="position:absolute; bottom:40px;"
-				src={imageSrc}
-				alt={imageAlt}
-				class="{imageWidth} z-50 rounded-lg shadow-lg"
-			/>
-		{/if}
-	{/if}
+<script lang="ts">
+	let { href, text, imageSrc, imageAlt = '', imageSize = '176px', target }: LinkImageHoverProps = $props();
 
-	<!-- The link element with hover detection (desktop) and click handling (mobile) -->
-	<a
-		use:linkEffect
-		{href}
-		{target}
-		class="z-50 cursor-pointer text-md underline"
-		rel={target === '_blank' ? 'noopener noreferrer' : undefined}
-		onclick={handleLinkClick}
+	const uid = $props.id();
+	// Ties this picture to this link, however many are on the page.
+	const anchor = `--link-preview-${uid}`;
+
+	// The picture stays up while either one is true.
+	let hovered = $state(false);
+	let focused = $state(false);
+	// Remembered by address, so a new picture gets a fresh chance to load.
+	let brokenSrc = $state('');
+	// False once the link has scrolled out of sight, even inside a box on the page.
+	let inView = $state(true);
+	// Hidden while the page scrolls, then placed afresh once it stops.
+	let scrolling = $state(false);
+	const open = $derived((hovered || focused) && inView && !scrolling && brokenSrc !== imageSrc);
+
+	let scrollTimer: ReturnType<typeof setTimeout>;
+
+	function waitForScroll() {
+		scrolling = true;
+		clearTimeout(scrollTimer);
+		scrollTimer = setTimeout(() => (scrolling = false), 150);
+	}
+
+	function dismiss(event: KeyboardEvent) {
+		if (event.key === 'Escape') hovered = focused = false;
+	}
+
+	function watchLink(link: HTMLElement) {
+		const watcher = new IntersectionObserver(([entry]) => (inView = entry.isIntersecting));
+		watcher.observe(link);
+		return () => watcher.disconnect();
+	}
+
+	let preview: HTMLElement;
+	// Older browsers have no popovers. There, the "open" class does the work alone.
+	$effect(() => {
+		preview.togglePopover?.(open);
+	});
+</script>
+
+<!-- On the window, because Escape must work even when the link doesn't have focus.
+     "capture" also notices scrolling inside a box on the page. -->
+<svelte:window onkeydown={dismiss} onscrollcapture={waitForScroll} />
+
+<!-- The picture is inside the link, so clicking it follows the link too. -->
+<a
+	{@attach watchLink}
+	{href}
+	{target}
+	rel={target === '_blank' ? 'noopener' : undefined}
+	class="link"
+	aria-describedby={imageAlt ? `preview-${uid}` : undefined}
+	style:anchor-name={anchor}
+	onpointerenter={(event) => (hovered = event.pointerType !== 'touch')}
+	onpointerleave={() => (hovered = false)}
+	onfocus={(event) => (focused = event.currentTarget.matches(':focus-visible'))}
+	onblur={() => (focused = false)}
+>
+	{text}<span
+		bind:this={preview}
+		id="preview-{uid}"
+		class={['preview', { open }]}
+		popover="manual"
+		aria-hidden="true"
+		style:position-anchor={anchor}
+		style:--size={imageSize}
 	>
-		{text}
-	</a>
-</div>
+		<img src={imageSrc} alt={imageAlt} loading="lazy" onerror={() => (brokenSrc = imageSrc)} />
+	</span>
+</a>
 
 <style>
-	/**
-	 * Uses Tailwind utility classes and inline styles for positioning
-	 * Image is absolutely positioned above the link
-	 */
+	.link {
+		position: relative;
+		color: inherit;
+		/* Many sites remove underlines. This link keeps its own, so it looks like a link. */
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+
+	.preview {
+		/* Browsers without popovers: sit above the link. */
+		position: absolute;
+		inset: auto auto 100% 50%;
+		translate: -50%;
+		box-sizing: content-box;
+		width: min(var(--size), 100vw - 20px);
+		margin: 0;
+		border: 0;
+		/* The gap is part of the preview, so the pointer can cross it to the picture. */
+		padding: 10px;
+		background: none;
+		overflow: visible;
+
+		visibility: hidden;
+		opacity: 0;
+	}
+
+	.preview.open {
+		visibility: visible;
+		opacity: 1;
+		/* A short wait, so pictures don't flash up as the pointer passes by. */
+		transition: 120ms 120ms;
+		transition-property: opacity, visibility;
+	}
+
+	img {
+		color-scheme: light dark;
+		box-sizing: border-box;
+		display: block;
+		width: 100%;
+		aspect-ratio: 1;
+		border: 4px solid light-dark(#fff, #374151);
+		border-radius: 12px;
+		/* Seen for a moment while the picture downloads. */
+		background: light-dark(#e5e7eb, #1f2937);
+		box-shadow: 0 12px 32px #0005;
+		object-fit: cover;
+		scale: 0.8;
+		rotate: -5deg;
+	}
+
+	.open img {
+		scale: 1;
+		rotate: -2deg;
+		/* Goes a little too far, then settles, like a spring. */
+		transition: 350ms 120ms cubic-bezier(0.3, 1.7, 0.5, 1);
+		transition-property: scale, rotate;
+	}
+
+	/* Fade out, if the browser can keep the picture in place while it fades. Others close it at once. */
+	@supports (overlay: auto) {
+		.preview:not(.open) {
+			transition: 120ms allow-discrete;
+			transition-property: opacity, visibility, display, overlay;
+		}
+	}
+
+	/* Where the picture starts from each time it opens. */
+	@starting-style {
+		.preview.open {
+			visibility: hidden;
+			opacity: 0;
+		}
+
+		.open img {
+			scale: 0.8;
+			rotate: -5deg;
+		}
+	}
+
+	/* Popovers but no anchor positioning: the bottom of the screen. */
+	@supports selector(:popover-open) {
+		.preview {
+			position: fixed;
+			inset: auto 0 1rem;
+			translate: none;
+			margin: 0 auto;
+		}
+	}
+
+	/* Both: above the link, or below it if there's no room above. */
+	@supports (position-area: top) {
+		.preview {
+			inset: auto;
+			margin: 0;
+			position-area: top;
+			position-try-fallbacks: flip-block;
+			/* There's always half a screen, less half the link, on one side. Never be taller. */
+			width: min(var(--size), 100vw - 20px, 50dvh - anchor-size(height) / 2 - 20px);
+		}
+	}
+
+	:global([data-theme='light']) img { color-scheme: light; }
+	:global([data-theme='dark']) img { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) img { color-scheme: light; }
+
+	@media (prefers-reduced-motion: reduce) {
+		.preview.open,
+		.preview:not(.open),
+		.open img {
+			transition-duration: 0s;
+		}
+	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-

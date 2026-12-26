@@ -12,7 +12,7 @@ Think of it as a sheet of grainy tracing paper laid over your design, with the o
 state:
   intensity     = 'medium'   // 'fine' | 'medium' | 'coarse'
   mode          = 'mono'     // 'mono' | 'chroma' | 'retro'
-  animated      = true
+  paused        = false
   opacity       = 0.4
   filterId      = 'nf-static'  // SSR placeholder
   reducedMotion = false
@@ -21,7 +21,6 @@ derive:
   intensityConfig = pickIntensity(intensity)  // { baseFrequency, numOctaves }
   safeMode        = pickMode(mode)
   safeOpacity     = clamp01(opacity)
-  isAnimated      = animated && !reducedMotion
 
 onMount:
   filterId      = nextFilterId('nf')           // 'nf-1', 'nf-2', ... unique
@@ -43,7 +42,7 @@ render:
       [if mode==='retro']
         ::after { background: repeating-linear-gradient(...) }  // scanlines
 
-CSS shimmer (when animated):
+CSS shimmer (unless they've asked for less motion):
   @keyframes noisefield-shimmer steps(8):
     5 waypoints, transform: translate(±2%, ±1%) and back to 0
   animation: noisefield-shimmer 2.4s steps(8) infinite
@@ -158,14 +157,14 @@ A 1 px-on / 2 px-off stripe pattern. `mix-blend-mode: multiply` darkens whatever
                            │
               ┌────────────┴────────────────┐
               │                              │
-              │ animated && !reducedMotion   │ animated=false OR reducedMotion
+              │ !paused && !reducedMotion    │ paused OR reducedMotion
               ▼                              ▼
        ┌──────────────┐               ┌──────────────┐
        │  shimmering  │               │  static      │
-       │  .animated   │               │  no .animated│
-       │  on overlay; │               │  class;      │
+       │  .animated   │               │  .paused, or │
+       │  on overlay; │               │  no .animated│
        │  steps(8)    │               │  noise frozen│
-       │  keyframe    │               │  at 0,0      │
+       │  keyframe    │               │  where it is │
        └──────────────┘               └──────────────┘
 
   prefers-reduced-motion: reduce  ──►  CSS @media kills shimmer keyframe
@@ -178,10 +177,17 @@ A 1 px-on / 2 px-off stripe pattern. `mix-blend-mode: multiply` darkens whatever
 |------|------|---------|-------------|
 | `intensity` | `'fine' \| 'medium' \| 'coarse'` | `'medium'` | Bundles `feTurbulence` `baseFrequency` and `numOctaves`. Unknown names fall back to `medium`. |
 | `mode` | `'mono' \| 'chroma' \| 'retro'` | `'mono'` | Colour-matrix preset; `retro` adds a scanline overlay. Unknown names fall back to `mono`. |
-| `animated` | `boolean` | `true` | Auto-disabled if `prefers-reduced-motion: reduce`. |
+| `paused` | `boolean` | `false` | Holds the grain still. It's always still for people who've asked for less motion. |
 | `opacity` | `number` | `0.4` | Overlay opacity. Clamped to `[0, 1]`; `NaN` / `±Infinity` collapse to `0`. |
 | `class` | `string` | `''` | Extra classes on the wrapper. |
 | `children` | `Snippet` | optional | Content to wrap. Stays interactive. |
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `animated={false}` | `paused` |
+| `animated`, or `animated={true}` | Nothing. It moves unless you pause it. |
 
 ## Edge Cases
 
@@ -189,7 +195,7 @@ A 1 px-on / 2 px-off stripe pattern. `mix-blend-mode: multiply` darkens whatever
 |-----------|-----------|
 | Unknown `intensity` or `mode` | Falls back to `medium` / `mono` via `pickIntensity` / `pickMode`. |
 | `opacity` = `NaN` / `±Infinity` | `clamp01` returns `0` — overlay invisible rather than throwing. |
-| `prefers-reduced-motion: reduce` set on mount | `isAnimated` derives `false`; CSS `@media` rule also kills the shimmer keyframe as a guard. Static grain remains. |
+| `prefers-reduced-motion: reduce` set on mount | The `animated` class is left off; CSS `@media` rule also kills the shimmer keyframe as a guard. Static grain remains. |
 | Multiple instances on one page | Each gets a unique filter ID via `nextFilterId('nf')` — no SVG ID collisions. |
 | Component scrolled offscreen | Browser throttles the compositor layer; CSS animation pauses naturally on hidden tabs. |
 | Wrapper resized | SVG is sized at `120% × 120%` — naturally adapts to any wrapper size. No `ResizeObserver` needed. |

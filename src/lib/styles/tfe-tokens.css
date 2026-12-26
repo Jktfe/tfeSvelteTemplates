@@ -10,7 +10,7 @@
 	--tfe-blue-50: #eaf0f9;
 	--tfe-blue-100: #c8d6ec;
 	--tfe-blue-200: #94adda;
-	--tfe-blue-300: #5b82c4;
+	--tfe-blue-300: #7b9fd8;
 	--tfe-blue-400: #2861ae;
 	--tfe-blue-500: #004695;
 	--tfe-blue-600: #003b7e;
@@ -50,6 +50,7 @@
 	--divider: #f0f0f0;
 
 	--accent: var(--tfe-blue);
+	--accent-on: #ffffff; /* text on top of --accent */
 	--accent-strong: var(--tfe-blue-700);
 	--accent-warm: var(--tfe-rust);
 
@@ -158,6 +159,7 @@
 		--border-strong: #3a3e43;
 		--divider: #25282c;
 		--accent: var(--tfe-blue-300);
+		--accent-on: var(--tfe-ink); /* text on top of --accent */
 		--accent-strong: var(--tfe-blue-200);
 		--link: var(--tfe-blue-200);
 		--link-hover: #ffffff;
@@ -170,6 +172,7 @@
 
 /* ---------- Manual override classes if user toggles ---------- */
 [data-theme='dark'] {
+	color-scheme: dark;
 	--bg: var(--tfe-ink);
 	--surface: #18191c;
 	--surface-2: #1f2125;
@@ -181,12 +184,14 @@
 	--border-strong: #3a3e43;
 	--divider: #25282c;
 	--accent: var(--tfe-blue-300);
+	--accent-on: var(--tfe-ink); /* text on top of --accent */
 	--accent-strong: var(--tfe-blue-200);
 	--link: var(--tfe-blue-200);
 	--link-hover: #ffffff;
 }
 
 [data-theme='light'] {
+	color-scheme: light;
 	--bg: var(--tfe-paper);
 	--surface: var(--tfe-canvas);
 	--surface-2: #f6f6f6;
@@ -198,6 +203,7 @@
 	--border-strong: #cfcfcf;
 	--divider: #f0f0f0;
 	--accent: var(--tfe-blue);
+	--accent-on: #ffffff; /* text on top of --accent */
 	--accent-strong: var(--tfe-blue-700);
 	--link: var(--tfe-blue);
 	--link-hover: var(--tfe-blue-700);

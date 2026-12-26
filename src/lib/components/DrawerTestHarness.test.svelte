@@ -1,10 +1,4 @@
-<!--
-  Internal test harness — exists only so Drawer.test.ts can render
-  a Drawer with realistic snippet children (buttons + inputs) for
-  focus-trap / focus-restore assertions. Not exported, not used by
-  the real app. Suffixed `.test.svelte` so it never ships with the
-  library; the .test naming keeps it co-located with Drawer.test.ts.
--->
+<!-- Test helper: a Drawer with some content, for Drawer.test.ts. -->
 <script lang="ts">
 	import Drawer from './Drawer.svelte';
 	import type { DrawerPosition } from './Drawer.svelte';

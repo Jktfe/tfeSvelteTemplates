@@ -2,191 +2,30 @@
 	import BentoGrid from '$lib/components/BentoGrid.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
-	import type { BentoItem } from '$lib/types';
+	import type { BentoItem } from '$lib/components/BentoGrid.svelte';
 
 	const shell = catalogShellPropsForSlug('/bentogrid')!;
 
-	const demoItems: BentoItem[] = [
-		{
-			id: 1,
-			title: 'Core Engine',
-			description: 'Powered by Svelte 5 runes for maximum performance and reactive clarity.',
-			icon: '🚀',
-			colSpan: 2,
-			rowSpan: 2,
-			class: 'bg-orange-50 dark:bg-orange-900/20'
-		},
-		{
-			id: 2,
-			title: 'Zero Deps',
-			description: 'Pure Svelte and CSS. No bloated libraries.',
-			icon: '📦',
-			colSpan: 1,
-			rowSpan: 1,
-			class: 'bg-green-50 dark:bg-green-900/20'
-		},
-		{
-			id: 3,
-			title: 'Responsive by Design',
-			description: 'Seamlessly reflows from mobile to desktop using CSS Grid.',
-			icon: '📱',
-			colSpan: 1,
-			rowSpan: 1,
-			class: 'bg-blue-50 dark:bg-blue-900/20'
-		},
-		{
-			id: 4,
-			title: 'Gold Standard',
-			description: 'Following strict quality guidelines for production readiness.',
-			icon: '🏆',
-			colSpan: 1,
-			rowSpan: 2,
-			class: 'bg-amber-50 dark:bg-amber-900/20'
-		},
-		{
-			id: 5,
-			title: 'Dark Mode Support',
-			description: 'Elegant aesthetics for any environment.',
-			icon: '🌙',
-			colSpan: 2,
-			rowSpan: 1,
-			class: 'bg-indigo-50 dark:bg-indigo-900/20'
-		},
-		{
-			id: 6,
-			title: 'Accessible',
-			description: 'Semantic HTML and keyboard support out of the box.',
-			icon: '♿',
-			colSpan: 1,
-			rowSpan: 1,
-			class: 'bg-slate-50 dark:bg-slate-900/20'
-		}
+	const holiday: BentoItem[] = [
+		{ id: 'cabin', title: 'The cabin had no wifi', description: 'Best week of the year.', image: '/img/photos/cottage.webp', href: '/cardstack', colSpan: 2, rowSpan: 2 },
+		{ id: 'sea', title: 'Ankles only', image: '/img/photos/duck.webp', href: '/wavetext', colSpan: 2 },
+		{ id: 'postcards', title: '9 cards sent', description: 'One arrived. It was for next door.' },
+		{ id: 'boots', title: 'Worth the wet feet', image: '/img/photos/boots.webp', rowSpan: 2 },
+		{ id: 'rain', title: 'We found a roof', description: 'It came with 40,000 books.', image: '/img/photos/library.webp', colSpan: 2 },
+		{ id: 'socks', title: '7 socks lost', description: 'All of them left ones.' }
 	];
 
-	const galleryItems: BentoItem[] = [
-		{
-			id: 'g1',
-			title: 'Mountain Retreat',
-			image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&h=600&fit=crop',
-			colSpan: 2,
-			rowSpan: 2
-		},
-		{
-			id: 'g2',
-			title: 'Ocean Breeze',
-			image: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=800&h=600&fit=crop',
-			colSpan: 1,
-			rowSpan: 1
-		},
-		{
-			id: 'g3',
-			title: 'Forest Path',
-			image: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=800&h=600&fit=crop',
-			colSpan: 1,
-			rowSpan: 1
-		}
+	const cat: BentoItem[] = [
+		{ id: 'cover', title: "The cat's annual report", description: 'Prepared by the cat. Checked by nobody.', image: '/img/photos/cat.webp', colSpan: 4, rowSpan: 2, class: 'cover' },
+		{ id: 'sleep', title: '5,840', description: 'hours asleep. Up 3% on last year, and a personal best. The sunny spot by the window did most of the work.', colSpan: 2, rowSpan: 2, class: 'sleep' },
+		{ id: 'birds', title: '212 birds seen', description: 'None caught. All of them told off.' },
+		{ id: 'shelf', title: '31 things pushed off shelves', description: 'They knew what they did.' },
+		{ id: 'boxes', title: '4 boxes tested', description: 'The bed they came with was not needed.' },
+		{ id: 'baths', title: '0 baths', description: 'Target met.' }
 	];
-
-	// Dense dashboard layout — a wide banner across the top, a 2x2 hero on the
-	// left, then a cluster of 1x1 metric tiles filling the remaining cells.
-	// Demonstrates how the grid copes with a high item count at four columns.
-	const dashboardItems: BentoItem[] = [
-		{
-			id: 'd-banner',
-			title: 'Q3 release highlights',
-			description: 'Spans the full width — shipping themes, motion preset library, and 12 new components.',
-			icon: '📣',
-			colSpan: 4,
-			rowSpan: 1,
-			class: 'bg-gradient-to-r from-violet-50 to-pink-50 dark:from-violet-900/30 dark:to-pink-900/30'
-		},
-		{
-			id: 'd-hero',
-			title: 'Active users',
-			description: '24,318 — up 12% week on week.',
-			icon: '📈',
-			colSpan: 2,
-			rowSpan: 2,
-			class: 'bg-emerald-50 dark:bg-emerald-900/20'
-		},
-		{ id: 'd-1', title: 'Revenue', description: '£42,108', icon: '💷', class: 'bg-amber-50 dark:bg-amber-900/20' },
-		{ id: 'd-2', title: 'Sessions', description: '187k', icon: '🌐', class: 'bg-sky-50 dark:bg-sky-900/20' },
-		{ id: 'd-3', title: 'Bounce rate', description: '32.4%', icon: '↩️', class: 'bg-rose-50 dark:bg-rose-900/20' },
-		{ id: 'd-4', title: 'Avg. session', description: '4m 12s', icon: '⏱️', class: 'bg-indigo-50 dark:bg-indigo-900/20' },
-		{ id: 'd-5', title: 'New signups', description: '892', icon: '✨', class: 'bg-fuchsia-50 dark:bg-fuchsia-900/20' },
-		{ id: 'd-6', title: 'Churn', description: '1.8%', icon: '🚪', class: 'bg-slate-50 dark:bg-slate-900/20' },
-		{ id: 'd-7', title: 'NPS', description: '+47', icon: '💚', class: 'bg-lime-50 dark:bg-lime-900/20' },
-		{ id: 'd-8', title: 'Tickets open', description: '14', icon: '🎫', class: 'bg-orange-50 dark:bg-orange-900/20' }
-	];
-
-	// Single hero, Guardian-style: one 2x2 lead surrounded by four 1x1
-	// supporting tiles. Good for editorial or product-pitch homepages.
-	const heroItems: BentoItem[] = [
-		{
-			id: 'h-lead',
-			title: 'The lead story',
-			description: 'A flagship feature card that anchors the layout and dominates the optical weight.',
-			icon: '⭐',
-			colSpan: 2,
-			rowSpan: 2,
-			class: 'bg-gradient-to-br from-orange-100 to-rose-100 dark:from-orange-900/30 dark:to-rose-900/30'
-		},
-		{ id: 'h-1', title: 'Supporting one', description: 'Context, depth, related angle.', icon: '📰', class: 'bg-blue-50 dark:bg-blue-900/20' },
-		{ id: 'h-2', title: 'Supporting two', description: 'Counterpoint or commentary.', icon: '💬', class: 'bg-amber-50 dark:bg-amber-900/20' },
-		{ id: 'h-3', title: 'Supporting three', description: 'Data point or quick read.', icon: '📊', class: 'bg-emerald-50 dark:bg-emerald-900/20' },
-		{ id: 'h-4', title: 'Supporting four', description: 'Editorial pick or sidebar item.', icon: '🔖', class: 'bg-violet-50 dark:bg-violet-900/20' }
-	];
-
-	// Mosaic — irregular spans. Demonstrates how colSpan/rowSpan combine to
-	// produce magazine-style asymmetric layouts. The 3x1 banner, 1x3 column
-	// and central 2x2 force the auto-flow to interlock the smaller tiles.
-	const mosaicItems: BentoItem[] = [
-		{
-			id: 'm-banner',
-			title: 'Wide banner',
-			description: 'Spans 3 columns — sets the editorial tone.',
-			icon: '🎬',
-			colSpan: 3,
-			rowSpan: 1,
-			class: 'bg-cyan-50 dark:bg-cyan-900/20'
-		},
-		{
-			id: 'm-tower',
-			title: 'Tall column',
-			description: 'Spans 3 rows — perfect for a feature, table of contents, or vertical advert.',
-			icon: '🏛️',
-			colSpan: 1,
-			rowSpan: 3,
-			class: 'bg-fuchsia-50 dark:bg-fuchsia-900/20'
-		},
-		{
-			id: 'm-square',
-			title: 'Centre square',
-			description: 'A 2x2 anchor — the optical centre of gravity.',
-			icon: '🟪',
-			colSpan: 2,
-			rowSpan: 2,
-			class: 'bg-amber-50 dark:bg-amber-900/20'
-		},
-		{ id: 'm-1', title: 'Filler one', icon: '🔹', class: 'bg-slate-50 dark:bg-slate-900/20' },
-		{ id: 'm-2', title: 'Filler two', icon: '🔸', class: 'bg-rose-50 dark:bg-rose-900/20' }
-	];
-
-	const usageSnippet = `<script>
-  import BentoGrid from '$lib/components/BentoGrid.svelte';
-  import type { BentoItem } from '$lib/types';
-
-  const items: BentoItem[] = [
-    { id: 1, title: 'Core Engine', icon: '🚀', colSpan: 2, rowSpan: 2 },
-    { id: 2, title: 'Zero Deps', icon: '📦' },
-    // ...
-  ];
-</${'script'}>
-
-<BentoGrid {items} cols={3} gap={24} />`;
 
 	const codeExplanation =
-		'BentoGrid is a CSS-grid layout primitive: each item declares its colSpan and rowSpan, the grid auto-flows the rest. Pair it with image-only items for a gallery, or icon + description items for a feature wall.';
+		'Each tile says how many columns and rows it wants, and CSS Grid fits them together. On a phone they all become one column. A tile with a picture shows it at full strength, and only darkens behind the words.';
 </script>
 
 <svelte:head>
@@ -196,57 +35,24 @@
 
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
 	{codeExplanation}
 	tags={['Svelte 5', 'CSS Grid', 'Responsive', 'Layout']}
 >
 	{#snippet demo()}
 		<div class="bg-section">
 			<header class="bg-section__header">
-				<h3>Feature showcase — three columns</h3>
-				<p>Six tiles, mixed spans, the canonical pitch-page layout.</p>
+				<h3>What we did on holiday</h3>
+				<p>Pictures and words, in tiles of any size. Two of the pictures are links.</p>
 			</header>
-			<BentoGrid items={demoItems} cols={3} gap={24} />
+			<BentoGrid items={holiday} cols={4} />
 		</div>
 
 		<div class="bg-section">
 			<header class="bg-section__header">
-				<h3>Visual gallery — image-only tiles</h3>
-				<p>Same grid mechanics, but each tile is just an image. Centre-aligned captions.</p>
+				<h3>A report worth reading</h3>
+				<p>One picture, then figures. The big tile has its own <code>class</code>.</p>
 			</header>
-			<BentoGrid items={galleryItems} cols={3} gap={16} itemClass="!justify-center text-center" />
-		</div>
-
-		<div class="bg-section">
-			<header class="bg-section__header">
-				<h3>Dense dashboard — four columns</h3>
-				<p>
-					A wide banner, a 2x2 hero, and a cluster of 1x1 KPI tiles. Demonstrates how the grid
-					handles a higher item count and a denser layout.
-				</p>
-			</header>
-			<BentoGrid items={dashboardItems} cols={4} gap={16} />
-		</div>
-
-		<div class="bg-section">
-			<header class="bg-section__header">
-				<h3>Single hero, four supporting tiles</h3>
-				<p>
-					Guardian-style editorial layout — one big lead anchored by smaller supporting items.
-				</p>
-			</header>
-			<BentoGrid items={heroItems} cols={3} gap={16} />
-		</div>
-
-		<div class="bg-section">
-			<header class="bg-section__header">
-				<h3>Mosaic — irregular spans</h3>
-				<p>
-					A 3x1 banner, a 1x3 tower, a 2x2 centre square and two 1x1 fillers — proves the
-					auto-flow algorithm interlocks irregular shapes cleanly.
-				</p>
-			</header>
-			<BentoGrid items={mosaicItems} cols={4} gap={16} />
+			<BentoGrid items={cat} cols={4} />
 		</div>
 	{/snippet}
 
@@ -264,7 +70,7 @@
 				<tr>
 					<td><code>items</code></td>
 					<td><code>BentoItem[]</code></td>
-					<td><code>[]</code></td>
+					<td>four samples</td>
 					<td>Items to render. Each can declare title, description, icon, image, colSpan and rowSpan.</td>
 				</tr>
 				<tr>
@@ -291,6 +97,49 @@
 </ComponentPageShell>
 
 <style>
+	/* Ink on paper with a gold edge; paper on ink in the dark. */
+	.bg-section :global(.bento-item) {
+		background-color: light-dark(#fbf7ee, #151c29);
+		border-color: light-dark(rgb(168 123 45 / 0.45), rgb(217 180 91 / 0.35));
+		border-radius: 0.5rem;
+		color: light-dark(#10151f, #f4f1ea);
+	}
+	.bg-section :global(.bento-title) {
+		font-family: Georgia, serif;
+		font-weight: 400;
+	}
+	.bg-section :global(.bento-description) {
+		color: light-dark(#4a4f5c, #c9c5bb);
+	}
+	/* A short gold rule over the words on a tile with no picture. */
+	.bg-section :global(.bento-content:first-child::before) {
+		content: '';
+		width: 2rem;
+		border-top: 1px solid light-dark(#a87b2d, #d9b45b);
+	}
+	/* Narrow tiles need their room for words. Picture tiles keep theirs, as their shade is sized to it. */
+	.bg-section :global(.bento-item:not(:has(img))) {
+		padding: 0.875rem;
+	}
+	.bg-section :global(.bento-title) {
+		font-size: 1.1rem;
+		letter-spacing: 0;
+	}
+	/* The cover's picture sits on this until it arrives. */
+	.bg-section :global(.cover) {
+		background-image: linear-gradient(to right, light-dark(#f4ecd8, #10151f), light-dark(#e9dcbb, #1c2433));
+	}
+	.bg-section :global(.sleep) {
+		background-image: linear-gradient(to bottom right, light-dark(#f4ecd8, #10151f), light-dark(#e9dcbb, #1c2433));
+		/* The number is always as wide as its tile. */
+		container-type: inline-size;
+	}
+	.bg-section :global(.sleep h3) {
+		font-size: 34cqi;
+		line-height: 1;
+		color: light-dark(#8a6a1c, #d9b45b);
+	}
+
 	.bg-section {
 		display: grid;
 		gap: 12px;

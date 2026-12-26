@@ -4,15 +4,18 @@
 	 *
 	 * Adopts ComponentPageShell while keeping the full CRUD demo:
 	 *  - Server-loaded data via +page.server.ts
-	 *  - Database vs in-memory mode (driven by data.usingDatabase)
+	 *  - Database vs in-memory mode (driven by data.canPersist: a live database
+	 *    plus a signed-in, non-demo user, since the API rejects everyone else)
 	 *  - Create / edit / delete through the Editor modal
 	 */
 
-	import type { EditorData } from '$lib/types';
+	import type { EditorData } from '$lib/components/Editor.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import ExpandingCard from '$lib/components/ExpandingCard.svelte';
 	import Editor from '$lib/components/Editor.svelte';
+	import { page } from '$app/state';
+	import { fullAddress } from './fullAddress';
 	import DatabaseStatus from '$lib/components/DatabaseStatus.svelte';
 
 	const shell = catalogShellPropsForSlug('/editor')!;
@@ -20,8 +23,10 @@
 	// Server-loaded data (preserved exactly as the load function returns it)
 	let { data } = $props();
 
-	// Reactive view of the loaded items — kept in sync with the server payload.
-	let items = $derived(data.editorData);
+	// Starts as the loaded cards. Adding, changing or deleting one replaces the list.
+	let items = $derived(
+		data.editorData.map((card) => ({ ...card, imageSrc: fullAddress(card.imageSrc, page.url) }))
+	);
 	let editorOpen = $state(false);
 	let editingItem = $state<EditorData | null>(null);
 	let loading = $state(false);
@@ -44,29 +49,16 @@
 		editingItem = null;
 	}
 
+	// If saving fails, the error goes to the Editor, which shows it and stays open.
 	async function handleSave(formData: EditorData) {
-		loading = true;
-		try {
-			if (data.usingDatabase) {
-				if (editorMode === 'create') {
-					await handleDatabaseCreate(formData);
-				} else {
-					await handleDatabaseUpdate(formData);
-				}
-			} else {
-				if (editorMode === 'create') {
-					handleInMemoryCreate(formData);
-				} else {
-					handleInMemoryUpdate(formData);
-				}
-			}
-			closeEditor();
-		} catch (error) {
-			console.error('Save failed:', error);
-			alert('Failed to save changes. Please try again.');
-		} finally {
-			loading = false;
+		if (data.canPersist) {
+			await (editingItem ? handleDatabaseUpdate(formData) : handleDatabaseCreate(formData));
+		} else if (editingItem) {
+			handleInMemoryUpdate(formData);
+		} else {
+			handleInMemoryCreate(formData);
 		}
+		closeEditor();
 	}
 
 	async function handleDatabaseCreate(formData: EditorData) {
@@ -80,7 +72,7 @@
 			throw new Error(error.message || 'Failed to create item');
 		}
 		const { data: newItem } = await response.json();
-		data.editorData = [...data.editorData, newItem];
+		items = [...items, newItem];
 	}
 
 	async function handleDatabaseUpdate(formData: EditorData) {
@@ -94,7 +86,7 @@
 			throw new Error(error.message || 'Failed to update item');
 		}
 		const { data: updatedItem } = await response.json();
-		data.editorData = data.editorData.map((item) =>
+		items = items.map((item) =>
 			item.id === updatedItem.id ? updatedItem : item
 		);
 	}
@@ -104,11 +96,11 @@
 			...formData,
 			id: -Date.now()
 		};
-		data.editorData = [...data.editorData, newItem];
+		items = [...items, newItem];
 	}
 
 	function handleInMemoryUpdate(formData: EditorData) {
-		data.editorData = data.editorData.map((item) =>
+		items = items.map((item) =>
 			item.id === formData.id ? formData : item
 		);
 	}
@@ -118,7 +110,7 @@
 		if (!confirmed) return;
 		loading = true;
 		try {
-			if (data.usingDatabase) {
+			if (data.canPersist) {
 				await handleDatabaseDelete(item.id!);
 			} else {
 				handleInMemoryDelete(item.id!);
@@ -137,31 +129,16 @@
 			const error = await response.json();
 			throw new Error(error.message || 'Failed to delete item');
 		}
-		data.editorData = data.editorData.filter((it) => it.id !== id);
+		items = items.filter((it) => it.id !== id);
 	}
 
 	function handleInMemoryDelete(id: number) {
-		data.editorData = data.editorData.filter((it) => it.id !== id);
+		items = items.filter((it) => it.id !== id);
 	}
 
 	const codeExplanation =
-		'Editor is a modal CRUD form wired to a small REST surface (GET/POST/PUT/DELETE under /editor/api). The demo page consumes server-loaded data and either persists changes through the API (when DATABASE_URL is set) or mutates local state in-memory. Validation, focus management, and error handling all live inside the Editor component itself.';
+		'Editor is a modal CRUD form wired to a small REST surface (GET/POST/PUT/DELETE under /editor/api). The demo page consumes server-loaded data and either persists changes through the API (when DATABASE_URL is set) or mutates local state in-memory. The Editor is a native dialog around an ordinary form, so the browser checks the fields and looks after the keyboard. If saving fails, throw an error from onSave and the Editor shows it without losing what was typed.';
 
-	const usageSnippet = `<script>
-  import Editor from '$lib/components/Editor.svelte';
-  let editorOpen = $state(false);
-  let editingItem = $state(null);
-</${'script'}>
-
-{#if editorOpen}
-  <Editor
-    mode={editingItem ? 'edit' : 'create'}
-    initialData={editingItem || {}}
-    usingDatabase={data.usingDatabase}
-    onSave={handleSave}
-    onCancel={() => editorOpen = false}
-  />
-{/if}`;
 </script>
 
 <svelte:head>
@@ -172,13 +149,16 @@
 <ComponentPageShell
 	{...shell.props}
 	tags={['Svelte 5', 'CRUD', 'Forms', 'Database', 'A11y']}
-	{usageSnippet}
 	{codeExplanation}
 >
 	{#snippet demo()}
 		<div class="ed-demo">
 			<div class="ed-status">
-				<DatabaseStatus usingDatabase={data.usingDatabase} />
+				<DatabaseStatus
+					usingDatabase={data.usingDatabase}
+					source={data.dataSource}
+					message={data.dataSourceMessage}
+				/>
 			</div>
 
 			<div class="ed-actions">
@@ -212,7 +192,7 @@
 									disabled={loading}
 									aria-label="Edit {item.heading}"
 								>
-									<span aria-hidden="true">✏️</span>
+									<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 39l3-10L32 9l7 7-20 20ZM28 13l7 7M12 29l7 7" /></svg>
 								</button>
 								<button
 									class="ed-action ed-action--delete"
@@ -220,7 +200,7 @@
 									disabled={loading}
 									aria-label="Delete {item.heading}"
 								>
-									<span aria-hidden="true">🗑️</span>
+									<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 13h30M19 13V8h10v5M13 13l2 27h18l2-27M20 20v13M28 20v13" /></svg>
 								</button>
 							</div>
 						</div>
@@ -228,7 +208,7 @@
 				</div>
 			{:else}
 				<div class="ed-empty">
-					<div class="ed-empty__icon" aria-hidden="true">📝</div>
+					<div class="ed-empty__icon" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 6h16l8 8v28H13ZM29 6v8h8M19 24h12M19 31h12" /></svg></div>
 					<h3>No cards yet</h3>
 					<p>Create your first card to get started.</p>
 					<button class="ed-btn ed-btn--primary" onclick={openCreateEditor}>
@@ -250,7 +230,7 @@
 			<Editor
 				mode={editorMode}
 				initialData={editingItem || {}}
-				usingDatabase={data.usingDatabase}
+				usingDatabase={data.canPersist}
 				onSave={handleSave}
 				onCancel={closeEditor}
 			/>
@@ -272,31 +252,31 @@
 					<td><code>mode</code></td>
 					<td><code>'create' | 'edit'</code></td>
 					<td><code>'create'</code></td>
-					<td>Modal title, submit-button label, and validation messaging swap based on mode.</td>
+					<td>Changes the title and the save button.</td>
 				</tr>
 				<tr>
 					<td><code>initialData</code></td>
 					<td><code>Partial&lt;EditorData&gt;</code></td>
 					<td><code>{`{}`}</code></td>
-					<td>Pre-fills the form when editing an existing item.</td>
+					<td>Fills in the form to begin with. Anything extra, such as an <code>id</code>, is passed back when you save.</td>
 				</tr>
 				<tr>
 					<td><code>usingDatabase</code></td>
 					<td><code>boolean</code></td>
 					<td><code>false</code></td>
-					<td>Toggles a copy hint that warns when changes will not be persisted.</td>
+					<td>Unless this is <code>true</code>, a note says that changes won't be kept.</td>
 				</tr>
 				<tr>
 					<td><code>onSave</code></td>
 					<td><code>(data: EditorData) =&gt; void | Promise&lt;void&gt;</code></td>
 					<td>—</td>
-					<td>Called with the validated form payload. Async functions are awaited.</td>
+					<td>Gets the finished card. If it throws an error, the form stays open and shows the message.</td>
 				</tr>
 				<tr>
 					<td><code>onCancel</code></td>
 					<td><code>() =&gt; void</code></td>
 					<td>—</td>
-					<td>Fires when the user closes the modal via the cancel button or Escape key.</td>
+					<td>They closed it without saving. Hide the Editor here.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -306,6 +286,8 @@
 <style>
 	.ed-demo {
 		display: grid;
+		/* Lets the columns shrink with a narrow phone instead of being cut off. */
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1.25rem;
 	}
 
@@ -402,7 +384,6 @@
 		background: var(--surface);
 		color: var(--fg-1);
 		cursor: pointer;
-		font-size: 1rem;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -436,8 +417,22 @@
 		justify-items: center;
 	}
 
-	.ed-empty__icon {
-		font-size: 3rem;
+	/* The drawings: fine lines, in the colour of the words around them. */
+	.ed-action svg,
+	.ed-empty__icon svg {
+		width: 1.25rem;
+		height: 1.25rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.ed-empty__icon svg {
+		width: 3rem;
+		height: 3rem;
+		stroke-width: 1.6;
 	}
 
 	.ed-empty h3 {
@@ -496,7 +491,7 @@
 		}
 
 		.ed-grid {
-			grid-template-columns: 1fr;
+			grid-template-columns: minmax(0, 1fr);
 		}
 
 		.ed-card {

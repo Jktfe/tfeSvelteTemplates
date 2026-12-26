@@ -45,18 +45,18 @@
 		},
 		{
 			id: 'a2',
-			actor: { name: 'Ada Lovelace' },
+			actor: { name: 'Doris Plum' },
 			tone: 'info' as const,
 			label: 'Invited',
-			detail: 'Invited you to the "Templates" workspace',
+			detail: 'Added you to the village fete rota. Both shifts.',
 			time: '3 hours ago'
 		},
 		{
 			id: 'a3',
-			actor: { name: 'Grace Hopper' },
+			actor: { name: 'Colin Marsh' },
 			tone: 'brand' as const,
 			label: 'Commented',
-			detail: 'Replied to your draft on Editor.svelte',
+			detail: 'Has notes on your leaflet. Mostly about hedges.',
 			time: 'Yesterday, 17:04'
 		},
 		{
@@ -69,21 +69,21 @@
 		},
 		{
 			id: 'a5',
-			actor: { name: 'Margaret Hamilton' },
+			actor: { name: 'Enid Sparrow' },
 			tone: 'neutral' as const,
 			label: 'Updated',
-			detail: 'Bumped Better Auth to latest minor',
+			detail: 'Changed the tea rota and told nobody',
 			time: '2 days ago'
 		}
 	]);
 
 	const teammates = [
-		{ name: 'Ada Lovelace' },
-		{ name: 'Grace Hopper' },
-		{ name: 'Margaret Hamilton' },
-		{ name: 'Katherine Johnson' },
-		{ name: 'Hedy Lamarr' },
-		{ name: 'Joan Clarke' }
+		{ name: 'Doris Plum' },
+		{ name: 'Colin Marsh' },
+		{ name: 'Enid Sparrow' },
+		{ name: 'Bernard Thistle' },
+		{ name: 'Pat Bellweather' },
+		{ name: 'Vera Longacre' }
 	];
 </script>
 
@@ -142,28 +142,26 @@
 			<StatCard
 				title="API calls today"
 				value="12,438"
-				delta={8.2}
-				deltaSuffix="%"
+				delta="8.2%"
 				deltaLabel="vs yesterday"
 			/>
 			<StatCard
 				title="Open issues"
 				value={3}
-				delta={-2}
+				delta="-2"
 				deltaLabel="vs last week"
-				positiveDirection="down"
+				good="down"
 			/>
 			<StatCard
 				title="Team size"
 				value={teammates.length + 1}
-				delta={1}
+				delta="+1"
 				deltaLabel="this month"
 			/>
 			<StatCard
 				title="Storage used"
 				value="2.4 GB"
-				delta={3.1}
-				deltaSuffix="%"
+				delta="3.1%"
 				deltaLabel="of 10 GB plan"
 			/>
 		</div>
@@ -217,7 +215,7 @@
 			</p>
 			<div class="shortcut-row">
 				<span>Open command palette</span>
-				<KbdShortcut keys={['Cmd', 'K']} size="sm" />
+				<KbdShortcut keys="Cmd K" />
 			</div>
 		</article>
 	</section>
@@ -227,21 +225,21 @@
 		<h2 class="section-title">Quick actions</h2>
 		<div class="actions-grid">
 			<a href="/profile" class="action-card">
-				<span class="action-icon" aria-hidden="true">👤</span>
+				<span class="action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8a8 8 0 1 0 0 16a8 8 0 1 0 0-16M9 41c1-9 7-13 15-13s14 4 15 13" /></svg></span>
 				<div class="action-info">
 					<h3>Account settings</h3>
 					<p>Edit your name, manage sessions, change password.</p>
 				</div>
 			</a>
 			<a href="/auth" class="action-card">
-				<span class="action-icon" aria-hidden="true">🔐</span>
+				<span class="action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 22h24v19H12ZM17 22v-7a7 7 0 0 1 14 0v7M24 29v6" /></svg></span>
 				<div class="action-info">
 					<h3>Auth overview</h3>
 					<p>See every Better Auth component in one place.</p>
 				</div>
 			</a>
 			<a href="/" class="action-card">
-				<span class="action-icon" aria-hidden="true">🧩</span>
+				<span class="action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 9h13v13H9ZM26 9h13v13H26ZM9 26h13v13H9ZM26 26h13v13H26Z" /></svg></span>
 				<div class="action-info">
 					<h3>Component catalogue</h3>
 					<p>Browse all gold-standard templates.</p>
@@ -255,9 +253,9 @@
 			>
 				<span class="action-icon" aria-hidden="true">
 					{#if signingOut}
-						<Spinner size="sm" />
+						<Spinner label="" />
 					{:else}
-						🚪
+						<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 42V6h18v36M7 42h34M25 24v2M34 18l6 6-6 6M40 24H30" /></svg>
 					{/if}
 				</span>
 				<div class="action-info">
@@ -318,10 +316,15 @@
 
 <style>
 	.page-container {
+		color-scheme: light dark;
 		max-width: 1100px;
 		margin: 0 auto;
 		padding: 2rem;
 	}
+	:global([data-theme='light']) .page-container { color-scheme: light; }
+	:global([data-theme='dark']) .page-container { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .page-container { color-scheme: light; }
+
 
 	.page-header {
 		margin-bottom: 2rem;
@@ -339,12 +342,12 @@
 		font-size: 2.5rem;
 		font-weight: 700;
 		margin: 0 0 0.5rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.page-description {
 		font-size: 1.0625rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		margin: 0;
 	}
 
@@ -365,8 +368,8 @@
 		align-items: center;
 		gap: 1.25rem;
 		padding: 1.5rem;
-		background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
-		border: 1px solid #e5e7eb;
+		background: linear-gradient(135deg, light-dark(#ffffff, #111827) 0%, light-dark(#f8fafc, #0f172a) 100%);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
 		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 	}
@@ -377,8 +380,8 @@
 		width: 3.25rem;
 		height: 3.25rem;
 		border-radius: 9999px;
-		background: #111827;
-		color: #ffffff;
+		background: light-dark(#111827, #e2e8f0);
+		color: light-dark(#ffffff, #0f172a);
 		font-weight: 800;
 		font-size: 1.25rem;
 		text-transform: uppercase;
@@ -393,7 +396,7 @@
 	.welcome-content h2 {
 		margin: 0 0 0.25rem;
 		font-size: 1.25rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.meta-row {
@@ -401,11 +404,11 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 		font-size: 0.875rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.meta-sep {
-		color: #cbd5e1;
+		color: light-dark(#cbd5e1, #475569);
 	}
 
 	.welcome-aside {
@@ -416,7 +419,7 @@
 		font-size: 1.125rem;
 		font-weight: 700;
 		margin: 0 0 1rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.stats-grid {
@@ -432,11 +435,11 @@
 	}
 
 	.panel {
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
 		padding: 1.5rem;
-		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+		box-shadow: 0 1px 3px light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.05));
 	}
 
 	.panel-header {
@@ -472,8 +475,8 @@
 		width: 2.25rem;
 		height: 2.25rem;
 		border-radius: 9999px;
-		background: #e2e8f0;
-		color: #0f172a;
+		background: light-dark(#e2e8f0, #1e293b);
+		color: light-dark(#0f172a, #e2e8f0);
 		font-weight: 700;
 		font-size: 0.875rem;
 		flex-shrink: 0;
@@ -494,12 +497,12 @@
 	}
 
 	.activity-line strong {
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.activity-detail {
 		margin: 0;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		font-size: 0.9375rem;
 	}
 
@@ -507,7 +510,7 @@
 		display: block;
 		margin-top: 0.125rem;
 		font-size: 0.8125rem;
-		color: #94a3b8;
+		color: light-dark(#64748b, #94a3b8);
 	}
 
 	.team-stack {
@@ -517,7 +520,7 @@
 	.panel-note {
 		margin: 0 0 1rem;
 		font-size: 0.875rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.shortcut-row {
@@ -526,9 +529,9 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 		padding-top: 0.875rem;
-		border-top: 1px solid #e5e7eb;
+		border-top: 1px solid light-dark(#e5e7eb, #334155);
 		font-size: 0.875rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.actions-grid {
@@ -541,10 +544,10 @@
 		display: flex;
 		gap: 1rem;
 		padding: 1.25rem;
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
-		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+		box-shadow: 0 1px 3px light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.05));
 		color: inherit;
 		text-decoration: none;
 		transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
@@ -552,7 +555,7 @@
 
 	.action-card:hover {
 		transform: translateY(-1px);
-		border-color: #cbd5e1;
+		border-color: light-dark(#cbd5e1, #475569);
 		box-shadow: 0 4px 8px rgba(15, 23, 42, 0.06);
 	}
 
@@ -569,7 +572,6 @@
 	}
 
 	.action-icon {
-		font-size: 1.5rem;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -578,56 +580,68 @@
 		flex-shrink: 0;
 	}
 
+	/* The drawings: fine lines in one gold. */
+	.action-icon svg {
+		width: 1.75rem;
+		height: 1.75rem;
+		flex-shrink: 0;
+		fill: none;
+		stroke: light-dark(#8a6a1c, #d9b45b);
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
 	.action-info h3 {
 		margin: 0 0 0.25rem;
 		font-size: 1rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.action-info p {
 		margin: 0;
 		font-size: 0.875rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.info-card {
 		padding: 1.5rem;
-		background: #ffffff;
-		border: 1px solid #e5e7eb;
+		background: light-dark(#ffffff, #111827);
+		border: 1px solid light-dark(#e5e7eb, #334155);
 		border-radius: 0.75rem;
-		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+		box-shadow: 0 1px 3px light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.05));
 	}
 
 	.info-card h3 {
 		margin: 0 0 0.75rem;
 		font-size: 1.0625rem;
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	.info-card p {
 		margin: 0 0 0.75rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 	}
 
 	.info-list {
 		margin: 0;
 		padding-left: 1.25rem;
-		color: #4b5563;
+		color: light-dark(#4b5563, #cbd5e1);
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
 	}
 
 	.info-list strong {
-		color: #111827;
+		color: light-dark(#111827, #f8fafc);
 	}
 
 	code {
 		padding: 0.125rem 0.375rem;
 		border-radius: 0.25rem;
-		background: #f3f4f6;
+		background: light-dark(#f3f4f6, #1e293b);
 		font-size: 0.875em;
-		color: #0f172a;
+		color: light-dark(#0f172a, #bfdbfe);
 	}
 
 	@media (max-width: 860px) {
@@ -651,70 +665,4 @@
 		}
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.page-title,
-		.section-title,
-		.welcome-content h2,
-		.action-info h3,
-		.info-card h3,
-		.activity-line strong,
-		.info-list strong {
-			color: #f8fafc;
-		}
-
-		.page-description,
-		.action-info p,
-		.info-card p,
-		.info-list,
-		.meta-row,
-		.activity-detail,
-		.panel-note,
-		.shortcut-row {
-			color: #cbd5e1;
-		}
-
-		.welcome-card {
-			background: linear-gradient(135deg, #111827 0%, #0f172a 100%);
-			border-color: #334155;
-		}
-
-		.panel,
-		.action-card,
-		.info-card {
-			background: #111827;
-			border-color: #334155;
-			box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
-		}
-
-		.action-card:hover {
-			border-color: #475569;
-		}
-
-		.avatar {
-			background: #e2e8f0;
-			color: #0f172a;
-		}
-
-		.activity-icon {
-			background: #1e293b;
-			color: #e2e8f0;
-		}
-
-		.shortcut-row {
-			border-top-color: #334155;
-		}
-
-		.meta-sep {
-			color: #475569;
-		}
-
-		.activity-time {
-			color: #64748b;
-		}
-
-		code {
-			background: #1e293b;
-			color: #bfdbfe;
-		}
-	}
 </style>

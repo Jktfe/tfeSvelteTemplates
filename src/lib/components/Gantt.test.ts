@@ -13,13 +13,13 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import Gantt from './Gantt.svelte';
-import type { GanttTask } from '$lib/types';
+	import type { GanttTask } from '$lib/components/Gantt.svelte';
 
 function offsetISO(days: number): string {
 	const d = new Date();
 	d.setHours(0, 0, 0, 0);
 	d.setDate(d.getDate() + days);
-	return d.toISOString().slice(0, 10);
+	return d.toLocaleDateString('sv-SE');
 }
 
 const baseTasks: GanttTask[] = [
@@ -196,7 +196,7 @@ describe('Gantt', () => {
 		const button = container.querySelector('g[role="button"]') as Element;
 		const label = button.getAttribute('aria-label') ?? '';
 		expect(label).toContain('Kick-off');
-		expect(label).toContain('milestone');
+		expect(label).toContain('Milestone');
 	});
 
 	it('places dependent arrows pointing to the dependent task', () => {
@@ -216,10 +216,10 @@ describe('Gantt', () => {
 
 	it('renders the assignee inline with the label when supplied', () => {
 		const tasks: GanttTask[] = [
-			{ id: 'a', name: 'Solo', start: offsetISO(0), end: offsetISO(1), assignee: 'James' }
+			{ id: 'a', name: 'Solo', start: offsetISO(0), end: offsetISO(1), assignee: 'Kit' }
 		];
 		render(Gantt, { props: { tasks } });
-		expect(screen.getByText('James')).toBeTruthy();
+		expect(screen.getByText('Kit')).toBeTruthy();
 	});
 
 	it('forwards the class prop onto the wrapper', () => {
@@ -227,5 +227,24 @@ describe('Gantt', () => {
 			props: { tasks: baseTasks, class: 'custom-gantt' }
 		});
 		expect(container.querySelector('.custom-gantt')).toBeTruthy();
+	});
+});
+
+describe('Calendar days and clock changes', () => {
+	it('keeps 20 June on the calendar in local time', () => {
+		const { container } = render(Gantt, { props: { tasks: [
+			{ id: 'a', name: 'Shop', start: '2026-06-19', end: '2026-06-19' },
+			{ id: 'b', name: 'Bake', assignee: 'Kit', start: '2026-06-20', end: '2026-06-20', dependencies: ['a'] }
+		] } });
+		expect(container.querySelector('.gantt')?.getAttribute('aria-label')).toContain('20 Jun');
+		const row = screen.getAllByRole('listitem')[1];
+		for (const text of ['Kit', 'Bake', '20 Jun', 'Waits for Shop']) expect(row).toHaveTextContent(text);
+	});
+
+	it.each(['2026-03-07', '2026-03-28', '2026-10-24', '2026-10-31'])('keeps three days across clock changes from %s', start => {
+		const end = new Date(start + 'T00:00:00');
+		end.setDate(end.getDate() + 2);
+		const { container } = render(Gantt, { props: { tasks: [{ id: 'a', name: 'Trip', start, end }] } });
+		expect(container.querySelector('.gantt-bar')).toHaveAttribute('width', '92');
 	});
 });

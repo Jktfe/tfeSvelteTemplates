@@ -1,4 +1,4 @@
-import type { LatLng } from './types';
+	import type { LatLng } from '$lib/components/MapMarkers.svelte';
 
 /**
  * Calculate map bounds to fit all markers

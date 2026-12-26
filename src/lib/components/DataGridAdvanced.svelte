@@ -1,930 +1,501 @@
 <!--
-	============================================================
-	DataGridAdvanced - Production Data Grid (SVAR Grid Wrapper)
-	============================================================
+  DataGridAdvanced — a table for thousands of rows, which people can also edit.
 
-	[CR] WHAT IT DOES
-	A comprehensive wrapper around @svar-ui/svelte-grid providing
-	virtual scrolling, inline editing, row selection, and bulk operations.
-	Designed for production apps with large datasets.
+  Press a cell twice to change it, or press Enter on it. Your page saves the
+  change, and if that fails, the cell goes back to how it was. People can also
+  search, sort, tick rows, delete them, and download them as a spreadsheet.
 
-	[NTL] THE SIMPLE VERSION
-	This is a super-powered spreadsheet that can handle THOUSANDS of rows
-	without slowing down! You can click cells to edit them, select multiple
-	rows for bulk actions, search through everything, and export to CSV.
+  SVAR Grid does the hard part: it only draws the rows you can see.
+  For a few hundred rows that nobody needs to edit, use DataGridBasic instead.
 
-	============================================================
-
-	FEATURES:
-	- Virtual scrolling (handles 10,000+ rows smoothly)
-	- Global search across all columns
-	- Inline editing (click any cell to edit)
-	- Row selection for bulk operations
-	- CSV export with one click
-	- Light/dark theme support
-	- Optimistic updates with rollback on error
-	- Auto-generates columns from data structure
-
-	PERFECT FOR:
-	- Large datasets (1000s of rows)
-	- Production admin dashboards
-	- Data entry applications
-	- Employee/inventory management systems
-
-	NOT IDEAL FOR:
-	- Small prototypes (use DataGridBasic instead)
-	- Bundle-size sensitive projects (~155KB dependency)
-	- Projects needing zero dependencies
-
-	DEPENDENCIES:
-	- @svar-ui/svelte-grid (SVAR Grid library)
-	- Uses $lib/types for TypeScript interfaces
-	- Uses $lib/constants for select field options
-
-	ACCESSIBILITY:
-	- WAI-ARIA compliant (SVAR Grid built-in)
-	- Keyboard navigation within grid
-	- Screen reader friendly
-	- aria-busy during API updates
-
-	WARNINGS: None expected
-
-	============================================================
+  Install: @svar-ui/svelte-grid
+  Start with:
+    <DataGridAdvanced {data} {columns} label="Guests" editable onCellEdit={save} />
 -->
+<script lang="ts" module>
+	export type DataGridRowId = string | number;
 
-<script lang="ts">
-	// [CR] SVAR Grid imports - the heavy-lifting library
-	import { Grid, Willow, WillowDark } from '@svar-ui/svelte-grid';
-	import type { DataGridAdvancedProps, DataGridColumn } from '$lib/types';
-	import { sanitizeClassName } from '$lib/dataGridFormatters';
-	import {
-		DEPARTMENT_OPTIONS_GRID,
-		STATUS_OPTIONS_GRID,
-		POSITION_OPTIONS_GRID,
-		LOCATION_OPTIONS_GRID,
-		transformToGridOptions,
-		VALIDATION_FIELDS
-	} from '$lib/constants';
-
-	// [CR] ============================================================
-	// [CR] SECURITY HELPERS
-	// [CR] ============================================================
-
-	// [CR] Escape HTML special characters to prevent XSS attacks
-	// [NTL] Makes sure nobody can sneak nasty code into our grid!
-	function escapeHtml(str: string): string {
-		return str
-			.replace(/&/g, '&amp;')
-			.replace(/</g, '&lt;')
-			.replace(/>/g, '&gt;')
-			.replace(/"/g, '&quot;')
-			.replace(/'/g, '&#039;');
+	export interface DataGridAdvancedColumn {
+		/** Which part of each row to show. 'name' shows row.name. */
+		id: string;
+		header: string;
+		/** A 'date' is a day, written as '2026-06-20'. */
+		type?: 'text' | 'number' | 'date';
+		/** Turns a value into the words people see, such as 'Out sick' for 'sick'. */
+		formatter?: (value: any, row?: any) => string;
+		sortable?: boolean;
+		/** False stops people changing this column. */
+		editable?: boolean;
+		/** The only things people can choose from when they edit it. */
+		options?: readonly string[];
+		/** In pixels. Leave it out, and the column shares the room that's left. */
+		width?: number;
+		/** Returns a CSS class for each cell. Write its styles in your app's global CSS. */
+		cellClass?: (value: any, row?: any) => string;
 	}
 
-	// [CR] ============================================================
-	// [CR] PROPS - Configuration options for the grid
-	// [NTL] These are the settings you pass in when using the component
-	// [CR] ============================================================
+	/** One change to one cell. */
+	export interface DataGridCellEdit<T> {
+		id: DataGridRowId;
+		column: string;
+		value: unknown;
+		previousValue: unknown;
+		/** The whole row, with the change in it. */
+		row: T;
+	}
+
+	export interface DataGridAdvancedProps<T> {
+		/** Every row needs an id of its own. */
+		data: T[];
+		columns: DataGridAdvancedColumn[];
+		/** What the table is about. Screen readers say it. */
+		label?: string;
+		height?: string;
+		searchable?: boolean;
+		editable?: boolean;
+		/** Adds a column of boxes to tick. */
+		selectable?: boolean;
+		/** Adds a button that downloads the rows people can see. */
+		exportable?: boolean;
+		/** What to call the download. */
+		filename?: string;
+		/** Save a change here. If you throw an error, the cell goes back. Return anything else that changed. */
+		onCellEdit?: (edit: DataGridCellEdit<T>) => void | Partial<T> | Promise<void | Partial<T>>;
+		/** Delete the ticked rows here. If you throw an error, they stay. It needs `selectable`. */
+		onDelete?: (ids: DataGridRowId[]) => void | Promise<void>;
+		/** Called with the ids of the ticked rows. */
+		onSelectionChange?: (ids: DataGridRowId[]) => void;
+	}
+</script>
+
+<script lang="ts" generics="T extends { id: DataGridRowId }">
+	import { onMount } from 'svelte';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { Grid, Willow, type IApi, type IColumnConfig } from '@svar-ui/svelte-grid';
+
 	let {
-		data = [],             // [NTL] Your array of data objects
-		columns = undefined,   // [NTL] Custom column config (or auto-generate)
-		editable = false,      // [NTL] Can users click cells to edit?
-		selectable = false,    // [NTL] Can users select rows for bulk actions?
-		pageSize = 20,         // [NTL] Rows per page (0 = no pagination)
-		exportable = false,    // [NTL] Show the "Export CSV" button?
-		theme = 'willow'       // [NTL] 'willow' (light) or 'willowDark'
-	}: DataGridAdvancedProps = $props();
+		data,
+		columns,
+		label = 'Table',
+		height = '600px',
+		searchable = true,
+		editable = false,
+		selectable = false,
+		exportable = false,
+		filename = 'data',
+		onCellEdit,
+		onDelete,
+		onSelectionChange
+	}: DataGridAdvancedProps<T> = $props();
 
-	// [CR] ============================================================
-	// [CR] STATE MANAGEMENT
-	// [CR] ============================================================
+	type Row = T & Record<string, any>;
 
-	// [CR] Search state for global filtering
-	// [NTL] What the user types in the search box
-	let searchQuery = $state('');
+	let grid = $state.raw<IApi>(); // SVAR's controls. It looks after the rows once it has them.
+	let search = $state('');
+	let found = $state(0);
+	let saving = $state(0);
+	let message = $state('');
+	const ticked = new SvelteSet<DataGridRowId>();
 
-	/**
-	 * Format a Date object as dd/mm/yy for display
-	 * Handles Date objects, date strings, and null/undefined values
-	 */
-	function formatDateDisplay(date: any): string {
-		// Handle null/undefined
-		if (!date) return '';
+	// SVAR only works in a browser, so the server leaves a space of the same size.
+	let ready = $state(false);
+	onMount(() => {
+		ready = true;
+	});
 
-		// Convert to Date object if needed
-		let dateObj: Date;
-		if (date instanceof Date) {
-			dateObj = date;
-		} else if (typeof date === 'string') {
-			dateObj = new Date(date);
-		} else {
-			return String(date);
+	// Some columns stay put as you scroll sideways, but a phone hasn't the room for any. If SVAR got
+	// this as a prop, it would forget the sorting every time the width changed.
+	let width = $state(0);
+	const fixed = $derived(width <= 600 ? 0 : selectable ? 2 : 1);
+	$effect(() => {
+		grid?.getStores().data.setState({ split: { left: fixed } });
+	});
+
+	// Our own copy, so that editing never changes your list.
+	const rows = $derived(data.map((row) => ({ ...row }) as Row));
+
+	// ---- Words ----
+
+	const days = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+	const alphabet = new Intl.Collator('en-GB', { numeric: true }); // Puts Room 9 before Room 10.
+
+	/** The words people see in a cell. */
+	function words(row: Row, column: DataGridAdvancedColumn): string {
+		const value = row[column.id];
+		if (value == null || value === '') return '';
+		if (column.formatter) return column.formatter(value, row);
+		if (column.type === 'number') return Number(value).toLocaleString('en-GB');
+		if (column.type === 'date') {
+			// Without a time, the browser reads a day as midnight in UTC, which is the day before in New York.
+			const date = new Date(/^\d{4}-\d\d-\d\d$/.test(value) ? `${value}T00:00` : value);
+			return isNaN(date.getTime()) ? String(value) : days.format(date);
 		}
+		return String(value);
+	}
 
-		// Validate Date object
-		if (isNaN(dateObj.getTime())) return '';
+	// ---- What SVAR needs to know about each column ----
 
-		// Format as dd/mm/yy using UK locale
-		return dateObj.toLocaleDateString('en-GB', {
-			day: '2-digit',
-			month: '2-digit',
-			year: '2-digit'
+	const gridColumns = $derived.by(() => {
+		const all = columns.map((column) => {
+			const { id, header, type, options, width } = column;
+			return {
+				id,
+				header,
+				width: width ?? 140,
+				flexgrow: width ? undefined : 1,
+				template: (_value: unknown, row: unknown) => words(row as Row, column),
+				options: options?.map((option) => ({ id: option, label: option })),
+				editor:
+					!editable || column.editable === false ? undefined : options ? 'richselect' : 'text',
+				// Sorting looks at the real values, so £9 comes before £10, and May comes before June.
+				sort:
+					column.sortable !== false &&
+					((a: any, b: any) =>
+						type === 'number' ? Number(a[id] ?? -Infinity) - Number(b[id] ?? -Infinity) : alphabet.compare(a[id] ?? '', b[id] ?? ''))
+			} as IColumnConfig;
+		});
+		if (!selectable) return all;
+		const boxes = { id: '$ticked', header: '✓', width: 48, template: (_: unknown, row: any) => (ticked.has(row.id) ? '☑' : '☐') };
+		return [boxes, ...all];
+	});
+
+	function start(api: IApi) {
+		grid = api;
+		// SVAR tells us what somebody typed. We decide whether to keep it, so it shouldn't.
+		api.intercept('update-cell', ({ id, column, value }) => {
+			save(id, String(column), value);
+			return false;
 		});
 	}
 
-	/**
-	 * Generate SVAR Grid column configuration
-	 * Converts our DataGridColumn format to SVAR Grid's expected format
-	 *
-	 * SVAR Grid column properties:
-	 * - id: string - Column identifier (must match data key)
-	 * - header: string - Column header text
-	 * - width: number - Column width in pixels (optional)
-	 * - sort: boolean - Enable sorting (default: true)
-	 * - filter: boolean - Enable filtering (default: true)
-	 * - editor: string - Editor type for inline editing ('text', 'number', 'date', etc.)
-	 *
-	 * Note: For date fields, template + editor work together (template for display, editor for editing)
-	 */
-	const gridColumns = $derived(() => {
-		// If custom columns provided, use them
-		if (columns) {
-			return columns.map((col) => {
-				const gridCol: any = {
-					id: col.id,
-					header: col.header,
-					width: typeof col.width === 'number' ? col.width : undefined,
-					sort: col.sortable !== false, // Default to true
-					filter: col.filterable !== false // Default to true
-				};
+	// ---- Searching: it looks at the words people can see ----
 
-				// Add editor configuration if editable
-				if (editable && col.editable !== false) {
-					gridCol.editor = getEditorType(col.type);
-
-					// Transform options to SVAR Grid format { id, label }
-					if (col.options) {
-						gridCol.options = transformToGridOptions(col.options);
-					}
-
-					// SPECIAL CASE: Date fields can have template + editor together
-					// Template formats display, editor handles editing
-					// Note: Template receives the cell VALUE directly, not the row object
-					if (col.type === 'date') {
-						gridCol.template = (value: any) => formatDateDisplay(value);
-					}
-				}
-
-				// Add template for NON-editable columns (or non-date editable columns)
-				if (!editable || col.editable === false) {
-					gridCol.template = (obj: any) => {
-						const value = obj[col.id];
-
-						// If cellRenderer is provided, use it (returns HTML - already escaped by renderer)
-						if (col.cellRenderer) {
-							const html = col.cellRenderer(value, obj);
-							const style = col.cellStyle ? col.cellStyle(value, obj) : '';
-							const className = col.cellClass ? sanitizeClassName(col.cellClass(value, obj)) : '';
-
-							// Wrap in span with styles and classes
-							if (style || className) {
-								return `<span class="${className}" style="${style}">${html}</span>`;
-							}
-							return html;
-						}
-
-						// If formatter is provided, use it and escape output
-						if (col.formatter) {
-							const formatted = col.formatter(value, obj);
-							const escapedFormatted = escapeHtml(formatted);
-							const style = col.cellStyle ? col.cellStyle(value, obj) : '';
-							const className = col.cellClass ? sanitizeClassName(col.cellClass(value, obj)) : '';
-
-							if (style || className) {
-								return `<span class="${className}" style="${style}">${escapedFormatted}</span>`;
-							}
-							return escapedFormatted;
-						}
-
-						// If only styling options are provided
-						if (col.cellStyle || col.cellClass) {
-							const style = col.cellStyle ? col.cellStyle(value, obj) : '';
-							const className = col.cellClass ? sanitizeClassName(col.cellClass(value, obj)) : '';
-							const rawValue = value !== null && value !== undefined ? String(value) : '';
-							const displayValue = escapeHtml(rawValue);
-
-							if (style || className) {
-								return `<span class="${className}" style="${style}">${displayValue}</span>`;
-							}
-							return displayValue;
-						}
-
-						// Default: escape value before returning
-						const rawValue = value !== null && value !== undefined ? String(value) : '';
-						return escapeHtml(rawValue);
-					};
-				}
-
-				return gridCol;
-			});
+	// Working out the words for thousands of rows is slow, so remember them until a row changes.
+	const remembered = $derived(columns && new WeakMap<object, string>());
+	function matches(row: any, wanted: string) {
+		let all = remembered.get(row);
+		if (all === undefined) {
+			all = columns.map((column) => words(row, column)).join('\n').toLowerCase();
+			remembered.set(row, all);
 		}
-
-		// Auto-generate columns from first data row
-		if (data.length === 0) return [];
-
-		const firstRow = data[0];
-		const autoColumns = [];
-
-		// Define column order and configuration
-		// Options are pre-transformed to SVAR Grid format { id, label }
-		const columnConfig: Record<string, {
-			header: string;
-			width?: number;
-			type?: DataGridColumn['type'];
-			options?: Array<{ id: string; label: string }>;
-		}> = {
-			id: { header: 'ID', width: 60 },
-			firstName: { header: 'First Name', width: 120 },
-			lastName: { header: 'Last Name', width: 120 },
-			email: { header: 'Email', width: 200, type: 'email' },
-			department: { header: 'Department', width: 120, type: 'select', options: DEPARTMENT_OPTIONS_GRID },
-			position: { header: 'Position', width: 150, type: 'select', options: POSITION_OPTIONS_GRID },
-			salary: { header: 'Salary', width: 120, type: 'number' },
-			hireDate: { header: 'Hire Date', width: 120, type: 'date' },
-			status: { header: 'Status', width: 100, type: 'select', options: STATUS_OPTIONS_GRID },
-			location: { header: 'Location', width: 120, type: 'select', options: LOCATION_OPTIONS_GRID },
-			phone: { header: 'Phone', width: 140, type: 'tel' },
-			notes: { header: 'Notes', width: 200 }
-		};
-
-		// Generate columns in defined order
-		for (const [key, config] of Object.entries(columnConfig)) {
-			if (key in firstRow) {
-				const autoCol: any = {
-					id: key,
-					header: config.header,
-					width: config.width,
-					sort: true,
-					filter: true
-				};
-
-				// Add editor and options if editable
-				// No template property - allows inline editing to work
-				if (editable) {
-					autoCol.editor = getEditorType(config.type);
-					if (config.options) {
-						autoCol.options = config.options; // Already in SVAR Grid format
-					}
-				}
-
-				// Add template for date formatting (display only, doesn't block editing)
-				// SVAR Grid allows template + editor together for date fields
-				// Note: Template receives the cell VALUE directly, not the row object
-				if (key === 'hireDate') {
-					autoCol.template = (value: any) => formatDateDisplay(value);
-				}
-
-				autoColumns.push(autoCol);
-			}
-		}
-
-		return autoColumns;
-	});
-
-	/**
-	 * Get SVAR Grid editor type from our column type
-	 * Maps our simplified type system to SVAR Grid's editor types
-	 *
-	 * @param type - The column type
-	 * @returns Editor type string
-	 *
-	 * Note: SVAR Grid only supports 'text', 'datepicker', 'richselect', and 'combo' editors
-	 * For number fields, we use 'text' editor and rely on validation in handleEdit
-	 */
-	function getEditorType(type?: DataGridColumn['type']): string | undefined {
-		switch (type) {
-			case 'number':
-				// SVAR Grid doesn't have a 'number' editor type
-				// Use 'text' and validate numeric input in handleEdit
-				return 'text';
-			case 'date':
-				return 'datepicker';
-			case 'select':
-				// richselect = dropdown with predefined options (not editable)
-				// combo = editable dropdown with suggestions
-				return 'richselect';
-			case 'email':
-			case 'tel':
-			case 'text':
-			default:
-				return 'text';
-		}
+		return all.includes(wanted);
 	}
 
-	/**
-	 * Transform and filter data for SVAR Grid
-	 * - Converts hireDate strings to Date objects for datepicker editor
-	 * - Applies global search filter across all columns
-	 */
-	const gridData = $derived(() => {
-		let filteredData = data;
-
-		// Apply global search filter
-		if (searchQuery.trim()) {
-			const query = searchQuery.toLowerCase();
-			filteredData = data.filter((employee) => {
-				// Search across all string and number fields
-				const hireDateStr = typeof employee.hireDate === 'string'
-					? employee.hireDate
-					: employee.hireDate?.toISOString().split('T')[0];
-
-				return (
-					employee.firstName?.toLowerCase().includes(query) ||
-					employee.lastName?.toLowerCase().includes(query) ||
-					employee.email?.toLowerCase().includes(query) ||
-					employee.department?.toLowerCase().includes(query) ||
-					employee.position?.toLowerCase().includes(query) ||
-					employee.status?.toLowerCase().includes(query) ||
-					employee.location?.toLowerCase().includes(query) ||
-					employee.phone?.toLowerCase().includes(query) ||
-					employee.notes?.toLowerCase().includes(query) ||
-					employee.salary?.toString().includes(query) ||
-					hireDateStr?.includes(query)
-				);
-			});
-		}
-
-		// Convert hireDate strings to Date objects for datepicker editor
-		return filteredData.map((employee) => {
-			const transformed = { ...employee };
-			if (transformed.hireDate && typeof transformed.hireDate === 'string') {
-				transformed.hireDate = new Date(transformed.hireDate);
-			}
-			return transformed;
-		});
+	$effect(() => {
+		if (!grid || !rows) return; // New rows need searching again.
+		const wanted = search.trim().toLowerCase();
+		grid.exec('filter-rows', wanted ? { filter: (row: any) => matches(row, wanted) } : {});
+		count();
 	});
 
-	/**
-	 * Selected row IDs state
-	 */
-	let selectedIds = $state<number[]>([]);
+	function count() {
+		found = grid!.getState().flatData.length;
+	}
 
-	/**
-	 * Loading state for API calls
-	 */
-	let isUpdating = $state(false);
+	// ---- Editing ----
 
-	/**
-	 * Handle cell edit event with optimistic updates and API integration
-	 * Called when user edits a cell in the grid
-	 *
-	 * @param event - SVAR Grid edit event containing row, column, and new value
-	 */
-	async function handleEdit(event: CustomEvent) {
-		const { id, col, value } = event.detail;
-		console.log('[DataGridAdvanced] Cell edited:', { id, col, value });
+	/** SVAR has just opened a text box. The browser can make it a better one, such as a calendar for a day. */
+	function prepare({ target }: FocusEvent) {
+		if (!(target instanceof HTMLInputElement)) return;
+		const column = columns.find(({ id }) => id === grid!.getState().editor?.column);
+		if (column?.type === 'date') target.type = 'date';
+		if (column?.type === 'number') target.inputMode = 'decimal';
+	}
 
-		// Find the row being edited
-		const rowIndex = data.findIndex((row) => row.id === id);
-		if (rowIndex === -1) {
-			console.error('[DataGridAdvanced] Row not found:', id);
-			return;
-		}
+	/** What we couldn't do. It stays until the person does something else, so that good news can't hide it. */
+	let refusals: string[] = [];
+	function refuse(why: string) {
+		if (!refusals.includes(why)) refusals.push(why);
+		message = refusals.join(' ');
+	}
+	function say(words: string) {
+		refusals = [];
+		message = words;
+	}
 
-		// Map grid column name to Employee property (handle camelCase conversion)
-		const propertyMap: Record<string, keyof typeof data[0]> = {
-			id: 'id',
-			firstName: 'firstName',
-			lastName: 'lastName',
-			email: 'email',
-			department: 'department',
-			position: 'position',
-			salary: 'salary',
-			hireDate: 'hireDate',
-			status: 'status',
-			location: 'location',
-			phone: 'phone',
-			notes: 'notes'
-		};
+	/** Changes a row on screen, and in our copy. */
+	function change(id: DataGridRowId, changes: object) {
+		const row = rows.find((row) => row.id === id);
+		if (!row) return; // Somebody deleted it while it was saving.
+		Object.assign(row, changes);
+		grid!.exec('update-row', { id, row: changes });
+	}
 
-		const property = propertyMap[col];
-		if (!property) {
-			console.error('[DataGridAdvanced] Unknown column:', col);
-			return;
-		}
+	// Rows with changes that aren't saved yet: what was really saved, and what's still to go.
+	const unsaved = new SvelteMap<DataGridRowId, { saved: Record<string, any>; edits: [key: string, value: any][] }>();
 
-		// Validate select field values against allowed options
-		if (property in VALIDATION_FIELDS) {
-			const allowedValues = VALIDATION_FIELDS[property as keyof typeof VALIDATION_FIELDS];
-			if (!allowedValues.includes(String(value))) {
-				alert(`Invalid value for ${String(property)}: ${String(value)}. Must be one of: ${allowedValues.join(', ')}`);
-				console.error(`[DataGridAdvanced] Invalid value for ${String(property)}:`, value);
+	async function save(id: DataGridRowId, key: string, value: any) {
+		const row = rows.find((row) => row.id === id);
+		const column = columns.find((column) => column.id === key);
+		if (!row || !column) return;
+
+		if (column.type === 'number') {
+			const text = String(value).replace(/[£$€,\s]/g, '');
+			value = Number(text);
+			if (!text || isNaN(value)) {
+				say('');
+				refuse(`${column.header} needs to be a number.`);
 				return;
 			}
 		}
+		if (value === (row[key] ?? '')) return; // They looked, and changed nothing.
 
-		// Store original value for rollback
-		const originalValue = data[rowIndex][property];
+		const { saved, edits } = unsaved.get(id) ?? { saved: {}, edits: [] };
+		unsaved.set(id, { saved, edits });
+		if (!(key in saved)) saved[key] = row[key];
+		edits.push([key, value]);
+		change(id, { [key]: value }); // Show it straight away.
+		say('Saving…');
+		if (edits.length === 1) send(id, saved, edits); // Otherwise it's already sending, and will get to this one.
+	}
 
-		// Process value based on type
-		let processedValue = value;
-
-		// Convert Date objects to YYYY-MM-DD format for API
-		if (property === 'hireDate') {
-			if (value instanceof Date) {
-				processedValue = value.toISOString().split('T')[0];
-			} else if (typeof value === 'string' && value.includes('T')) {
-				processedValue = value.split('T')[0];
-			} else if (typeof value === 'string') {
-				// Already in YYYY-MM-DD format
-				processedValue = value;
+	/** Saves a row's changes one at a time, so that the answers can't come back in the wrong order. */
+	async function send(id: DataGridRowId, saved: Record<string, any>, edits: [key: string, value: any][]) {
+		saving++;
+		while (edits.length) {
+			const row = rows.find((row) => row.id === id);
+			if (!row) break; // Somebody deleted it.
+			const [key, value] = edits[0];
+			const header = columns.find((column) => column.id === key)?.header;
+			let more: object | void = undefined;
+			try {
+				more = await onCellEdit?.({ id, column: key, value, previousValue: saved[key], row: { ...row, ...saved, [key]: value } });
+				Object.assign(saved, { [key]: value }, more);
+				if (!refusals.length) message = `Saved ${header}.`;
+			} catch (error) {
+				refuse(`Couldn’t save ${header}. ${error instanceof Error ? error.message : ''}`);
 			}
+			edits.shift();
+			// Show what's really saved, with any newer changes on top.
+			change(id, { ...more, [key]: saved[key], ...Object.fromEntries(edits) });
 		}
+		unsaved.delete(id);
+		saving--;
+	}
 
-		// Optimistic update: Update local data immediately
-		(data[rowIndex] as any)[property] = processedValue;
+	// ---- Pressing cells, ticking and deleting ----
 
+	let lastPressed: Element | null = null;
+
+	/** The ticked rows, leaving out any that your page has taken away since. */
+	const tickedIds = $derived(rows.filter((row) => ticked.has(row.id)).map((row) => row.id));
+
+	/** Runs for a click or a key anywhere in the table. */
+	function press(event: MouseEvent | KeyboardEvent) {
+		const cell = (event.target as Element).closest<HTMLElement>('[data-row-id]');
+		// Newer versions of SVAR put a colon in front of any id that's text.
+		const rowId = cell?.dataset.rowId?.replace(/^:/, '');
+		const column = cell?.dataset.colId?.replace(/^:/, '');
+		const id = rows.find((row) => String(row.id) === rowId)?.id;
+		if (id === undefined || !column) return;
+
+		if (column === '$ticked') {
+			if ('key' in event && event.key !== ' ') return;
+			event.preventDefault(); // Space would scroll the table.
+			if (!ticked.delete(id)) ticked.add(id);
+			onSelectionChange?.(tickedIds);
+		} else if ('key' in event) {
+			if (event.key === 'Enter') grid!.exec('open-editor', { id, column });
+		} else {
+			// Phones have no double-click, so pressing the same cell twice opens it, however slowly.
+			if (cell === lastPressed) grid!.exec('open-editor', { id, column });
+			lastPressed = cell === lastPressed ? null : cell;
+		}
+	}
+
+	async function remove() {
+		const ids = tickedIds;
+		const what = ids.length === 1 ? '1 row' : `${ids.length} rows`;
+		if (!confirm(`Delete ${what}? You can’t undo this.`)) return;
+		saving++;
+		say('Deleting…');
 		try {
-			isUpdating = true;
-
-			// Send update to API
-			const response = await fetch('/datagrid/api', {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					id,
-					[property]: processedValue
-				})
-			});
-
-			if (!response.ok) {
-				throw new Error('Failed to update employee');
+			await onDelete?.(ids);
+			for (const id of ids) {
+				const index = rows.findIndex((row) => row.id === id);
+				if (index >= 0) rows.splice(index, 1);
+				grid!.exec('delete-row', { id });
 			}
-
-			const result = await response.json();
-
-			if (!result.success) {
-				throw new Error(result.error || 'Update failed');
-			}
-
-			console.log('[DataGridAdvanced] Successfully updated employee:', result.data);
-
-			// Update with server response (in case server modified the data)
-			if (result.data) {
-				Object.assign(data[rowIndex], result.data);
-			}
+			ticked.clear();
+			onSelectionChange?.([]);
+			count();
+			message = `Deleted ${what}.`;
 		} catch (error) {
-			console.error('[DataGridAdvanced] Error updating employee:', error);
-
-			// Rollback optimistic update
-			(data[rowIndex] as any)[property] = originalValue;
-
-			// Show error to user
-			alert(`Failed to update employee: ${error instanceof Error ? error.message : 'Unknown error'}`);
-		} finally {
-			isUpdating = false;
+			refuse(`Couldn’t delete ${what}. ${error instanceof Error ? error.message : ''}`);
 		}
+		saving--;
 	}
 
-	/**
-	 * Handle row selection event
-	 * Called when user selects/deselects rows
-	 *
-	 * @param event - SVAR Grid selection event containing selected row IDs
-	 */
-	function handleSelection(event: CustomEvent) {
-		selectedIds = event.detail;
-		console.log('[DataGridAdvanced] Rows selected:', selectedIds);
-	}
+	// ---- Downloading: the rows people can see, in the order they see them ----
 
-	/**
-	 * Delete selected rows with bulk API call
-	 */
-	async function deleteSelected() {
-		if (selectedIds.length === 0) {
-			alert('No rows selected');
-			return;
+	function download() {
+		function quote(value: unknown) {
+			let text = String(value ?? '');
+			// Excel runs words that start like a sum, so somebody could hide one in their name. A ' stops it.
+			// In some countries it also starts a new cell after a semicolon, so we look there too.
+			if (typeof value === 'string') text = text.replace(/(^|[;\t\r\n])(\s*[=+\-@])/g, "$1'$2");
+			return `"${text.replaceAll('"', '""')}"`;
 		}
-
-		if (!confirm(`Delete ${selectedIds.length} employee(s)? This action cannot be undone.`)) {
-			return;
-		}
-
-		try {
-			isUpdating = true;
-
-			const response = await fetch(`/datagrid/api?ids=${selectedIds.join(',')}`, {
-				method: 'DELETE'
-			});
-
-			if (!response.ok) {
-				throw new Error('Failed to delete employees');
-			}
-
-			const result = await response.json();
-
-			if (!result.success) {
-				throw new Error(result.error || 'Delete failed');
-			}
-
-			console.log('[DataGridAdvanced] Deleted employees:', result);
-
-			// Remove deleted rows from local data
-			data = data.filter((row) => !selectedIds.includes(row.id!));
-			selectedIds = [];
-
-			alert(`Successfully deleted ${result.deletedCount} employee(s)`);
-		} catch (error) {
-			console.error('[DataGridAdvanced] Error deleting employees:', error);
-			alert(`Failed to delete employees: ${error instanceof Error ? error.message : 'Unknown error'}`);
-		} finally {
-			isUpdating = false;
-		}
-	}
-
-	/**
-	 * Export data to CSV
-	 * Generates and downloads a CSV file of the current grid data
-	 */
-	function exportToCSV() {
-		if (data.length === 0) {
-			alert('No data to export');
-			return;
-		}
-
-		// Get column headers
-		const cols = gridColumns();
-		const headers = cols.map((col) => col.header).join(',');
-
-		// Convert data rows to CSV format
-		const rows = data.map((row) => {
-			return cols.map((col) => {
-				const value = (row as any)[col.id];
-				// Escape commas and quotes in values
-				if (value === null || value === undefined) return '';
-				const stringValue = String(value);
-				if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
-					return `"${stringValue.replace(/"/g, '""')}"`;
-				}
-				return stringValue;
-			}).join(',');
-		}).join('\n');
-
-		const csv = `${headers}\n${rows}`;
-
-		// Create download link
-		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
+		const lines = [
+			columns.map((column) => quote(column.header)),
+			...grid!.getState().flatData.map((row: any) => columns.map((column) => quote(row[column.id])))
+		];
 		const link = document.createElement('a');
-		link.setAttribute('href', url);
-		link.setAttribute('download', `employees_${new Date().toISOString().split('T')[0]}.csv`);
-		link.style.visibility = 'hidden';
-		document.body.appendChild(link);
+		// The first character tells Excel that it's UTF-8, so é and £ look right.
+		link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }));
+		link.download = `${filename}.csv`;
 		link.click();
-		document.body.removeChild(link);
-		URL.revokeObjectURL(url);
+		URL.revokeObjectURL(link.href);
 	}
-
 </script>
 
-<!--
-  Main Component Template
-
-  Structure:
-  1. Optional export button
-  2. Theme wrapper (Willow or WillowDark)
-  3. SVAR Grid component with configuration
-  4. Custom styling for grid appearance
--->
-
-<div class="datagrid-advanced-wrapper" aria-busy={isUpdating} role="region" aria-label="Employee data grid">
-	<!-- Global Search -->
-	<div class="search-container">
-		<input
-			type="text"
-			bind:value={searchQuery}
-			placeholder="Search across all columns..."
-			class="search-input"
-			aria-label="Search employees"
-		/>
-		{#if searchQuery}
-			<button
-				onclick={() => searchQuery = ''}
-				class="clear-search-button"
-				aria-label="Clear search"
-			>
-				✕
-			</button>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<!-- data-wx-portal-root: newer versions of SVAR draw their lists at the end of the page, away from our colours.
+     This keeps them in here. -->
+<div
+	class="data-grid"
+	role="region"
+	aria-label={label}
+	aria-busy={saving > 0}
+	data-wx-portal-root="true"
+	style:height
+	onclick={press}
+	onkeydown={press}
+>
+	<div class="bar">
+		{#if searchable}
+			<input type="search" placeholder="Search" aria-label="Search: {label}" bind:value={search} oninput={() => say('')} />
 		{/if}
-		{#if searchQuery && gridData().length !== data.length}
-			<span class="search-results" aria-live="polite">
-				{gridData().length} of {data.length} rows
-			</span>
+		{#if exportable}
+			<button type="button" onclick={download} disabled={!found}>Download</button>
 		{/if}
+		{#if onDelete && tickedIds.length}
+			<button type="button" onclick={remove} disabled={saving > 0}>Delete {tickedIds.length}</button>
+		{/if}
+		<span role="status">{message || (search ? `${found.toLocaleString('en-GB')} found` : '')}</span>
 	</div>
 
-	<!-- Action buttons -->
-	{#if exportable || (selectable && selectedIds.length > 0)}
-		<div class="datagrid-actions">
-			<!-- Delete selected button (only shown when rows are selected) -->
-			{#if selectable && selectedIds.length > 0}
-				<button
-					onclick={deleteSelected}
-					class="delete-button"
-					disabled={isUpdating}
-					aria-label="Delete selected employees"
-				>
-					<span class="delete-icon" aria-hidden="true">🗑️</span>
-					Delete Selected ({selectedIds.length})
-				</button>
-			{/if}
-
-			<!-- Export CSV button -->
-			{#if exportable}
-				<button
-					onclick={exportToCSV}
-					class="export-button"
-					disabled={isUpdating}
-					aria-label="Export data to CSV"
-				>
-					<span class="export-icon" aria-hidden="true">⬇</span>
-					Export CSV
-				</button>
-			{/if}
-
-			<!-- Loading indicator -->
-			{#if isUpdating}
-				<span class="loading-indicator" aria-live="polite">
-					Updating...
-				</span>
-			{/if}
-		</div>
-	{/if}
-
-	<!-- SVAR Grid with type compatibility layer -->
-	{#if theme === 'willowDark'}
-		{@const gridCols = gridColumns() as any}
-		{@const gridProps = editable ? { edit: true } : {}}
-		{@const pagerProps = pageSize > 0 ? { pager: { size: pageSize } } : {}}
-		{@const eventProps = { 'on:edit': handleEdit, 'on:selection': handleSelection } as any}
-		<WillowDark>
-			<Grid
-				data={gridData()}
-				columns={gridCols}
-				selection={selectable ? 'row' : false}
-				rowHeight={40}
-				{...pagerProps}
-				{...gridProps}
-				{...eventProps}
-			/>
-		</WillowDark>
-	{:else}
-		{@const gridCols = gridColumns() as any}
-		{@const gridProps = editable ? { edit: true } : {}}
-		{@const pagerProps = pageSize > 0 ? { pager: { size: pageSize } } : {}}
-		{@const eventProps = { 'on:edit': handleEdit, 'on:selection': handleSelection } as any}
-		<Willow>
-			<Grid
-				data={gridData()}
-				columns={gridCols}
-				selection={selectable ? 'row' : false}
-				rowHeight={40}
-				{...pagerProps}
-				{...gridProps}
-				{...eventProps}
-			/>
-		</Willow>
-	{/if}
+	<!-- SVAR opens a cell on a double-click. We do that ourselves, so stop it from doing it again. -->
+	<div class="sheet" bind:clientWidth={width} onfocusin={prepare} ondblclickcapture={(event) => event.stopPropagation()}>
+		{#if ready}
+			<!-- Without fonts={false}, everybody who opens your page would download fonts from SVAR's website. -->
+			<Willow fonts={false}>
+				<Grid
+					data={rows}
+					columns={gridColumns}
+					init={start}
+					select={false}
+					rowStyle={(row) => (ticked.has(row.id) ? 'ticked' : '')}
+					cellStyle={(row, { id }) => {
+						const column = columns.find((column) => column.id === id);
+						return column?.cellClass?.(row[column.id], row) ?? '';
+					}}
+				/>
+			</Willow>
+		{/if}
+	</div>
 </div>
 
 <style>
-	/**
-	 * Component Styles
-	 * Scoped to this component only
-	 */
-
-	.datagrid-advanced-wrapper {
-		width: 100%;
-		/* Set a default height - adjust as needed */
-		height: 600px;
+	/* Follows the page's light or dark theme, or the computer's if the page hasn't said. */
+	.data-grid {
+		color-scheme: light dark;
+		--accent: var(--grid-color, light-dark(#175dcc, #80b8ff));
+		--paper: light-dark(white, #1f2937);
+		--line: light-dark(#8a8a99, #77778c);
+		--faint: color-mix(in srgb, var(--accent) 7%, var(--paper));
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
+		gap: 0.75rem;
+		width: 100%;
+		min-width: 0;
+		color: light-dark(#1f2937, #f9fafb);
+		position: relative; /* So that SVAR's lists open next to their cell. */
+	}
+	:global([data-theme='light']) .data-grid {
+		color-scheme: light;
+	}
+	:global([data-theme='dark']) .data-grid {
+		color-scheme: dark;
+	}
+	:global([data-theme='dark'] [data-theme='light']) .data-grid {
+		color-scheme: light;
 	}
 
-	/* Search Container */
-	.search-container {
+	.bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.75rem;
-		padding: 0.75rem 1rem;
-		background: #f9fafb;
-		border: 1px solid #e5e7eb;
-		border-radius: 8px;
 	}
-
-	.search-input {
-		flex: 1;
-		padding: 0.625rem 1rem;
-		border: 1px solid #d1d5db;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		color: #374151;
-		transition: all 0.2s;
+	input,
+	button {
+		padding: 0.5rem 0.75rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: var(--paper);
+		color: inherit;
+		font: inherit;
 	}
-
-	.search-input:focus {
-		outline: none;
-		border-color: #146ef5;
-		box-shadow: 0 0 0 3px rgba(20, 110, 245, 0.1);
+	input {
+		flex: 1 1 min(12rem, 100%);
+		min-width: 0;
+		max-width: 24rem;
 	}
-
-	.search-input::placeholder {
-		color: #9ca3af;
-	}
-
-	.clear-search-button {
-		padding: 0.5rem;
-		background: #e5e7eb;
-		border: none;
-		border-radius: 4px;
-		font-size: 1rem;
-		color: #6b7280;
+	button {
 		cursor: pointer;
-		transition: all 0.2s;
-		line-height: 1;
 	}
-
-	.clear-search-button:hover {
-		background: #d1d5db;
-		color: #374151;
+	button:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
-
-	.search-results {
-		font-size: 0.875rem;
-		color: #6b7280;
-		font-weight: 500;
-		white-space: nowrap;
-	}
-
-	/* Export button container */
-	.datagrid-actions {
-		display: flex;
-		justify-content: flex-end;
-		padding: 0.5rem 0;
-	}
-
-	/* Export button styling */
-	.export-button {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 1rem;
-		background: #146ef5;
-		color: white;
-		border: none;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		font-weight: 500;
-		cursor: pointer;
-		transition: all 0.2s ease;
-	}
-
-	.export-button:hover {
-		background: #0f5fd4;
-		transform: translateY(-1px);
-		box-shadow: 0 4px 8px rgba(20, 110, 245, 0.3);
-	}
-
-	.export-button:active {
-		transform: translateY(0);
-		box-shadow: 0 2px 4px rgba(20, 110, 245, 0.2);
-	}
-
-	.export-button:focus-visible {
-		outline: 2px solid #146ef5;
+	:is(input, button):focus-visible {
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 
-	.export-icon,
-	.delete-icon {
-		font-size: 1rem;
-	}
-
-	/* Delete button styling */
-	.delete-button {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 1rem;
-		background: #dc2626;
-		color: white;
-		border: none;
-		border-radius: 6px;
-		font-size: 0.875rem;
-		font-weight: 500;
-		cursor: pointer;
-		transition: all 0.2s ease;
-	}
-
-	.delete-button:hover:not(:disabled) {
-		background: #b91c1c;
-		transform: translateY(-1px);
-		box-shadow: 0 4px 8px rgba(220, 38, 38, 0.3);
-	}
-
-	.delete-button:active:not(:disabled) {
-		transform: translateY(0);
-		box-shadow: 0 2px 4px rgba(220, 38, 38, 0.2);
-	}
-
-	.delete-button:focus-visible {
-		outline: 2px solid #dc2626;
-		outline-offset: 2px;
-	}
-
-	.delete-button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	/* Loading indicator */
-	.loading-indicator {
-		display: inline-flex;
-		align-items: center;
-		padding: 0.5rem 1rem;
-		font-size: 0.875rem;
-		color: #6b7280;
-		font-weight: 500;
-	}
-
-	.loading-indicator::before {
-		content: '⏳';
-		margin-right: 0.5rem;
-		animation: spin 1s linear infinite;
-	}
-
-	@keyframes spin {
-		from { transform: rotate(0deg); }
-		to { transform: rotate(360deg); }
-	}
-
-	.export-button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	/**
-	 * Grid container styling
-	 * Override SVAR Grid defaults for better integration
-	 */
-	:global(.datagrid-advanced-wrapper .wx-grid) {
+	.sheet {
 		flex: 1;
-		border: 1px solid #e5e7eb;
-		border-radius: 8px;
+		min-height: 0;
+		contain: inline-size; /* Its columns are wide, and shouldn't make your page wide too. */
 		overflow: hidden;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		background: var(--paper);
 	}
 
-	/**
-	 * Responsive adjustments
-	 */
-	@media (max-width: 768px) {
-		.datagrid-advanced-wrapper {
-			height: 500px;
-		}
-
-		.export-button {
-			font-size: 0.8125rem;
-			padding: 0.4rem 0.875rem;
-		}
+	/* SVAR's own colours, swapped for ours. */
+	.data-grid :global(.wx-willow-theme) {
+		--wx-font-family: inherit;
+		--wx-color-primary: var(--accent);
+		--wx-color-primary-selected: var(--faint);
+		--wx-color-font: currentColor;
+		--wx-color-font-alt: currentColor;
+		--wx-background: var(--paper);
+		--wx-background-alt: var(--faint);
+		--wx-background-hover: var(--faint);
+		--wx-table-header-background: var(--paper);
+		--wx-table-border: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
+		--wx-table-fixed-column-border: 1px solid var(--line);
+		--wx-popup-border: 1px solid var(--line);
+		--wx-table-editor-dropdown-border: 1px solid var(--line);
+	}
+	.sheet :global(.ticked .wx-cell) {
+		background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+	}
+	.sheet :global([data-col-id$='$ticked']) {
+		font-size: 1.4em;
+		cursor: pointer;
 	}
 
-	/**
-	 * Dark mode support
-	 * Adjust border colours for dark theme
-	 */
-	@media (prefers-color-scheme: dark) {
-		:global(.datagrid-advanced-wrapper .wx-grid) {
-			border-color: #374151;
-		}
+	/* SVAR's arrows come from its website too, so these are ours. */
+	.sheet :global(:is(.wxi-arrow-up, .wxi-arrow-down)) {
+		font-style: normal;
 	}
-
-	/**
-	 * CSS-based currency formatting for salary column
-	 * Target salary cells and prepend £ symbol using ::before pseudo-element
-	 */
-	:global(.wx-grid [data-col="salary"] .wx-cell-value::before) {
-		content: '£';
-		margin-right: 0.125rem;
+	.sheet :global(.wxi-arrow-up)::before {
+		content: '↑';
 	}
-
-	/* Format salary values with thousands separators using locale-aware formatting */
-	:global(.wx-grid [data-col="salary"] .wx-cell-value) {
-		font-variant-numeric: tabular-nums;
-		font-feature-settings: 'tnum' 1;
+	.sheet :global(.wxi-arrow-down)::before {
+		content: '↓';
 	}
 </style>
-
-<!-- [CR] Component reviewed and documented. Gold Standard Pipeline: Steps 1-8 complete. -->
-<!-- Signed off: 26.12.25 -->
-

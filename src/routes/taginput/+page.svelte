@@ -5,21 +5,60 @@
 
 	const shell = catalogShellPropsForSlug('/taginput')!;
 
-	// Variant 1 — basic, bindable, with a live state strip.
-	let skills = $state<string[]>(['Svelte', 'TypeScript']);
+	let fillings = $state(['Cheese', 'Tomato']);
 
-	// Variant 2 — capped at 5 to demonstrate the limit hint.
-	let topics = $state<string[]>(['design', 'a11y']);
+	function check(filling: string) {
+		if (/pineapple/i.test(filling)) return 'Pineapple? We’ve talked about this.';
+		if (/sandwich/i.test(filling)) return 'A sandwich in a sandwich? Where does it end?';
+		if (filling.length > 30) return 'That won’t fit in a sandwich.';
+	}
 
-	// Variant 3 — custom validate(): only lowercase letters and dashes.
-	let slugs = $state<string[]>(['hero-banner']);
-	const slugRule = (tag: string) => /^[a-z][a-z0-9-]*$/.test(tag);
+	/** Red, gold, green, blue, plum and brown. */
+	const colours = ['#7d2e22', '#8a6a1c', '#4c5a34', '#34445f', '#5c3a4a', '#6b4a2b'];
+	/** What colour some fillings really are. Anything else, such as socks, gets a surprise. */
+	const known = [/tomato|jam|bacon|ketchup/i, /cheese|egg|mustard|honey|chips/i, /lettuce|cucumber|pickle|cress/i, /tuna|sardine/i, /ham|onion|beetroot/i, /beef|chicken|sausage|peanut/i];
 
-	// Variant 4 — case-sensitive dedupe so "JS" and "js" both survive.
-	let codes = $state<string[]>(['JS', 'CSS']);
+	/** Turns a word into a number. The same word always gives the same one. */
+	const number = (filling: string) => [...filling.toLowerCase()].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+	/** The colour of every layer, from the bottom up. If it matches the one below, it takes the next colour along. */
+	const layers = $derived.by(() => {
+		let below = -1;
+		return fillings.map((filling) => {
+			const real = known.findIndex((words) => words.test(filling));
+			let pick = real < 0 ? number(filling) % colours.length : real;
+			if (pick === below) pick = (pick + 1) % colours.length;
+			below = pick;
+			return colours[pick];
+		});
+	});
+	/** How thick each layer is, in rems. There are 7 thicknesses and 6 colours, so the two don't go up in step. */
+	const thickness = (filling: string) => 1.4 + (number(filling) % 7) * 0.18;
+
+	const verdicts = [
+		'That’s just bread.',
+		'A sad sandwich.',
+		'A snack.',
+		'A proper lunch.',
+		'You’ll need both hands.',
+		'You’ll need somebody else’s hands.',
+		'It has started to lean.',
+		'The table would like a word.',
+		'Please warn the neighbours.',
+		'A pigeon has moved in.'
+	];
+	const verdict = $derived(verdicts[Math.min(fillings.length, verdicts.length - 1)]);
+	/** The taller it is, the more it leans. */
+	const lean = $derived(Math.max(0, fillings.length - 4) * 1.6);
+
+	let guests = $state(['The cat next door']);
+	let sent = $state('');
+	function send(event: SubmitEvent) {
+		event.preventDefault();
+		sent = new FormData(event.currentTarget as HTMLFormElement).getAll('guest').join(' + ');
+	}
 
 	const codeExplanation =
-		'TagInput wraps a chip list and a text input in a single role="group". Enter or comma commits the draft through one tryAdd() gate that trims, dedupes (case-insensitive by default), checks the max cap, and runs your optional validate(tag). Backspace on an empty input arms then removes the last chip — a two-step gesture that protects fast typists. Pasting a comma- or newline-separated list splits and adds each piece, and every rejection is announced through a polite aria-live region.';
+		'The tags are an ordinary list of words, and the box is an ordinary text box. Typing a comma, pressing Enter, pasting a list and leaving the box all go through one function, add(). It turns each word into a tag, or keeps it in the box and says why. In a form, each tag also has a hidden input, so it’s sent like any other answer.';
 </script>
 
 <svelte:head>
@@ -27,62 +66,42 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Theme-aware', 'Zero-deps', 'Bindable']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Forms', 'Keyboard', 'Touch', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="ti-demo">
-			<section class="ti-section">
-				<h3>Basic · bindable value</h3>
-				<p class="ti-hint">
-					Type and press Enter or comma. Backspace on the empty box removes the last chip.
-				</p>
-				<TagInput bind:value={skills} ariaLabel="Skills" placeholder="Add a skill…" />
-				<p class="ti-state">
-					value = <code>[{skills.map((s) => `"${s}"`).join(', ')}]</code>
-				</p>
+		<div class="demo">
+			<section class="lunch">
+				<TagInput bind:value={fillings} label="What’s in the sandwich?" placeholder="Add a filling" max={12} {check} />
+				<p class="hint">Press Enter after each one, or paste <code>egg, onion, socks</code>. Then try pineapple.</p>
+
+				<div class="plate" aria-hidden="true">
+					<div class="sandwich">
+						{#if fillings.length >= 9}<svg class="pigeon" viewBox="0 0 48 48"><path d="M10 16c1-6 5-9 9-8s6 5 6 9c8 2 14 9 19 17-9 2-18 3-24-1-7-4-9-10-8-16l-6 1ZM16 13v.1M22 24c6 0 11 3 15 8M22 34l-2 9M27 35l-1 8M17 43h12" /></svg>{/if}
+						<div class="bread top" style:rotate="{lean}deg" style:translate="{fillings.length * lean * 0.35}px"></div>
+						{#each fillings.toReversed() as filling, i (filling)}
+							<div
+								class="filling"
+								style:--colour={layers[fillings.length - 1 - i]}
+								style:--thickness="{thickness(filling)}rem"
+								style:rotate="{lean * (1 - i / fillings.length)}deg"
+								style:translate="{(fillings.length - i) * lean * 0.3 + ((fillings.length - i) % 2 ? 4 : -4)}px"
+							>
+								{filling}
+							</div>
+						{/each}
+						<div class="bread"></div>
+					</div>
+				</div>
+				<p class="verdict">{verdict}</p>
 			</section>
 
-			<section class="ti-section">
-				<h3>Capped · max five</h3>
-				<p class="ti-hint">
-					Adds are refused once five tags exist; try pasting <code>x, y, z, w, v, u</code>.
-				</p>
-				<TagInput bind:value={topics} max={5} ariaLabel="Topics" placeholder="Add a topic…" />
-			</section>
+			<form class="party" onsubmit={send}>
+				<TagInput bind:value={guests} label="Who’s coming to the party?" placeholder="Add a guest" name="guest" />
+				<button>Send the invitations</button>
+				<output>{sent ? `Sent to: ${sent}` : 'Nobody has been invited yet.'}</output>
+			</form>
 
-			<section class="ti-section">
-				<h3>Validated · slug format only</h3>
-				<p class="ti-hint">
-					Only lowercase slugs pass <code>validate()</code>; "Hero Banner" is rejected, "hero-banner" is fine.
-				</p>
-				<TagInput
-					bind:value={slugs}
-					validate={slugRule}
-					ariaLabel="Slugs"
-					placeholder="lowercase-slug…"
-				/>
-			</section>
-
-			<section class="ti-section">
-				<h3>Case-sensitive dedupe</h3>
-				<p class="ti-hint">
-					With <code>caseSensitive</code>, "JS" and "js" are treated as distinct tags.
-				</p>
-				<TagInput
-					bind:value={codes}
-					caseSensitive
-					ariaLabel="Codes"
-					placeholder="Add a code…"
-				/>
-			</section>
-
-			<section class="ti-section">
-				<h3>Disabled</h3>
-				<p class="ti-hint">Read-only state — no editing or removal.</p>
-				<TagInput value={['locked', 'archived']} disabled ariaLabel="Locked tags" />
+			<section>
+				<TagInput value={['One sheep', 'Another sheep', 'The gate']} label="Already eaten by the dragon" disabled />
 			</section>
 		</div>
 	{/snippet}
@@ -94,46 +113,46 @@
 			</thead>
 			<tbody>
 				<tr>
+					<td><code>label</code></td>
+					<td><code>string</code></td>
+					<td>—</td>
+					<td>The question, or the name of the list. Everybody sees it.</td>
+				</tr>
+				<tr>
 					<td><code>value</code></td>
-					<td><code>string[]</code> (bindable)</td>
+					<td><code>string[]</code></td>
 					<td><code>[]</code></td>
-					<td>The committed tags; flows both ways via <code>bind:value</code>.</td>
+					<td>The tags. Use <code>bind:value</code>.</td>
 				</tr>
 				<tr>
 					<td><code>placeholder</code></td>
 					<td><code>string</code></td>
-					<td><code>'Add a tag…'</code></td>
-					<td>Placeholder for the text input (hidden at capacity).</td>
+					<td><code>''</code></td>
+					<td>Shown in the empty box.</td>
 				</tr>
 				<tr>
 					<td><code>max</code></td>
 					<td><code>number</code></td>
-					<td><code>Infinity</code></td>
-					<td>Maximum number of tags allowed.</td>
+					<td>No limit</td>
+					<td>The most tags there can be.</td>
 				</tr>
 				<tr>
-					<td><code>caseSensitive</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Treat differently-cased tags as distinct when deduping.</td>
+					<td><code>check</code></td>
+					<td><code>(tag) =&gt; string | false | undefined</code></td>
+					<td>—</td>
+					<td>Say why a tag isn’t allowed. Return nothing if it’s fine.</td>
+				</tr>
+				<tr>
+					<td><code>name</code></td>
+					<td><code>string</code></td>
+					<td>—</td>
+					<td>In a form, every tag is sent under this name.</td>
 				</tr>
 				<tr>
 					<td><code>disabled</code></td>
 					<td><code>boolean</code></td>
 					<td><code>false</code></td>
-					<td>Disable the whole control.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>'Tags'</code></td>
-					<td>Accessible name for the group and the add-input.</td>
-				</tr>
-				<tr>
-					<td><code>validate</code></td>
-					<td><code>(tag: string) =&gt; boolean</code></td>
-					<td><code>() =&gt; true</code></td>
-					<td>Return <code>false</code> to reject a candidate tag.</td>
+					<td>Shows the tags, but nobody can change them, and a form doesn’t send them.</td>
 				</tr>
 			</tbody>
 		</table>
@@ -141,48 +160,112 @@
 </ComponentPageShell>
 
 <style>
-	.ti-demo {
-		display: flex;
-		flex-direction: column;
-		gap: 2rem;
+	.demo {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2.5rem;
+		max-width: 34rem;
+		--tag-paper: light-dark(#efe4c8, #4a3c1c);
+	}
+	.hint,
+	.verdict {
+		margin: 0.5rem 0 0;
 	}
 
-	.ti-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
-		max-width: 32rem;
+	.plate {
+		overflow: hidden;
+		padding: 2.5rem 1rem 0;
 	}
-
-	.ti-section h3 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 600;
+	.sandwich {
+		position: relative;
+		display: grid;
+		justify-items: center;
+		width: min(15rem, 80%);
+		margin-inline: auto;
+		border-bottom: 3px solid #a87b2d; /* The plate. */
 	}
-
-	.ti-hint {
-		margin: 0;
-		font-size: 0.85rem;
-		opacity: 0.75;
+	.sandwich > * {
+		transition:
+			rotate 0.4s,
+			translate 0.4s;
 	}
-
-	.ti-state {
-		margin: 0;
-		font-size: 0.82rem;
-		opacity: 0.85;
+	.bread {
+		box-sizing: border-box;
+		width: 100%;
+		height: 1.75rem;
+		border: 1.5px solid #a87b2d;
+		border-radius: 0.4rem;
+		background: #fbf7ee;
+		box-shadow: inset 0 0 0 3px #fbf7ee, inset 0 0 0 4px #d9b45b; /* A second fine line, for the crust. */
 	}
-
-	.ti-state code,
-	.ti-hint code {
-		padding: 0.1rem 0.35rem;
+	.top {
+		height: 2.25rem;
+		border-radius: 1.5rem 1.5rem 0.4rem 0.4rem;
+	}
+	.filling {
+		box-sizing: border-box;
+		width: 106%;
+		padding: 0 0.75rem;
+		overflow: hidden;
+		border: 1px solid #d9b45b;
 		border-radius: 0.3rem;
-		background: rgba(127, 127, 127, 0.15);
-		font-size: 0.8rem;
+		background: var(--colour);
+		color: #fbf7ee;
+		font: italic 1rem/var(--thickness) Georgia, serif;
+		text-align: center;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.pigeon {
+		position: absolute;
+		top: -2rem;
+		left: 62%;
+		z-index: 1;
+		width: 2.75rem;
+		fill: #fbf7ee;
+		stroke: #a87b2d;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.verdict {
+		font: italic 1.25rem/1.4 Georgia, serif;
+		text-align: center;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.filling {
+			animation: drop 0.35s ease-in;
+		}
+	}
+	@keyframes drop {
+		from {
+			opacity: 0;
+			transform: translateY(-4rem);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.sandwich > * {
+			transition: none;
+		}
 	}
 
-	@media (max-width: 640px) {
-		.ti-demo {
-			gap: 1.5rem;
-		}
+	form {
+		display: grid;
+		gap: 0.5rem;
+		justify-items: start;
+	}
+	form > :global(.tag-input) {
+		width: 100%;
+	}
+	button {
+		min-height: 2.75rem;
+		padding: 0 1rem;
+		border: 1px solid currentColor;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
 	}
 </style>

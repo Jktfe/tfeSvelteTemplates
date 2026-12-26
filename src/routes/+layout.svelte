@@ -1,45 +1,24 @@
 <script lang="ts">
 	import '../app.css';
-	import Navbar from '$lib/components/Navbar.svelte';
 	import TfeFooter from '$lib/components/TfeFooter.svelte';
-	import { buildMenuCategories, getCatalogPageTitle } from '$lib/componentCatalog';
-	import { page } from '$app/stores';
+	import SiteHeader from './SiteHeader.svelte';
+	import { page } from '$app/state';
 	import { browser, dev } from '$app/environment';
 	import { inject } from '@vercel/analytics';
-	import type { LayoutData } from './$types';
 
-	let { data, children } = $props<{ data: LayoutData; children: any }>();
-
-	const isAuthConfigured = $derived(data.isAuthConfigured);
-	const authUser = $derived(data.authUser);
+	let { data, children } = $props();
 
 	if (browser) {
 		inject({ mode: dev ? 'development' : 'production' });
 	}
 
-	let currentPath = $derived($page.url.pathname);
-	const menuCategories = $derived(buildMenuCategories(currentPath));
-	const currentPageTitle = $derived(getCatalogPageTitle(currentPath));
-
-	// Sandbox routes (e.g. /navbar/sandbox) render their own navbar inside
-	// an iframe. Suppressing the global chrome here is the only way to
-	// escape the root layout — SvelteKit's `@` filename syntax only breaks
-	// out of group layouts, not the root.
-	const isSandbox = $derived(currentPath.endsWith('/sandbox'));
+	// Sandbox pages, such as /navbar/sandbox, are shown inside a demo and bring their own header.
+	const isSandbox = $derived(page.url.pathname.endsWith('/sandbox'));
 </script>
 
-<div class="app" class:app--sandbox={isSandbox}>
+<div class={['app', isSandbox && 'app--sandbox']}>
 	{#if !isSandbox}
-		<Navbar
-			{menuCategories}
-			{currentPageTitle}
-			{isAuthConfigured}
-			{authUser}
-			logoSrc="/tfe/tfe-logo-blue.svg"
-			logoAlt="TFE"
-			logoText="TFE / Templates"
-			githubUrl="https://github.com/Jktfe/tfeSvelteTemplates"
-		/>
+		<SiteHeader isAuthConfigured={data.isAuthConfigured} authUser={data.authUser} />
 	{/if}
 
 	<main class="main">
@@ -78,6 +57,7 @@
 	}
 
 	.app {
+		--navbar-color: var(--accent);
 		min-height: 100vh;
 		display: flex;
 		flex-direction: column;
@@ -100,7 +80,8 @@
 	}
 
 	@media (max-width: 768px) {
-		.main :global(table) {
+		/* Docs and API tables already have a scrolling parent. Keep their native table layout. */
+		.main :global(table:not(.docs-table-scroll > table, .cp-api table, [role='grid'])) {
 			display: block;
 			overflow-x: auto;
 			-webkit-overflow-scrolling: touch;

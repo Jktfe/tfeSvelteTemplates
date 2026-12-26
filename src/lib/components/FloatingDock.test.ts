@@ -4,14 +4,15 @@
  * ============================================================
  *
  * Verifies item rendering, anchor href wiring, ARIA labels,
- * and the no-items default fallback.
+ * and the current page.
  * ============================================================
  */
 
+import { createRawSnippet } from 'svelte';
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import FloatingDock from './FloatingDock.svelte';
-import type { FloatingDockItem } from '$lib/types';
+import type { FloatingDockItem } from '$lib/components/FloatingDock.svelte';
 
 const items: FloatingDockItem[] = [
 	{ id: 'home', title: 'Home', icon: '🏠', href: '/' },
@@ -20,6 +21,16 @@ const items: FloatingDockItem[] = [
 ];
 
 describe('FloatingDock', () => {
+	it('accepts a custom icon alongside emoji without changing the accessible name', () => {
+		const icon = createRawSnippet(() => ({
+			render: () => '<svg viewBox="0 0 10 10"><circle r="4" cx="5" cy="5"/></svg>'
+		}));
+		render(FloatingDock, { props: { items: [{ ...items[0], icon }, items[1]] } });
+		expect(
+			screen.getByRole('link', { name: 'Home' }).querySelector('[aria-hidden="true"] svg')
+		).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Docs' }).textContent).toContain('📚');
+	});
 	it('renders one item per FloatingDockItem in props', () => {
 		render(FloatingDock, { props: { items } });
 		expect(screen.getByLabelText('Home')).toBeTruthy();
@@ -35,13 +46,16 @@ describe('FloatingDock', () => {
 		expect(anchors[2].getAttribute('href')).toBe('https://github.com/example');
 	});
 
-	it('falls back to FALLBACK_DOCK_ITEMS when items is omitted', () => {
-		const { container } = render(FloatingDock, { props: {} });
-		// At least one dock item should render
-		const dockItems = container.querySelectorAll('.dock-item');
-		expect(dockItems.length).toBeGreaterThan(0);
+	it('hides an empty dock', () => {
+		render(FloatingDock, { props: { items: [] } });
+		expect(screen.queryByRole('navigation')).toBeNull();
 	});
-
+	it('moves the current page marker when the address changes', async () => {
+		const { rerender } = render(FloatingDock, { props: { items, activeHref: '/docs' } });
+		expect(screen.getByRole('link', { current: 'page' }).textContent).toContain('Docs');
+		await rerender({ items, activeHref: '/' });
+		expect(screen.getByRole('link', { current: 'page' }).textContent).toContain('Home');
+	});
 	it('marks decorative icons as aria-hidden', () => {
 		const { container } = render(FloatingDock, { props: { items } });
 		const icons = container.querySelectorAll('.dock-icon');

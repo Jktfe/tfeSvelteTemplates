@@ -1,322 +1,216 @@
 <!--
-  ============================================================
+  ===========================================================
   WAVEFORM SEEK BAR
-  ============================================================
-
-  WHAT — a live audio waveform that IS the seek bar. AnalyserNode
-  renders time-domain bars that move with the music; click or drag
-  anywhere on the waveform to seek there. The played portion is
-  tinted so position is visible at a glance.
-
-  WHY — SoundCloud's signature interaction, packaged as a zero-dep
-  Svelte component. Distinct from EqualizerBars (decorative, no
-  playback link) and AudioPlayer (transport chrome, no waveform).
-
+  ===========================================================
+  WHAT — the shape of a whole song, which you click or drag to move through it.
   FEATURES
-  • Live AnalyserNode rendering (time-domain 'waveform' or
-    frequency-domain 'bars' mode)
-  • Click + drag to seek with pointer capture
-  • Optional shared AudioContext (sibling AudioPlayer integration)
-  • Shimmer placeholder while the context is suspended/buffering
-  • Idle-off: rAF only runs while audio is playing
-
-  ACCESSIBILITY
-  • role="slider" with aria-valuemin/max/now + aria-valuetext (M:SS)
-  • Keyboard: ←/→ ±5s, PageUp/Down ±30s, Home/End to bounds
-  • prefers-reduced-motion: seeks apply instantly; no shimmer loop
-
-  DEPENDENCIES — zero. Web Audio API + Canvas 2D only.
-
-  PERFORMANCE
-  • dpr-capped canvas; column decimation keeps ≤ ~300 bars
-  • No work while paused (rAF cancels)
-
+    • Shows the loud and quiet parts before you press play
+    • Colours the part you have heard
+  ACCESSIBILITY — a real range input: mouse, touch and keyboard
+    (←/→ 5s, PageUp/Down 30s, Home/End).
+  DEPENDENCIES — none.
   USAGE
-  <WaveformSeekBar audio={audioEl} mode="waveform" />
-
+    <audio bind:this={audio} src="/song.mp3" preload="metadata"></audio>
+    <WaveformSeekBar {audio} />
   PROPS
-  | Prop        | Type                    | Default     | Description |
-  |-------------|-------------------------|-------------|-------------|
-  | audio       | HTMLAudioElement        | required    | Element to visualise + seek |
-  | audioCtx    | AudioContext            | undef       | Shared context (else we own one) |
-  | mode        | 'waveform' \| 'bars'    | 'waveform'  | Time- vs frequency-domain |
-  | height      | number                  | 64          | Canvas height px |
-  | class       | string                  | ''          | Extra classes |
-  ============================================================
+    | Prop   | Type             | Default | Description              |
+    | audio  | HTMLAudioElement | —       | The <audio> to move in   |
+    | height | number           | 72      | Height in pixels         |
+    | class  | string           | ''      | Extra classes            |
+  COLOURS — --wfsb-bar, --wfsb-progress, --wfsb-error
+  ===========================================================
 -->
-
-<script lang="ts">
-	import { onMount } from 'svelte';
-
-	interface Props {
-		audio: HTMLAudioElement;
-		audioCtx?: AudioContext;
-		mode?: 'waveform' | 'bars';
+<script lang="ts" module>
+	export interface WaveformSeekBarProps {
+		/** The <audio> element to move through. */
+		audio: HTMLAudioElement | undefined;
+		/** Height in pixels. */
 		height?: number;
 		class?: string;
 	}
+</script>
 
-	let { audio, audioCtx, mode = 'waveform', height = 64, class: extraClass = '' }: Props = $props();
+<script lang="ts">
+	let { audio, height = 72, class: extraClass = '' }: WaveformSeekBarProps = $props();
 
-	let canvasEl: HTMLCanvasElement | undefined = $state();
-	let suspended = $state(true); // AudioContext starts suspended until a gesture
-	let currentTime = $state(0);
+	const BARS = 80;
+	const FLAT = Array<number>(BARS).fill(0.15);
+	// Flat until the song has been read. It stays flat if it cannot be, and seeking still works.
+	let peaks = $state.raw(FLAT);
+	let time = $state(0);
 	let duration = $state(0);
+	let failed = $state(false);
 
-	let ctx: AudioContext | null = null;
-	let analyser: AnalyserNode | null = null;
-	let rafId = 0;
-	let seeking = false;
-
-	const BAR_COLOR = 'var(--wfsb-bar, #94a3b8)';
-	const PROGRESS_COLOR = 'var(--wfsb-progress, #3b82f6)';
-
-	function formatTime(seconds: number): string {
-		if (!Number.isFinite(seconds)) return '0:00';
-		const m = Math.floor(seconds / 60);
-		const s = Math.floor(seconds % 60);
-		return `${m}:${s.toString().padStart(2, '0')}`;
+	// Read the whole file and keep the loudest moment in each slice of it.
+	async function readShape(url: string, signal: AbortSignal) {
+		try {
+			const file = await fetch(url, { signal });
+			// An "offline" context only decodes, so no click is needed and nothing plays.
+			const decoder = new OfflineAudioContext(1, 1, 44100);
+			const samples = (await decoder.decodeAudioData(await file.arrayBuffer())).getChannelData(0);
+			const slice = Math.floor(samples.length / BARS);
+			const loudest = Array.from({ length: BARS }, (_, bar) => {
+				let peak = 0;
+				for (let i = bar * slice; i < (bar + 1) * slice; i++) peak = Math.max(peak, Math.abs(samples[i]));
+				return peak;
+			});
+			const top = Math.max(...loudest) || 1;
+			if (!signal.aborted) peaks = loudest.map((peak) => Math.max(0.08, peak / top));
+		} catch {
+			// Another site may not let us read its file. The flat bar is the fallback.
+		}
 	}
 
-	onMount(() => {
+	$effect(() => {
 		if (!audio) return;
+		const player = audio;
+		const stop = new AbortController();
+		let loaded = '';
+		let reading: AbortController | undefined;
 
-		// Graceful degradation: no Web Audio (old browsers, test envs) → the
-		// seek bar and keyboard model keep working; only the live waveform is lost.
-		const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-		// Hoisted so cleanup can detach regardless of the Web Audio path
-		let resume: (() => void) | null = null;
-		if (AC) {
-			// Share the caller's context when given (sibling AudioPlayer), else own one
-			ctx = audioCtx ?? new AC();
-			analyser = ctx.createAnalyser();
-			analyser.fftSize = 2048;
-			const source = ctx.createMediaElementSource(audio);
-			source.connect(analyser);
-			analyser.connect(ctx.destination);
-
-			// Browsers suspend audio contexts until a user gesture
-			resume = () => {
-				ctx?.resume();
-				suspended = false;
-			};
-			window.addEventListener('pointerdown', resume, { once: true });
-			window.addEventListener('keydown', resume, { once: true });
-		} else {
-			suspended = false;
-		}
-
-		const onTime = () => (currentTime = audio.currentTime);
-		const onMeta = () => (duration = audio.duration || 0);
-		const onPlay = () => kick();
-		const onPause = () => cancelAnimationFrame(rafId);
-		audio.addEventListener('timeupdate', onTime);
-		audio.addEventListener('loadedmetadata', onMeta);
-		audio.addEventListener('play', onPlay);
-		audio.addEventListener('pause', onPause);
-		onMeta();
-
-		sizeCanvas();
-		window.addEventListener('resize', sizeCanvas);
-
-		return () => {
-			if (resume) {
-				window.removeEventListener('pointerdown', resume);
-				window.removeEventListener('keydown', resume);
+		const update = () => {
+			time = player.currentTime;
+			duration = player.duration || 0;
+			failed = !!player.error;
+			if (failed) {
+				// Don't leave the last song's shape next to "there is nothing to show".
+				reading?.abort();
+				loaded = '';
+				peaks = FLAT;
+			} else if (player.currentSrc && player.currentSrc !== loaded) {
+				loaded = player.currentSrc;
+				// A new song: forget the old one, even if it is still being read.
+				reading?.abort();
+				reading = new AbortController();
+				peaks = FLAT;
+				readShape(loaded, reading.signal);
 			}
-			window.removeEventListener('resize', sizeCanvas);
-			audio.removeEventListener('timeupdate', onTime);
-			audio.removeEventListener('loadedmetadata', onMeta);
-			audio.removeEventListener('play', onPlay);
-			audio.removeEventListener('pause', onPause);
-			cancelAnimationFrame(rafId);
-			if (!audioCtx) ctx?.close(); // only close what we own
+		};
+
+		for (const name of ['loadedmetadata', 'timeupdate', 'seeked', 'emptied', 'error']) {
+			player.addEventListener(name, update, { signal: stop.signal });
+		}
+		update();
+		return () => {
+			stop.abort();
+			reading?.abort();
 		};
 	});
 
-	function sizeCanvas() {
-		if (!canvasEl) return;
-		const parent = canvasEl.parentElement;
-		if (!parent) return;
-		const dpr = Math.min(window.devicePixelRatio || 1, 2);
-		canvasEl.width = parent.clientWidth * dpr;
-		canvasEl.height = height * dpr;
-		canvasEl.style.height = `${height}px`;
-		const c2d = canvasEl.getContext('2d');
-		if (c2d) c2d.scale(dpr, dpr);
-	}
-
-	function draw() {
-		if (!canvasEl || !analyser) return;
-		const c2d = canvasEl.getContext('2d');
-		if (!c2d) return;
-		const w = canvasEl.parentElement!.clientWidth;
-		const h = height;
-		c2d.clearRect(0, 0, w, h);
-
-		const buffer = new Uint8Array(analyser.fftSize);
-		if (mode === 'waveform') analyser.getByteTimeDomainData(buffer);
-		else analyser.getByteFrequencyData(buffer);
-
-		// Decimate to ≤ ~300 columns
-		const step = Math.max(1, Math.floor(buffer.length / 300));
-		const colWidth = Math.max(2, Math.floor((w / (buffer.length / step)) * 0.7));
-		const progress = duration > 0 ? currentTime / duration : 0;
-
-		let col = 0;
-		for (let i = 0; i < buffer.length; i += step) {
-			const v = buffer[i] / 128 - (mode === 'waveform' ? 1 : 0); // centre waveform at 0
-			const magnitude = mode === 'waveform' ? Math.abs(v) : buffer[i] / 255;
-			const barH = Math.max(2, magnitude * h * 0.9);
-			const x = col * (colWidth + 2);
-			if (x > w) break;
-			c2d.fillStyle = x / w <= progress ? PROGRESS_COLOR : BAR_COLOR;
-			c2d.fillRect(x, (h - barH) / 2, colWidth, barH);
-			col++;
-		}
-	}
-
-	function kick() {
-		cancelAnimationFrame(rafId);
-		const loop = () => {
-			draw();
-			rafId = requestAnimationFrame(loop);
-		};
-		rafId = requestAnimationFrame(loop);
-	}
-
-	/* ---------- seeking ---------- */
-
-	function seekToClientX(clientX: number) {
-		if (!canvasEl || !audio || !Number.isFinite(audio.duration)) return;
-		const rect = canvasEl.getBoundingClientRect();
-		const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-		audio.currentTime = fraction * (audio.duration || 0);
-		currentTime = audio.currentTime;
-		if (audio.paused) draw(); // paused: paint once so the tint tracks the seek
-	}
-
-	function onPointerDown(e: PointerEvent) {
-		seeking = true;
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		seekToClientX(e.clientX);
-	}
-
-	function onPointerMove(e: PointerEvent) {
-		if (seeking) seekToClientX(e.clientX);
-	}
-
-	function onPointerUp() {
-		seeking = false;
-	}
-
-	function seekBy(delta: number) {
+	function seek(seconds: number) {
 		if (!audio || !Number.isFinite(audio.duration)) return;
-		audio.currentTime = Math.min(audio.duration, Math.max(0, audio.currentTime + delta));
-		currentTime = audio.currentTime;
-		if (audio.paused) draw();
+		audio.currentTime = Math.min(audio.duration, Math.max(0, seconds));
+		time = audio.currentTime;
 	}
 
-	function onKeydown(e: KeyboardEvent) {
-		if (!audio) return;
-		const dur = audio.duration || 0;
-		switch (e.key) {
-			case 'ArrowLeft':
-				seekBy(-5);
-				break;
-			case 'ArrowRight':
-				seekBy(5);
-				break;
-			case 'PageDown':
-				seekBy(-30);
-				break;
-			case 'PageUp':
-				seekBy(30);
-				break;
-			case 'Home':
-				audio.currentTime = 0;
-				break;
-			case 'End':
-				if (Number.isFinite(dur)) audio.currentTime = dur;
-				break;
-			default:
-				return;
-		}
-		e.preventDefault();
-		currentTime = audio.currentTime;
-		if (audio.paused) draw();
+	// A finger moves the slider as soon as it lands. If it turns out to be scrolling the
+	// page, the browser sends pointercancel, and we put the song back where it was.
+	let landedAt = 0;
+
+	// The browser's own arrow steps are too small to hear, so choose our own.
+	function onkeydown(event: KeyboardEvent) {
+		const jumps: Record<string, number> = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
+		if (event.key in jumps) seek(time + jumps[event.key]);
+		else if (event.key === 'Home') seek(0);
+		else if (event.key === 'End') seek(duration);
+		else return;
+		event.preventDefault();
 	}
+
+	const clock = (seconds: number) =>
+		`${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+	const heard = $derived(duration ? (time / duration) * BARS : 0);
 </script>
 
 <div class="waveform-seek {extraClass}">
-	{#if suspended}
-		<div class="shimmer" aria-hidden="true"></div>
+	<div class="track" style:height="{height}px">
+		{#each peaks as peak, i (i)}
+			<span class={['bar', i < heard && 'heard']} style:height="{Math.round(peak * 100)}%" aria-hidden="true"></span>
+		{/each}
+		<!-- Invisible, on top: the browser handles clicking, dragging and screen readers. -->
+		<input
+			type="range"
+			min="0"
+			max={duration}
+			step="any"
+			value={time}
+			aria-label="Seek audio"
+			aria-valuetext="{clock(time)} of {clock(duration)}"
+			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
+			{onkeydown}
+			onpointerdown={() => (landedAt = time)}
+			onpointercancel={() => seek(landedAt)}
+		/>
+	</div>
+	{#if failed}
+		<p role="alert">This audio file failed to load, so there is nothing to show or play.</p>
 	{/if}
-	<canvas
-		bind:this={canvasEl}
-		class="waveform-canvas"
-		role="slider"
-		tabindex="0"
-		aria-label="Seek audio"
-		aria-valuemin={0}
-		aria-valuemax={Math.round(duration)}
-		aria-valuenow={Math.round(currentTime)}
-		aria-valuetext="{formatTime(currentTime)} of {formatTime(duration)}"
-		onpointerdown={onPointerDown}
-		onpointermove={onPointerMove}
-		onpointerup={onPointerUp}
-		onpointercancel={onPointerUp}
-		onkeydown={onKeydown}
-	></canvas>
 </div>
 
 <style>
 	.waveform-seek {
+		width: 100%;
+		color-scheme: light dark;
+	}
+
+	:global([data-theme='light']) .waveform-seek { color-scheme: light; }
+	:global([data-theme='dark']) .waveform-seek { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .waveform-seek { color-scheme: light; }
+
+	.track {
 		position: relative;
-		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 1px;
 	}
 
-	.waveform-canvas {
-		display: block;
-		width: 100%;
-		cursor: pointer;
-		border-radius: 6px;
-		touch-action: none; /* pointer events own the drag, not scrolling */
+	.bar {
+		flex: 1;
+		min-width: 0;
+		border-radius: 99px;
+		background: var(--wfsb-bar, light-dark(#cbd5e1, #475569));
+		transition: height 0.5s cubic-bezier(0.3, 1.6, 0.5, 1), background-color 0.2s;
 	}
 
-	.waveform-canvas:focus-visible {
-		outline: 2px solid var(--wfsb-progress, #3b82f6);
-		outline-offset: 2px;
+	.bar.heard {
+		background: var(--wfsb-progress, light-dark(#2563eb, #60a5fa));
 	}
 
-	/* Shimmer while the AudioContext is suspended (pre-gesture) */
-	.shimmer {
+	input {
 		position: absolute;
 		inset: 0;
-		border-radius: 6px;
-		background: linear-gradient(
-			90deg,
-			color-mix(in srgb, currentColor 6%, transparent) 25%,
-			color-mix(in srgb, currentColor 12%, transparent) 50%,
-			color-mix(in srgb, currentColor 6%, transparent) 75%
-		);
-		background-size: 200% 100%;
-		animation: wfsb-shimmer 1.4s linear infinite;
-		pointer-events: none;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		cursor: pointer;
+		touch-action: pan-y; /* Sideways moves through the song. Up and down scrolls the page. */
 	}
 
-	@keyframes wfsb-shimmer {
-		from {
-			background-position: 200% 0;
+	.track:has(input:focus-visible) {
+		outline: 2px solid var(--wfsb-progress, #2563eb);
+		outline-offset: 4px;
+		border-radius: 4px;
+	}
+
+	/* Older browsers without :has() still need to show where the keyboard is. */
+	@supports not selector(:has(*)) {
+		.track:focus-within {
+			outline: 2px solid var(--wfsb-progress, #2563eb);
+			outline-offset: 4px;
 		}
-		to {
-			background-position: -200% 0;
-		}
+	}
+
+	p {
+		margin: 0.5rem 0 0;
+		font-size: 0.85rem;
+		color: var(--wfsb-error, light-dark(#b91c1c, #f87171));
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.shimmer {
-			animation: none;
+		.bar {
+			transition: none;
 		}
 	}
 </style>

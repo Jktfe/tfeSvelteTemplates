@@ -2,204 +2,116 @@
 
 ## What Does It Do? (Plain English)
 
-MagicCard is a card wrapper that paints a soft radial spotlight following the cursor as it moves across the card. The spotlight fades in on hover, tracks the mouse in real time, and fades out when the cursor leaves. The content inside the card sits on top of the spotlight — perfectly readable, with the lit gradient peeking around the edges.
+MagicCard is a card that catches the light. The light follows your pointer like a lamp, and shines brightest along the card's edge.
 
-Think of shining a torch on a dark wall: wherever you point, there's a bright glowing circle. Move the torch, the circle follows. Walk away, the circle fades. That's MagicCard.
+Put a few cards next to each other and they light up together, as if you're walking past them with one lamp.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  mouseX     = -gradientSize          // start off-screen so spotlight is hidden
-  mouseY     = -gradientSize
-  isHovering = false
+when the pointer moves, or someone tabs to something, anywhere on the page:
+  is that somewhere among the cards?
+    yes:  each card draws the light there, even if that's outside the card
+    no:   each card rests its light on its own top edge
 
-derive bg:
-  `radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${gradientColor}, transparent 100%)`
-
-events:
-  on mouseenter:
-    isHovering = true
-    // CSS opacity transition fades spotlight in
-
-  on mousemove(e):
-    rect = e.currentTarget.getBoundingClientRect()
-    mouseX = e.clientX - rect.left           // X relative to card
-    mouseY = e.clientY - rect.top            // Y relative to card
-    // bg is recomputed reactively, gradient repositions instantly
-
-  on mouseleave:
-    isHovering = false
-    mouseX = -gradientSize                    // park gradient off-screen
-    mouseY = -gradientSize
-    // CSS opacity transition fades spotlight out
-
-render:
-  <div onmouseenter onmousemove onmouseleave>
-    <div class="spotlight" style="background: {bg}; opacity: {isHovering ? gradientOpacity : 0}"></div>
-    <div class="content"> {@render children?.()} </div>
-  </div>
+the first time a card comes into view:
+  slide the light across it once, then rest
 ```
 
-The "magic" is one line of `$derived`: every time `mouseX` or `mouseY` changes, the `radial-gradient` string rebuilds with new coordinates, and Svelte writes the new `background` to the spotlight layer. There's no rAF loop, no observer — just reactivity.
+## The Core Concept: One Lamp, Many Cards
 
-## The Core Concept: Reactive Radial Gradient
+There isn't really one lamp. Every card draws its own light, and works out for itself where it should be.
 
-A radial gradient is a CSS function that takes a centre point, a radius, and a colour ramp. MagicCard parameterises all three:
+If the pointer is 10 pixels to the left of a card, that card draws its light 10 pixels outside its own left edge. You can't see the middle of it, but the glow still reaches in. The card on the other side does the same, so the two halves meet up.
+
+That's why you don't need a special wrapper round the cards, and they don't need to know about each other. They only check whether the pointer is inside their parent, such as your grid, so they all start and stop together.
+
+## Four Backgrounds in One
+
+The card is a single `<div>` with four backgrounds, one on top of the other:
 
 ```css
-background: radial-gradient(
-  200px circle             /* size */
-  at 150px 100px,          /* centre, in card-relative coordinates */
-  #146ef5,                 /* core colour */
-  transparent 100%         /* fades to fully transparent at the radius */
-);
+background:
+	radial-gradient(…, 30% of the colour, transparent) padding-box, /* 1. a soft glow */
+	linear-gradient(surface, surface) padding-box, /*                  2. the card */
+	radial-gradient(…, the full colour, transparent) border-box, /*    3. a bright light */
+	edge border-box; /*                                                4. the plain edge */
 ```
 
-When the cursor moves, the `at` coordinates change and the entire gradient re-paints — but it stays on the GPU because `background` is a composited property, not a layout-affecting one. Even at 144 Hz the recomputation is essentially free.
+`padding-box` stops at the inside of the border, and `border-box` goes right to the outside. The border itself is see-through. So the bright light is covered up everywhere apart from the edge.
 
-The real machinery is one Svelte 5 `$derived`:
+## Making the Light Slide
 
-```typescript
-let bg = $derived(
-  `radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${gradientColor}, transparent 100%)`
-);
-```
-
-Whenever `mouseX` or `mouseY` is reassigned, Svelte invalidates `bg` and any element binding to it gets the new string. The opacity transition handles the fade-in/out separately, so a fast cursor never produces a flash — the spotlight follows smoothly from the moment the mouse enters.
-
-## Two-Layer Architecture: Spotlight Behind Content
-
-The card renders two stacked layers:
-
-```
-┌────────────────────────────────────────┐
-│                                        │
-│   ┌──────────────────────────────┐    │  ← Layer 2 (z-10): your content
-│   │                              │    │     (text, images, buttons)
-│   │      Your content here       │    │
-│   │                              │    │
-│   └──────────────────────────────┘    │
-│                                        │
-│           ●  ← Spotlight                │  ← Layer 1 (z-0): radial gradient
-│              radial-gradient            │     pointer-events: none
-│                                        │
-└────────────────────────────────────────┘
-```
-
-The spotlight sits at `z-0` with `pointer-events: none`, which keeps it from intercepting clicks meant for the content. The content sits at `z-10`, fully interactive. The host card has the `mouseenter`/`mousemove`/`mouseleave` handlers, so the cursor's position is tracked regardless of which child it's hovering over.
-
-## The "Park Off-Screen" Trick
-
-When the mouse leaves, the spotlight fades out via `opacity` — but during the fade, the gradient is still painted at its last position. If the user hovers back in quickly, they'd see the spotlight pop into the centre rather than appear under the cursor. To prevent that, `mouseleave` moves the gradient *off the card entirely*:
-
-```typescript
-function handleMouseLeave() {
-  isHovering = false;
-  mouseX = -gradientSize;
-  mouseY = -gradientSize;
-}
-```
-
-With `gradientSize = 200`, the centre is now at `(-200, -200)` — outside the card. The fade-out completes with the gradient invisible regardless. The next `mouseenter` triggers `mousemove`, which writes a new position before the opacity has finished transitioning back up.
-
-## Coordinate Conversion: Page → Card
-
-`event.clientX` is the mouse position in viewport coordinates. The gradient needs card-relative coordinates so `(0, 0)` is the card's top-left. The conversion is one `getBoundingClientRect`:
-
-```
-rect = card.getBoundingClientRect()    // card's position in viewport
-x    = event.clientX - rect.left       // mouse X within the card
-y    = event.clientY - rect.top        // mouse Y within the card
-```
-
-Example: card at viewport position `(100, 200)`, cursor at `(150, 250)`. The cursor is at `(50, 50)` inside the card — that's where the gradient centre should sit.
-
-`getBoundingClientRect` is fast enough to call on every `mousemove`. The compositor doesn't care — `background` is GPU-accelerated.
+A browser can't slide a gradient by itself, because it doesn't know that `--x` is a length. `@property` tells it, and then an ordinary `transition` works. In an older browser that doesn't know `@property`, the light jumps instead.
 
 ## State Flow Diagram
 
 ```
-                    ┌────────────────────────┐
-                    │  IDLE                  │
-                    │  isHovering = false    │
-                    │  mouseX, mouseY parked │
-                    │  off-screen            │
-                    │  spotlight opacity = 0 │
-                    └───────────┬────────────┘
-                                │
-                  mouseenter   │
-                                ▼
-                    ┌────────────────────────┐
-                    │  HOVERING              │
-                    │  isHovering = true     │
-                    │  spotlight fades in    │
-                    │  to gradientOpacity    │
-                    └───────────┬────────────┘
-                                │
-                                │ mousemove(e)
-                                ▼
-                    ┌────────────────────────┐
-                    │  TRACKING              │
-                    │  mouseX, mouseY = e    │
-                    │  bg recomputes via     │
-                    │  $derived              │
-                    │  spotlight repositions │
-                    └───────────┬────────────┘
-                                │
-                                │ ↺ same state, $derived
-                                │   re-runs on each move
-                                │
-                                │ mouseleave
-                                ▼
-                    ┌────────────────────────┐
-                    │  PARKING               │
-                    │  isHovering = false    │
-                    │  mouseX, mouseY → off  │
-                    │  spotlight fades out   │
-                    └───────────┬────────────┘
-                                │
-                                ▼
-                          back to IDLE
+  comes into view          pointer or Tab is among them
+  ┌───────────┐  passes  ┌─────────┐ ───────────► ┌───────────────┐
+  │ no light  │ ───────► │ resting │              │ follows along │
+  └───────────┘  once    └─────────┘ ◄─────────── └───────────────┘
+                              it goes somewhere else
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `gradientSize` | `number` | `200` | Spotlight radius in pixels. |
-| `gradientColor` | `string` | `'#262626'` | Core colour of the spotlight; fades to transparent. |
-| `gradientOpacity` | `number` | `0.8` | Spotlight opacity at full intensity (0–1). |
-| `borderColor` | `string` | `'#146ef5'` | Reserved for border-highlight variants. |
-| `class` | `string` | `''` | Extra classes for the card wrapper. |
-| `children` | `Snippet` | — | Content to render on top of the spotlight. |
+| `children` | `Snippet` | — | What goes in the card. |
+| `color` | `string` | `'#f97316'` | The colour of the light. |
+| `size` | `number` | `320` | How far the light reaches, in pixels. |
+| `…rest` | `HTMLAttributes` | — | Anything else you'd put on a `<div>`, such as `class` or `id`. |
+
+Set `--magic-card-surface` in your CSS to change the colour of the card behind the light.
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `gradientColor` | `color` |
+| `gradientSize` | `size` |
+| `gradientOpacity` | Gone. Pick a paler `color` for a softer light. |
+| `--magic-card-bg` | `--magic-card-surface` |
+| `--magic-card-fg`, `--magic-card-border` | Gone. Set `color` or `border-radius` with your own `class`. |
+| "Magic Card" when it's empty | `children` is required. |
+| The card filled its parent's height | It's as tall as what's in it. In a grid, cards in a row still match. |
+
+### If You Used SpecularSurface
+
+MagicCard replaced it.
+
+| Before | Now |
+|--------|-----|
+| `<SpecularSurface>` round your own card | `<MagicCard>` is the card. It brings its own background, border and padding. |
+| `tint` | `color` |
+| `size` | `size` |
+| `intensity`, `angle` | Gone. Pick a paler `color` for a softer light. |
+| `mode`, `disabled` | Gone. The light rests when nobody is pointing at the cards. |
+| `--ss-bg` | `--magic-card-surface` |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| Card is wider than `gradientSize × 2` | Most of the card is unlit; the spotlight is genuinely a torch beam rather than a wash. This is the intended look. |
-| `gradientOpacity = 0` | Spotlight is invisible even on hover. The component still tracks the cursor — useful if a parent wants to disable the effect via prop without unmounting. |
-| `gradientOpacity = 1` | Spotlight is at full intensity; the card looks like a single bright disc following the cursor. |
-| Touch device with no mouse events | `mouseenter`/`mousemove` never fire; `isHovering` stays false; the spotlight is permanently hidden. The card content is unaffected. |
-| Card sits inside a scrolling container | `getBoundingClientRect` reports viewport-relative coordinates, which already account for scroll. The maths is correct without extra adjustment. |
-| Card resized during hover | The next `mousemove` reads a fresh `rect`; the gradient repositions correctly. No flicker. |
-| User has `prefers-reduced-motion: reduce` | The opacity fade is instant rather than a 300 ms transition. The gradient still tracks the cursor — that's direct manipulation, not animation. |
-| `class` overrides `position` to `static` | The spotlight needs a positioned ancestor to absolute-position itself against. The card wrapper already sets `position: relative`; user classes should not override it. |
+| Situation | What happens |
+|-----------|--------------|
+| A touch screen | The light passes once and rests. It moves to your finger when you touch the cards. |
+| Each card has a parent of its own, such as an `<li>` | They still work, but one at a time. Put them straight into the same parent to share the light. |
+| The page scrolls while the pointer stays still | The light moves along with the cards, and catches up the next time the pointer moves. |
+| Someone uses the Tab key | The light goes to the link or button they reach. |
+| Someone prefers less motion | The light is already resting. It still follows the pointer, but doesn't slide. |
+| JavaScript is turned off | The light rests on the top edge. |
+| A page with lots of cards | Up to about 60 in one group is fine. Every card measures itself each time the pointer moves, so 200 would feel slow. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$derived`, `$props`, and snippets. The single `$derived` for `bg` is the heart of the component.
-- **`$lib/utils`** — `cn()` for class merging.
-- **TailwindCSS** — utility classes for layout (the host app must have Tailwind configured).
-- Zero animation libraries — the fade is pure CSS, the gradient repositioning is pure reactivity.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/MagicCard.svelte         # implementation
-src/lib/components/MagicCard.md             # this file
-src/lib/components/MagicCard.test.ts        # vitest unit tests
-src/routes/magiccard/+page.svelte           # demo page
-src/lib/types.ts                            # MagicCardProps
+src/lib/components/MagicCard.svelte   # the component
+src/lib/components/MagicCard.md       # this guide
+src/lib/components/MagicCard.test.ts  # unit tests
+tests/magiccard.spec.ts               # tests in real browsers
+src/routes/magiccard/+page.svelte     # the demo page
 ```

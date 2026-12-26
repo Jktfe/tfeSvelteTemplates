@@ -57,6 +57,11 @@
 	.scroll-shadows-container {
 		position: relative;
 		display: flex;
+		/* Stay within the height or max-height of whatever holds this. */
+		box-sizing: border-box;
+		max-height: 100%;
+		/* Let the shadows, drawn out here, follow the scrolling that happens inside. */
+		timeline-scope: --scroll-timeline;
 		overflow: hidden;
 		border-radius: inherit; /* Inherit rounded corners from parent */
 	}
@@ -93,6 +98,8 @@
 		position: absolute;
 		z-index: 10;
 		pointer-events: none;
+		/* Hidden when everything fits. Scrolling content turns the animation on. */
+		opacity: 0;
 		/* Animate based on the scroll position of the content */
 		animation-timeline: --scroll-timeline;
 		animation-fill-mode: both;

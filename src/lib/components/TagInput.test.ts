@@ -1,99 +1,64 @@
-/**
- * ============================================================
- * TagInput Tests
- * ============================================================
- * Mounts the component and exercises the real interactions:
- * committing on Enter, deduping, two-step Backspace deletion,
- * remove buttons, and the group ARIA contract.
- *
- * 💡 Run `bun run test:ui` for a visual, filterable runner.
- * ============================================================
- */
-
-import { render, cleanup } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
-
+import { describe, expect, it } from 'vitest';
 import TagInput from './TagInput.svelte';
 
-afterEach(() => {
-	cleanup();
-});
+const tags = () => screen.queryAllByRole('listitem').map((tag) => tag.textContent!.trim());
 
 describe('TagInput', () => {
-	it('renders initial tags as listitems inside a labelled group', () => {
-		const { getByRole, getAllByRole } = render(TagInput, {
-			props: { value: ['alpha', 'beta'], ariaLabel: 'Skills' }
-		});
-
-		const group = getByRole('group', { name: 'Skills' });
-		expect(group).toBeTruthy();
-		expect(getAllByRole('listitem')).toHaveLength(2);
+	it('shows its label, and names the box and the list with it', () => {
+		render(TagInput, { label: 'Fillings', value: ['Cheese'] });
+		expect(screen.getByText('Fillings')).toBeTruthy();
+		expect(screen.getByRole('textbox', { name: 'Fillings' })).toBeTruthy();
+		expect(screen.getByRole('list', { name: 'Fillings' })).toBeTruthy();
 	});
 
-	it('commits a typed tag on Enter', async () => {
-		const user = userEvent.setup();
-		const { getByLabelText, getAllByRole } = render(TagInput, {
-			props: { value: [], ariaLabel: 'Tags' }
-		});
-
-		const input = getByLabelText('Tags, add new');
-		await user.type(input, 'svelte{Enter}');
-
-		expect(getAllByRole('listitem')).toHaveLength(1);
+	it('adds with Enter or a comma, and tidies up spaces', async () => {
+		render(TagInput, { label: 'Fillings' });
+		await userEvent.type(screen.getByRole('textbox'), '  egg {Enter}ham,');
+		expect(tags()).toEqual(['egg', 'ham']);
 	});
 
-	it('rejects a case-insensitive duplicate by default', async () => {
-		const user = userEvent.setup();
-		const { getByLabelText, getAllByRole } = render(TagInput, {
-			props: { value: ['Svelte'] }
-		});
-
-		const input = getByLabelText('Tags, add new');
-		await user.type(input, 'svelte{Enter}');
-
-		// Still only the original chip.
-		expect(getAllByRole('listitem')).toHaveLength(1);
+	it('refuses the same tag twice, too many, and whatever check says no to', async () => {
+		const check = (tag: string) => tag === 'sock' && 'Not a sock.';
+		render(TagInput, { label: 'Fillings', value: ['Cheese'], max: 2, check });
+		const box = screen.getByRole('textbox');
+		const why = screen.getByRole('status');
+		await userEvent.type(box, 'CHEESE{Enter}');
+		expect(why.textContent).toContain('already got');
+		await userEvent.clear(box);
+		await userEvent.type(box, 'sock{Enter}');
+		expect(why.textContent).toBe('Not a sock.');
+		await userEvent.clear(box);
+		await userEvent.type(box, 'egg{Enter}ham{Enter}');
+		expect(why.textContent).toContain('That’s all 2');
+		expect(tags()).toEqual(['Cheese', 'egg']);
 	});
 
-	it('exposes a labelled remove button per chip and removes it on click', async () => {
-		const user = userEvent.setup();
-		const { getByRole, queryAllByRole } = render(TagInput, {
-			props: { value: ['one'] }
-		});
-
-		const removeBtn = getByRole('button', { name: 'Remove one' });
-		await user.click(removeBtn);
-
-		expect(queryAllByRole('listitem')).toHaveLength(0);
+	it('sends every tag in a form, but not when disabled', async () => {
+		const { container, rerender } = render(TagInput, { label: 'Guests', name: 'guest', value: ['Cat', 'Bear'] });
+		const form = document.createElement('form');
+		form.append(...container.childNodes);
+		expect(new FormData(form).getAll('guest')).toEqual(['Cat', 'Bear']);
+		await rerender({ disabled: true });
+		expect(new FormData(form).getAll('guest')).toEqual([]);
+		expect(form.querySelectorAll('button')).toHaveLength(0);
 	});
 
-	it('removes the last chip only on the second empty Backspace (arm then fire)', async () => {
-		const user = userEvent.setup();
-		const { getByLabelText, getAllByRole, queryAllByRole } = render(TagInput, {
-			props: { value: ['keep', 'drop'] }
-		});
-
-		const input = getByLabelText('Tags, add new');
-		input.focus();
-
-		// First Backspace arms (nothing removed yet).
-		await user.keyboard('{Backspace}');
-		expect(getAllByRole('listitem')).toHaveLength(2);
-
-		// Second Backspace fires.
-		await user.keyboard('{Backspace}');
-		expect(queryAllByRole('listitem')).toHaveLength(1);
+	it('copes with two tags the same', () => {
+		render(TagInput, { label: 'Fillings', value: ['egg', 'egg'] });
+		expect(tags()).toEqual(['egg', 'egg']);
 	});
 
-	it('honours the max cap', async () => {
-		const { getByLabelText, getAllByRole } = render(TagInput, {
-			props: { value: ['a'], max: 1 }
-		});
-
-		const input = getByLabelText('Tags, add new') as HTMLInputElement;
-		// At capacity the input is disabled, so no further tags can be added.
-		expect(input.disabled).toBe(true);
-		expect(getAllByRole('listitem')).toHaveLength(1);
+	it('goes back to the tags it started with, even if the page has added to its own list since', async () => {
+		const form = document.body.appendChild(document.createElement('form'));
+		const list = ['Cheese'];
+		render(TagInput, { target: form, props: { label: 'Fillings', value: list, name: 'filling' } });
+		list.push('A sock');
+		await fireEvent.click(form.querySelector('button')!);
+		expect(new FormData(form).getAll('filling')).not.toContain('Cheese');
+		form.reset();
+		await new Promise((done) => setTimeout(done, 5)); // It waits a moment before going back.
+		expect(new FormData(form).getAll('filling')).toEqual(['Cheese']);
 	});
 });

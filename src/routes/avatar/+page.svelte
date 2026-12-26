@@ -1,12 +1,15 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 	import Avatar from '$lib/components/Avatar.svelte';
 
 	const shell = catalogShellPropsForSlug('/avatar')!;
 
+	const photo = (name: string) => asset(`/img/photos/face-${name}.webp`);
+
 	let broken = $state(false);
-	let liveSrc = $derived(broken ? 'https://broken.example/nope.png' : 'https://i.pravatar.cc/150?img=12');
+	let liveSrc = $derived(broken ? 'https://broken.example/nope.png' : photo('silver'));
 </script>
 
 <svelte:head>
@@ -22,58 +25,58 @@
 	{#snippet demo()}
 		<div class="av-stack">
 			<section class="av-card">
-				<h3 class="av-h3">Photo avatars</h3>
+				<h3 class="av-h3">Photographs</h3>
 				<div class="av-row">
-					<Avatar src="https://i.pravatar.cc/150?img=1" name="Ada Lovelace" />
-					<Avatar src="https://i.pravatar.cc/150?img=5" name="Grace Hopper" />
-					<Avatar src="https://i.pravatar.cc/150?img=9" name="Margaret Hamilton" />
-					<Avatar src="https://i.pravatar.cc/150?img=15" name="Katherine Johnson" />
-					<Avatar src="https://i.pravatar.cc/150?img=20" name="Karen Spärck Jones" />
+					<Avatar src={photo('mustard')} name="Ana Silva" />
+					<Avatar src={photo('glasses')} name="Ben Carter" />
+					<Avatar src={photo('sage')} name="Chloe Nakamura" />
+					<Avatar src={photo('beige')} name="Dev Patel" />
+					<Avatar src={photo('floral')} name="Emma Osei" />
 				</div>
 			</section>
 
 			<section class="av-card">
-				<h3 class="av-h3">Initials fallback (deterministic colour)</h3>
+				<h3 class="av-h3">No photograph? Initials</h3>
 				<div class="av-row">
-					<Avatar name="Ada Lovelace" />
-					<Avatar name="Grace Hopper" />
-					<Avatar name="Margaret Hamilton" />
-					<Avatar name="Katherine Johnson" />
-					<Avatar name="Karen Spärck Jones" />
-					<Avatar name="Linus Torvalds" />
-					<Avatar name="Tim Berners-Lee" />
+					<Avatar name="Ana Silva" />
+					<Avatar name="Ben Carter" />
+					<Avatar name="Chloe Nakamura" />
+					<Avatar name="Dev Patel" />
+					<Avatar name="Emma Osei" />
+					<Avatar name="Felix Brandt" />
+					<Avatar name="Gabi Rossi" />
 				</div>
 			</section>
 
 			<section class="av-card">
-				<h3 class="av-h3">Sizes &amp; shapes</h3>
+				<h3 class="av-h3">Sizes and shapes</h3>
 				<div class="av-row av-row--baseline">
-					<Avatar name="Ada Lovelace" size="sm" />
-					<Avatar name="Ada Lovelace" size="md" />
-					<Avatar name="Ada Lovelace" size="lg" />
+					<Avatar name="Ana Silva" size="sm" />
+					<Avatar name="Ana Silva" size="md" />
+					<Avatar name="Ana Silva" size="lg" />
 				</div>
 				<div class="av-row">
-					<Avatar name="Ada Lovelace" shape="circle" size="lg" />
-					<Avatar name="Ada Lovelace" shape="rounded" size="lg" />
-					<Avatar name="Ada Lovelace" shape="square" size="lg" />
-				</div>
-			</section>
-
-			<section class="av-card">
-				<h3 class="av-h3">Status dot</h3>
-				<div class="av-row">
-					<div class="av-labelled"><Avatar name="Ada Lovelace" status="online" size="lg" /><small>online</small></div>
-					<div class="av-labelled"><Avatar name="Grace Hopper" status="away" size="lg" /><small>away</small></div>
-					<div class="av-labelled"><Avatar name="Margaret Hamilton" status="busy" size="lg" /><small>busy</small></div>
-					<div class="av-labelled"><Avatar name="Katherine Johnson" status="offline" size="lg" /><small>offline</small></div>
+					<Avatar name="Ana Silva" shape="circle" size="lg" />
+					<Avatar name="Ana Silva" shape="rounded" size="lg" />
+					<Avatar name="Ana Silva" shape="square" size="lg" />
 				</div>
 			</section>
 
 			<section class="av-card">
-				<h3 class="av-h3">Live broken-src auto-fallback</h3>
+				<h3 class="av-h3">Who’s about</h3>
 				<div class="av-row">
-					<Avatar src={liveSrc} name="Ada Lovelace" size="lg" />
-					<button class="av-btn" onclick={() => (broken = !broken)}>{broken ? 'Restore image' : 'Break image'}</button>
+					<div class="av-labelled"><Avatar name="Ana Silva" status="online" size="lg" /><small>online</small></div>
+					<div class="av-labelled"><Avatar name="Ben Carter" status="away" size="lg" /><small>away</small></div>
+					<div class="av-labelled"><Avatar name="Chloe Nakamura" status="busy" size="lg" /><small>busy</small></div>
+					<div class="av-labelled"><Avatar name="Dev Patel" status="offline" size="lg" /><small>offline</small></div>
+				</div>
+			</section>
+
+			<section class="av-card">
+				<h3 class="av-h3">When a photograph goes missing</h3>
+				<div class="av-row">
+					<Avatar src={liveSrc} name="Maggie Holt" size="lg" />
+					<button class="av-btn" onclick={() => (broken = !broken)}>{broken ? 'Find it again' : 'Lose the photograph'}</button>
 					<code class="av-src">{liveSrc}</code>
 				</div>
 			</section>
@@ -140,15 +143,12 @@
 		gap: 12px;
 		padding: 18px;
 		border: 1px solid var(--border);
-		border-radius: var(--r-2);
+		border-top: 2px solid #a87b2d;
 		background: var(--surface);
 	}
 	.av-h3 {
 		margin: 0;
-		font: 500 11px var(--font-mono);
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--fg-3);
+		font: 400 1.25rem/1.3 Georgia, serif;
 	}
 	.av-row {
 		display: flex;

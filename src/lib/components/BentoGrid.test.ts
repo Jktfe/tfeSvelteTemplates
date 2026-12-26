@@ -16,7 +16,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import BentoGrid from './BentoGrid.svelte';
-import type { BentoItem } from '$lib/types';
+	import type { BentoItem } from '$lib/components/BentoGrid.svelte';
 
 describe('BentoGrid', () => {
 	const mockItems: BentoItem[] = [

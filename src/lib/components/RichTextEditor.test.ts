@@ -14,7 +14,7 @@
  * ============================================================
  */
 
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import RichTextEditor from './RichTextEditor.svelte';
 
@@ -54,7 +54,10 @@ describe('RichTextEditor', () => {
 	it('toolbar buttons carry aria-labels and the formatting buttons are pressable', () => {
 		render(RichTextEditor);
 		expect(screen.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'false');
-		expect(screen.getByRole('button', { name: 'Bullet list' })).toHaveAttribute('aria-pressed', 'false');
+		expect(screen.getByRole('button', { name: 'Bullet list' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
 		// Link + clear are actions, not toggles — no aria-pressed.
 		expect(screen.getByRole('button', { name: 'Insert link' })).not.toHaveAttribute('aria-pressed');
 	});
@@ -92,8 +95,7 @@ describe('RichTextEditor', () => {
 
 	it('rejects javascript: links but keeps a safe https link', () => {
 		const dirty =
-			'<a href="javascript:alert(1)">bad</a>' +
-			'<a href="https://example.com">good</a>';
+			'<a href="javascript:alert(1)">bad</a>' + '<a href="https://example.com">good</a>';
 		const { container } = render(RichTextEditor, { props: { value: dirty } });
 		const editor = container.querySelector('.rte-editor') as HTMLElement;
 		const html = editor.innerHTML;
@@ -101,5 +103,60 @@ describe('RichTextEditor', () => {
 		expect(html).toContain('href="https://example.com"');
 		// Surviving anchors are hardened.
 		expect(html).toContain('rel="noopener noreferrer"');
+	});
+
+	it('checks nested content and discards SVG and styling', () => {
+		const value =
+			'<section><div class="MsoNormal"><span style="color:red"><em>Dear</em> Pat</span></div>' +
+			'<svg><title>Discard</title></svg><style>p{color:red}</style>' +
+			'<p><strong><a href="java\nscript:">Keep the words</a></strong></p></section>';
+		render(RichTextEditor, { props: { value } });
+		expect(screen.getByRole('textbox').innerHTML).toBe(
+			'<p><em>Dear</em> Pat</p><p><strong>Keep the words</strong></p>'
+		);
+	});
+
+	it.each([
+		'/help',
+		'#top',
+		'https://example.org',
+		'http://example.org',
+		'mailto:pat@example.org',
+		'tel:123'
+	])('keeps %s and removes unrelated attributes', (href) => {
+		render(RichTextEditor, { props: { value: `<a href="${href}" class="old">Read</a>` } });
+		const link = screen.getByRole('link');
+		expect(link).toHaveAttribute('href', href);
+		expect(link).not.toHaveAttribute('class');
+	});
+
+	it('defers an external replacement through toolbar focus until the reader leaves', async () => {
+		const { rerender } = render(RichTextEditor, { props: { value: 'Old' } });
+		const editor = screen.getByRole('textbox');
+		const bold = screen.getByRole('button', { name: 'Bold' });
+		await fireEvent.focusIn(editor);
+		await rerender({ value: 'New' });
+		await fireEvent.focusOut(editor, { relatedTarget: bold });
+		expect(editor.textContent).toBe('Old');
+		await fireEvent.focusOut(bold);
+		expect(editor.textContent).toBe('New');
+	});
+
+	it('waits for composition and keeps a newer local edit', async () => {
+		const changes: string[] = [];
+		const { rerender } = render(RichTextEditor, {
+			props: { value: 'First', onChange: (html) => changes.push(html) }
+		});
+		const editor = screen.getByRole('textbox');
+		await fireEvent.focusIn(editor);
+		await fireEvent.compositionStart(editor);
+		await rerender({ value: 'Second' });
+		editor.textContent = 'Third';
+		await fireEvent.input(editor);
+		expect(changes).toEqual([]);
+		await fireEvent.compositionEnd(editor);
+		await fireEvent.focusOut(editor);
+		expect(changes).toEqual(['Third']);
+		expect(editor.textContent).toBe('Third');
 	});
 });

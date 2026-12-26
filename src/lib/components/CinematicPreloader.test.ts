@@ -1,26 +1,28 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/svelte';
-import CinematicPreloader from './CinematicPreloader.svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import CinematicPreloader from './CinematicPreloader.svelte';
 
-const testSnippet = createRawSnippet(() => ({
-	render: () => `<div>Main Content</div>`
-}));
+// The countdown, and what happens without JavaScript, are tested in real browsers: tests/preloader.spec.ts
+
+const children = createRawSnippet(() => ({ render: () => '<h1>Welcome</h1>' }));
 
 describe('CinematicPreloader', () => {
-	it('renders children', () => {
-		const { container } = render(CinematicPreloader, {
-			props: { children: testSnippet }
-		});
-		expect(container.textContent).toContain('Main Content');
+	it('puts the page there from the start, for everyone', () => {
+		render(CinematicPreloader, { children });
+		expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
-	it('accepts custom properties', () => {
-		const { container } = render(CinematicPreloader, {
-			props: { color: 'rgba(255, 0, 0, 1)', class: 'custom-preloader', children: testSnippet }
-		});
-		const el = container.querySelector('.cinematic-curtain') as HTMLElement;
-		expect(el?.classList.contains('custom-preloader')).toBe(true);
-		expect(el?.style.getPropertyValue('--curtain-bg')).toBe('rgba(255, 0, 0, 1)');
+	it('hides the countdown from screen readers', () => {
+		const { container } = render(CinematicPreloader, { children });
+		expect(container.querySelector('.curtain')!.getAttribute('aria-hidden')).toBe('true');
+	});
+
+	it('only the curtain finishing ends it, not a number finishing', async () => {
+		const { container } = render(CinematicPreloader, { children });
+		const curtain = container.querySelector('.curtain')!;
+		await fireEvent.animationEnd(curtain.querySelector('span')!);
+		expect(curtain.isConnected).toBe(true);
 	});
 });

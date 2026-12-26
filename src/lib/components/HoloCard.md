@@ -2,9 +2,11 @@
 
 ## What Does It Do? (Plain English)
 
-HoloCard wraps a slot of content in a holographic-foil shimmer. As the cursor moves across the element, a multi-coloured conic-gradient ring rotates around its centre and a diagonal "sheen" highlight slides across — the same effect you've seen on rare Pokémon cards or holographic stickers. The slotted content stays underneath, fully interactive; the foil and sheen are pointer-event-none decoration on top.
+HoloCard wraps a slot of content in a holographic-foil shimmer. As the cursor moves across the element, a multi-coloured conic-gradient ring rotates around its centre and a diagonal "sheen" highlight slides across — the same effect you've seen on rare trading cards or holographic stickers. The slotted content stays underneath, fully interactive; the foil and sheen are pointer-event-none decoration on top.
 
 Think of tilting a glossy collectible in your hand under a desk lamp. The light catches the foil at a different angle for every cursor position, and the rainbow only appears at the angle where the foil is briefly facing you head-on.
+
+**Which one do I want?** HoloCard is for rainbow foil. [Tilt3D](/tilt3d) tips the whole card in 3D, with plain light. [MagicCard](/magiccard) stays flat, and catches a soft light that it shares with the cards next to it. For foil on a card that tips, put HoloCard inside `<Tilt3D glare={false}>`, so there's only one light.
 
 ## How It Works (Pseudo-Code)
 
@@ -46,7 +48,7 @@ render:
     div.holo-foil   aria-hidden
                     style="background: conic-gradient(from {hue}deg, {gradientStops})"
                     css: opacity: var(--holo-saturation),
-                         mix-blend-mode: color-dodge
+                         mix-blend-mode: overlay
     div.holo-sheen  aria-hidden
                     css: background: linear-gradient(105deg, transparent 30%,
                                        rgba(255,255,255, 0.85*sheen) 50%,
@@ -135,17 +137,9 @@ The result feeds a single CSS variable used inside a fixed-direction linear grad
 
 The sheen is always at 105° — only its *intensity* changes with cursor angle. This is the single trick that distinguishes HoloCard from "the foil is the only thing happening". The diagonal highlight reads like a glossy reflection sliding across the surface, even though it's never moving.
 
-### Why two blend modes?
+### How the foil stays readable
 
-```css
-.holo-foil  { mix-blend-mode: color-dodge; }
-.holo-sheen { mix-blend-mode: overlay;     }
-```
-
-- **`color-dodge`** brightens the underlying content based on the foil's colour. Dark content stays mostly dark; bright content saturates toward the foil's hue. This matches how holographic foil actually works — it's reflective, not opaque.
-- **`overlay`** combines `multiply` (for darks) and `screen` (for lights) — the sheen brightens highlights and darkens shadows, faking a glossy specular highlight.
-
-Layer them and the slot below reads as a foil-coated surface, not as content with stickers slapped on top.
+Both layers use `overlay` by default. The foil adds colour and the sheen adds a diagonal highlight. The blend preserves contrast in the artwork underneath, so small text and pale product images stay visible. WebKit can wash those details out with `color-dodge` even at 18% foil opacity.
 
 ## CSS Animation Strategy
 
@@ -227,6 +221,23 @@ The intensity preset table:
 | `iridescent` | 0.32                      | 0.45       | 5           |
 | `cosmic`     | 0.50                      | 0.60       | 7           |
 
+## Theming
+
+The demo keeps the collectible cards on dark backgrounds so the foil stands out. Product tiles follow the page theme. The foil and sheen keep their colours on both light and dark pages. To adjust the blend for your own artwork, set these properties on `.holo`.
+
+| Property | Default | Used by |
+| --- | --- | --- |
+| `--holo-foil-blend` | `overlay` | Foil layer `mix-blend-mode` |
+| `--holo-sheen-blend` | `overlay` | Sheen layer `mix-blend-mode` |
+| `--holo-sheen-rgb` | `255, 255, 255` | Sheen highlight colour (RGB triplet, alpha is computed) |
+
+```css
+/* Use screen for a brighter reflection on very dark artwork. */
+.my-dark-card :global(.holo.holo) {
+  --holo-foil-blend: screen;
+}
+```
+
 ## Edge Cases
 
 | Situation | Behaviour |
@@ -236,9 +247,10 @@ The intensity preset table:
 | `prefers-reduced-motion: reduce` | Pointer handlers no-op; `.reduced` class lowers foil opacity and freezes sheen to a static linear gradient. |
 | Component scrolled offscreen | Pointer events don't fire when the cursor isn't over the element; no work happens. |
 | Wrapper resized at runtime | `getBoundingClientRect()` is read fresh on each pointermove, so resize is handled implicitly. No `ResizeObserver` needed. |
+| The card has rounded corners | The foil copies them from the first element inside, once the script starts. If the corners belong to something deeper, put HoloCard round that instead. |
 | Hi-DPI / retina | Conic gradient is resolution-independent; foil and sheen scale crisply. |
 | GPU acceleration unavailable | `mix-blend-mode` falls back to CPU compositing; performance suffers on large surfaces but the visual still works. |
-| Browser without `mix-blend-mode: color-dodge` (very old) | Foil renders opaquely on top of content instead of dodging — still recognisable, less premium. |
+| Browser without `mix-blend-mode: overlay` (very old) | The translucent foil sits over the artwork without blending with it. |
 | `host` ref is `undefined` | Pointer handler short-circuits at `if (!host) return;` — no errors. |
 | Multiple instances side-by-side | Each tracks its own pointer events on its own `.holo` element; no global listeners, no contention. |
 | Rapid pointer-flick across element | Each `pointermove` recomputes hue/sheen; CSS transitions smooth between frames. No flicker. |

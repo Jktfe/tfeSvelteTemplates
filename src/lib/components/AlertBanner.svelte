@@ -23,6 +23,14 @@
   • Dismiss button has aria-label="Dismiss"
   • Focus-visible ring on dismiss button
 
+  🌗 THEMING
+  Dual light / dark. Each .alert-<variant> class sets --alert-bg,
+  --alert-border and --alert-fg. The hue of each variant is semantic and
+  is kept on both schemes; the tint's lightness is chrome, so under
+  the dark theme it flips to a deep tint of the same hue with
+  a light foreground. See docs/THEMING.md. Override one variant with:
+      body .alert-info.alert-info { --alert-bg: #e0f2fe; }
+
   📦 DEPENDENCIES
   Zero dependencies. Inline SVG + scoped CSS.
 
@@ -139,7 +147,12 @@
 </div>
 
 <style>
+	:global([data-theme='light']) .alert-banner { color-scheme: light; }
+	:global([data-theme='dark']) .alert-banner { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .alert-banner { color-scheme: light; }
+
 	.alert-banner {
+		color-scheme: light dark;
 		display: flex;
 		align-items: flex-start;
 		gap: 0.75rem;
@@ -149,6 +162,10 @@
 		font-size: 0.9375rem;
 		line-height: 1.5;
 		animation: slide-in 0.2s ease;
+		background: var(--alert-bg);
+		border-color: var(--alert-border);
+		color: var(--alert-fg);
+		--alert-dismiss-hover-bg: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1));
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -163,27 +180,27 @@
 	}
 
 	.alert-info {
-		background: #eff6ff;
-		border-color: #bfdbfe;
-		color: #1e40af;
+		--alert-bg: light-dark(#eff6ff, #172554);
+		--alert-border: light-dark(#bfdbfe, #1e3a8a);
+		--alert-fg: light-dark(#1e40af, #bfdbfe);
 	}
 
 	.alert-success {
-		background: #ecfdf5;
-		border-color: #a7f3d0;
-		color: #065f46;
+		--alert-bg: light-dark(#ecfdf5, #022c22);
+		--alert-border: light-dark(#a7f3d0, #065f46);
+		--alert-fg: light-dark(#065f46, #a7f3d0);
 	}
 
 	.alert-warning {
-		background: #fffbeb;
-		border-color: #fde68a;
-		color: #92400e;
+		--alert-bg: light-dark(#fffbeb, #2a1a05);
+		--alert-border: light-dark(#fde68a, #78350f);
+		--alert-fg: light-dark(#92400e, #fde68a);
 	}
 
 	.alert-error {
-		background: #fef2f2;
-		border-color: #fecaca;
-		color: #991b1b;
+		--alert-bg: light-dark(#fef2f2, #2a0a0a);
+		--alert-border: light-dark(#fecaca, #7f1d1d);
+		--alert-fg: light-dark(#991b1b, #fecaca);
 	}
 
 	.alert-icon {
@@ -234,7 +251,7 @@
 
 	.alert-dismiss:hover {
 		opacity: 1;
-		background: rgba(0, 0, 0, 0.06);
+		background: var(--alert-dismiss-hover-bg);
 	}
 
 	.alert-dismiss:focus-visible {

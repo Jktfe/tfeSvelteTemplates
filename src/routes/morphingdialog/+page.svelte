@@ -1,132 +1,170 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
 	import MorphingDialog from '$lib/components/MorphingDialog.svelte';
 	import ComponentPageShell from '$lib/components/ComponentPageShell.svelte';
 	import { catalogShellPropsForSlug } from '$lib/componentCatalog';
 
 	const shell = catalogShellPropsForSlug('/morphingdialog')!;
 
-	const usageSnippet = `<script>
-  import MorphingDialog from '$lib/components/MorphingDialog.svelte';
-</${'script'}>
+	interface Door {
+		color: string;
+		title: string;
+		words: string;
+		number?: string;
+		/** A photograph of who's in, or… */
+		inside?: string;
+		/** …another door. */
+		behind?: Door;
+	}
 
-<MorphingDialog>
-  {#snippet trigger(props)}
-    <button class="card" {...props}>
-      <h3>Project Update</h3>
-      <p>Click to expand...</p>
-    </button>
-  {/snippet}
+	const doors: Door[] = [
+		{ color: '#8c2f39', inside: 'food-bread', title: 'A very small party', words: 'It started at nine. Somebody brought a whole loaf.' },
+		{ color: '#3d5a80', inside: 'goose', title: 'A goose', words: 'It pays its rent on time. Nobody asks how.' },
+		{ color: '#2f6f5e', inside: 'kettle', title: 'Someone practising the whistle', words: 'Day 412. The neighbours have started to hum along.' },
+		{
+			color: '#7a5a16', title: 'Another door', words: 'Please don’t open that one.',
+			behind: {
+				number: '4½', color: '#10151f', title: 'A smaller door', words: 'We did ask nicely.',
+				behind: { number: '4¾', color: '#3d5a80', inside: 'duck', title: 'The lodger', words: 'It would like some privacy.' }
+			}
+		}
+	];
 
-  <div class="content">
-    <h2>Full Details</h2>
-    <p>Expanded content here...</p>
-  </div>
-</MorphingDialog>`;
+	const exhibits = [
+		{ photo: 'boots', title: 'A row of boots', short: 'Still a bit warm.', story: 'Last seen walking into a pond in 1987. They send a postcard every spring.' },
+		{ photo: 'lamp', title: 'A reading lamp', short: 'Has never read a thing.', story: 'Nobody has the heart to tell Malcolm.' },
+		{ photo: 'key', title: 'A key', short: 'We don’t know what it opens.', story: 'We’ve tried every door in the building. One of them is now a wall.' },
+		{ photo: 'scissors', title: 'The good scissors', short: 'You know the ones.', story: 'Every house has a pair. Please put them back in the drawer when you’ve finished looking.' },
+		{ photo: 'clock', title: 'The kitchen clock', short: 'Ten minutes fast.', story: 'Somebody did it on purpose, years ago, and everyone now takes ten minutes off.' },
+		{ photo: 'headphones', title: 'Headphones, and a tape', short: 'The tape says “DO NOT TAPE OVER”.', story: 'Somebody taped over it. It’s forty minutes of snooker, and it’s rather good.' }
+	];
+
+	const photo = (name: string) => asset(`/img/photos/${name}.webp`);
+
+	let confirmOpen = $state(false);
+	let confirmAnswer = $state('');
+
+	/** Safari can leave a card half hidden when someone reaches it with Tab. */
+	function showAll(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	function answer(choice: string) {
+		confirmAnswer = choice;
+		confirmOpen = false;
+	}
 
 	const codeExplanation =
-		'MorphingDialog measures the trigger\'s bounding rect, then transitions a clone from that rect to the centred dialog rect. Closing reverses the morph. Focus is trapped while open, Escape and overlay clicks close it, and prefers-reduced-motion skips the morph entirely while keeping all interaction.';
+		'The dialog is a native <dialog>, so the browser handles focus, Esc and the backdrop. For the movement, the browser takes a picture of the button, opens the dialog, and moves one into the other. Closing does the same in reverse. The button also has a command of its own, so newer browsers can open the dialog before our JavaScript arrives.';
 </script>
 
 <svelte:head>
 	<title>MorphingDialog — TFE / Svelte Templates</title>
 	<meta
 		name="description"
-		content="Shared-element transition dialog that morphs from trigger to full modal for Svelte 5."
+		content="Click something and watch it grow into a dialog. A native dialog and View Transitions, for Svelte 5."
 	/>
 </svelte:head>
 
+{#snippet door({ color, inside, title, words, behind }: Door, number: string)}
+	<MorphingDialog label={title}>
+		{#snippet trigger(props)}
+			<button type="button" class="md-door" style:background-color={color} {...props}>
+				<span class="md-spoken">Number</span>
+				<span class="md-number">{number}</span>
+				<span class="md-letterbox"></span>
+				<span class="md-knob"></span>
+			</button>
+		{/snippet}
+
+		<div class="md-inside">
+			<div class="md-room" style:border-color={color}>
+				{#if behind}{@render door(behind, behind.number!)}{:else}<img src={photo(inside!)} alt="" loading="lazy" />{/if}
+			</div>
+			<h2>{title}</h2>
+			<p>{words}</p>
+		</div>
+	</MorphingDialog>
+{/snippet}
+
 <ComponentPageShell
 	{...shell.props}
-	{usageSnippet}
 	{codeExplanation}
-	tags={['Svelte 5', 'Modal', 'Shared element', 'Focus trap', 'A11y']}
+	tags={['Svelte 5', 'Modal', 'View Transitions', 'Native dialog', 'A11y']}
 >
 	{#snippet demo()}
-		<div class="md-grid">
-			<section class="md-card">
-				<h3>Card trigger</h3>
-				<p>Click the card to morph it into a full dialog.</p>
-				<MorphingDialog>
-					{#snippet trigger(props)}
-						<button class="md-trigger md-trigger--card" {...props}>
-							<svg viewBox="0 0 400 200" width="100%" height="120" aria-hidden="true">
-								<defs>
-									<linearGradient id="md-grad-1" x1="0%" y1="0%" x2="100%" y2="100%">
-										<stop offset="0%" stop-color="#667eea" />
-										<stop offset="100%" stop-color="#764ba2" />
-									</linearGradient>
-								</defs>
-								<rect width="400" height="200" fill="url(#md-grad-1)" />
-								<text x="200" y="105" text-anchor="middle" fill="white" font-size="20" font-family="system-ui">Click to expand</text>
+		<div class="md-demo">
+			<section>
+				<h3>Knock on a door</h3>
+				<div class="md-street">
+					{#each doors as home, i (home.title)}{@render door(home, `${i + 1}`)}{/each}
+				</div>
+			</section>
+
+			<section>
+				<h3>The museum of ordinary things</h3>
+				<p class="md-hint">Swipe or scroll the row, then press something to read its label.</p>
+				<ul class="md-shelf" role="list">
+					{#each exhibits as { photo: name, title, short, story } (title)}
+						<li>
+							<MorphingDialog label={title}>
+								{#snippet trigger(props)}
+									<button type="button" class="md-exhibit" onkeyup={showAll} {...props}>
+										<span class="md-plinth"><img src={photo(name)} alt="" loading="lazy" /></span>
+										<strong>{title}</strong>
+										<span>{short}</span>
+									</button>
+								{/snippet}
+
+								<div class="md-inside">
+									<div class="md-room"><img src={photo(name)} alt="" loading="lazy" /></div>
+									<h2>{title}</h2>
+									<p>{story}</p>
+								</div>
+							</MorphingDialog>
+						</li>
+					{/each}
+				</ul>
+			</section>
+
+			<section>
+				<h3>A serious question</h3>
+				<div class="md-row md-narrow">
+					<MorphingDialog bind:open={confirmOpen} label="Are you sure?">
+						{#snippet trigger(props)}
+							<button type="button" class="md-button md-biscuit" {...props}>Eat the last biscuit</button>
+						{/snippet}
+
+						<div class="md-inside">
+							<svg class="md-big" viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M24 7a17 17 0 1 0 0 34 17 17 0 1 0 0-34M17 17v.1M29 15v.1M22 26v.1M32 27v.1M16 30v.1M27 34v.1M24 20v.1" />
 							</svg>
-							<div class="md-trigger__body">
-								<h4>Project Update</h4>
-								<p>Q4 performance metrics and roadmap changes.</p>
+							<h2>Are you sure?</h2>
+							<p>Someone will ask who did it.</p>
+							<div class="md-actions">
+								<button type="button" class="md-button md-quiet" onclick={() => answer('You left it. A hero.')}>Leave it</button>
+								<button type="button" class="md-button md-biscuit" onclick={() => answer('It was delicious. It was you.')}>Eat it</button>
 							</div>
-						</button>
-					{/snippet}
-
-					<div class="md-dialog">
-						<h2>Project Update — Q4 2025</h2>
-						<p>This is the expanded dialog content that morphed from the card.</p>
-						<h3>Key metrics</h3>
-						<ul>
-							<li>Revenue: <strong>£2.4M</strong> (+18% QoQ)</li>
-							<li>Active users: <strong>45,200</strong> (+12% QoQ)</li>
-							<li>Retention: <strong>94.2%</strong></li>
-							<li>NPS: <strong>72</strong> (+5)</li>
-						</ul>
-					</div>
-				</MorphingDialog>
-			</section>
-
-			<section class="md-card">
-				<h3>Confirmation button</h3>
-				<p>Risky action morphing into a confirm dialog.</p>
-				<MorphingDialog dialogWidth="420px" borderRadius="12px">
-					{#snippet trigger(props)}
-						<button class="md-trigger md-trigger--danger" {...props}>Delete account</button>
-					{/snippet}
-
-					<div class="md-dialog md-dialog--centered">
-						<div class="md-confirm-icon">⚠️</div>
-						<h2>Delete your account?</h2>
-						<p>This action is permanent and cannot be undone.</p>
-						<div class="md-actions">
-							<button class="md-btn md-btn--secondary">Cancel</button>
-							<button class="md-btn md-btn--danger">Yes, delete</button>
 						</div>
-					</div>
-				</MorphingDialog>
+					</MorphingDialog>
+					<p role="status">{confirmAnswer}</p>
+				</div>
 			</section>
 
-			<section class="md-card">
-				<h3>Custom configuration</h3>
-				<p>Slow morph with springy easing and heavier overlay blur.</p>
-				<MorphingDialog
-					duration={600}
-					easing="cubic-bezier(0.34, 1.56, 0.64, 1)"
-					overlayColor="rgba(30, 41, 59, 0.7)"
-					overlayBlur={12}
-					dialogWidth="480px"
-					borderRadius="24px"
-				>
-					{#snippet trigger(props)}
-						<button class="md-trigger md-trigger--fancy" {...props}>
-							<span aria-hidden="true">✨</span>
-							<span>Slow & springy</span>
-						</button>
-					{/snippet}
+			<section>
+				<h3>Any shape you like</h3>
+				<div class="md-narrow">
+					<MorphingDialog label="You pressed it.">
+						{#snippet trigger(props)}
+							<button type="button" class="md-red" {...props}>Do not press</button>
+						{/snippet}
 
-					<div class="md-dialog md-dialog--centered">
-						<div class="md-success">🎉</div>
-						<h2>Custom animation</h2>
-						<p>
-							This dialog uses a slower 600&nbsp;ms duration with a springy easing curve, a darker
-							overlay and rounder corners.
-						</p>
-					</div>
-				</MorphingDialog>
+						<div class="md-inside md-pressed">
+							<h2>You pressed it.</h2>
+							<p>Nothing happened here. We can’t speak for Norway.</p>
+						</div>
+					</MorphingDialog>
+				</div>
 			</section>
 		</div>
 	{/snippet}
@@ -142,208 +180,239 @@
 				</tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>open</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Bindable open state.</td>
-				</tr>
-				<tr>
-					<td><code>duration</code></td>
-					<td><code>number</code></td>
-					<td><code>400</code></td>
-					<td>Morph duration in milliseconds.</td>
-				</tr>
-				<tr>
-					<td><code>easing</code></td>
-					<td><code>string</code></td>
-					<td><code>cubic-bezier(0.4, 0, 0.2, 1)</code></td>
-					<td>CSS transition easing.</td>
-				</tr>
-				<tr>
-					<td><code>overlayColor</code></td>
-					<td><code>string</code></td>
-					<td><code>rgba(0, 0, 0, 0.5)</code></td>
-					<td>Overlay background colour.</td>
-				</tr>
-				<tr>
-					<td><code>overlayBlur</code></td>
-					<td><code>number</code></td>
-					<td><code>4</code></td>
-					<td>Backdrop blur in pixels.</td>
-				</tr>
-				<tr>
-					<td><code>dialogWidth</code> / <code>dialogHeight</code></td>
-					<td><code>string</code></td>
-					<td><code>'560px'</code> / <code>'auto'</code></td>
-					<td>Dialog dimensions. Pass any CSS length.</td>
-				</tr>
-				<tr>
-					<td><code>borderRadius</code></td>
-					<td><code>string</code></td>
-					<td><code>'16px'</code></td>
-					<td>Dialog corner radius.</td>
-				</tr>
-				<tr>
-					<td><code>closeOnOverlay</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Close when the overlay is clicked.</td>
-				</tr>
-				<tr>
-					<td><code>closeOnEscape</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Close when Escape is pressed.</td>
-				</tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td>Required</td><td>What screen readers call the dialog.</td></tr>
+				<tr><td><code>trigger</code></td><td><code>Snippet</code></td><td>Required</td><td>What people press. Put the props it’s given onto a <code>&lt;button&gt;</code>.</td></tr>
+				<tr><td><code>children</code></td><td><code>Snippet</code></td><td>Required</td><td>What’s in the dialog.</td></tr>
+				<tr><td><code>open</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Opens and closes it from your own code, with <code>bind:open</code>.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.md-grid {
+	.md-demo {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 16px;
-	}
-	.md-card {
-		display: grid;
-		gap: 12px;
-		padding: 18px;
-		border-radius: var(--r-2);
-		background: var(--surface);
-		border: 1px solid var(--border);
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3rem;
 		color: var(--fg-1);
 	}
-	.md-card h3 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 16px;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-	}
-	.md-card > p {
-		margin: 0;
-		color: var(--fg-2);
-		font-size: 13px;
-		line-height: 1.5;
+	.md-demo h3 {
+		margin: 0 0 1rem;
+		font: 400 clamp(1.5rem, 5vw, 2rem) / 1.15 Georgia, serif;
+		text-transform: none;
 	}
 
-	.md-trigger {
-		font: inherit;
+	/* A row of front doors, on a painted wall with a brass rail at the foot. */
+	.md-street {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		justify-items: center;
+		padding: 2rem 0.5rem 0;
+		border-bottom: 3px solid #a87b2d;
+		background: #ece5d6;
+	}
+	.md-door {
+		display: block;
+		position: relative;
+		width: min(6.5rem, 17vw); /* So the whole street fits on a phone. */
+		aspect-ratio: 3 / 5;
+		padding: 0;
+		border: 0.3rem solid #fbf7ee;
+		border-bottom: 0;
+		border-radius: 0.5rem 0.5rem 0 0;
+		/* Two panels, pressed into the wood. */
+		background-image: linear-gradient(#0003, #0003), linear-gradient(#0003, #0003);
+		background-repeat: no-repeat;
+		background-position: 50% 14%, 50% 86%;
+		background-size: 66% 32%, 66% 32%;
 		cursor: pointer;
 	}
-	.md-trigger--card {
-		display: block;
-		width: 100%;
-		padding: 0;
-		border: 1px solid var(--border);
-		border-radius: var(--r-2);
-		overflow: hidden;
-		background: var(--surface);
-		text-align: left;
-		transition: transform 0.15s ease, box-shadow 0.15s ease;
-	}
-	.md-trigger--card:hover {
-		transform: translateY(-2px);
-		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-	}
-	.md-trigger__body {
-		padding: 12px 16px;
-	}
-	.md-trigger__body h4 {
-		margin: 0 0 4px;
-		color: var(--fg-1);
-		font-size: 15px;
-	}
-	.md-trigger__body p {
-		margin: 0;
-		color: var(--fg-2);
-		font-size: 13px;
-	}
-
-	.md-trigger--danger {
-		padding: 10px 18px;
-		background: #ef4444;
-		color: white;
-		border: none;
-		border-radius: var(--r-1);
-		font-weight: 600;
-	}
-	.md-trigger--danger:hover {
-		background: #dc2626;
-	}
-
-	.md-trigger--fancy {
-		display: inline-flex;
-		gap: 6px;
-		align-items: center;
-		padding: 10px 18px;
-		background: linear-gradient(135deg, #667eea, #764ba2);
-		color: white;
-		border: none;
-		border-radius: var(--r-2);
-		font-weight: 600;
-	}
-	.md-trigger--fancy:hover {
-		transform: scale(1.02);
-		box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
-	}
-
-	.md-dialog h2 {
-		margin: 0 0 12px;
-		color: var(--fg-1);
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 24px;
-		text-transform: uppercase;
-		letter-spacing: 0.01em;
-	}
-	.md-dialog h3 {
-		margin: 16px 0 8px;
-		color: var(--fg-1);
-	}
-	.md-dialog p {
-		margin: 0 0 8px;
-		color: var(--fg-2);
-		line-height: 1.6;
-	}
-	.md-dialog ul {
-		margin: 0;
-		padding-left: 18px;
-		color: var(--fg-2);
-		line-height: 1.8;
-	}
-	.md-dialog--centered {
+	.md-number {
+		position: absolute;
+		inset: 20% 0 auto;
+		color: #f4f1ea;
+		font: 400 1.5rem Georgia, serif;
+		line-height: 1;
 		text-align: center;
 	}
-	.md-confirm-icon,
-	.md-success {
-		font-size: 2.5rem;
+	.md-letterbox {
+		position: absolute;
+		left: 32%;
+		top: 49%;
+		width: 36%;
+		height: 0.4rem;
+		border-radius: 0.2rem;
+		background: #d9b45b;
+	}
+	.md-knob {
+		position: absolute;
+		right: 0.3rem;
+		top: 52%;
+		width: 0.7rem;
+		height: 0.7rem;
+		border-radius: 50%;
+		background: #d9b45b;
+	}
+	.md-spoken {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	/* A door behind a door is a bit smaller. */
+	.md-room .md-door { width: 5.5rem; }
+	.md-narrow { --dialog-width: 26rem; }
+
+	/* A row that scrolls. The browser does the flicking, and stops neatly on a card. */
+	.md-hint {
+		margin: 0 0 1rem;
+	}
+	.md-shelf {
+		display: flex;
+		gap: 1rem;
+		margin: 0 -0.5rem;
+		padding: 0.5rem 0.5rem 1rem; /* Room for the focus ring, which would be cut off. */
+		overflow-x: auto;
+		overscroll-behavior-x: contain; /* Swiping past the end shouldn't go Back a page. */
+		scroll-snap-type: x proximity;
+		scroll-padding: 0.5rem;
+		list-style: none;
+	}
+	.md-shelf li {
+		display: grid; /* So every card is as tall as the tallest. */
+		flex: none;
+		scroll-snap-align: start;
+	}
+	.md-exhibit {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		width: min(12rem, 80vw); /* So a card still fits when the text is large. */
+		height: 100%;
+		padding: 0.75rem;
+		border: 1px solid var(--border-strong);
+		border-radius: 0.75rem;
+		background: var(--surface);
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.md-plinth {
+		display: block;
+		height: 9rem;
 		margin-bottom: 0.5rem;
+	}
+	.md-plinth img,
+	.md-room img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.md-exhibit strong {
+		font: 400 1.125rem/1.3 Georgia, serif;
+	}
+
+	.md-inside {
+		text-align: center;
+	}
+	.md-room {
+		display: grid;
+		place-items: center;
+		height: 13rem;
+		margin: 2.5rem 0 1.25rem; /* Room for the close button. */
+		border: 0.5rem solid #fbf7ee;
+		overflow: hidden;
+		background: #ece5d6;
+	}
+	/* The whole photograph, on a paper mount, in a frame that grows with its width. */
+	.md-room:has(> img) {
+		position: relative;
+		height: auto;
+		min-height: 13rem;
+		aspect-ratio: 16 / 9;
+		width: 100%; /* Or the shortest height would push it wider than a small phone. */
+		box-sizing: border-box;
+	}
+	.md-room > img {
+		position: absolute;
+		inset: 0;
+		object-fit: contain;
+	}
+	.md-big {
+		width: 5rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+	}
+	.md-inside h2 {
+		margin: 0 0 0.5rem;
+		font: 400 1.75rem/1.2 Georgia, serif;
+		text-transform: none;
+	}
+	.md-inside p {
+		margin: 0;
+		line-height: 1.6;
+	}
+	.md-pressed {
+		padding: 5rem 1rem;
+	}
+
+	.md-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1rem;
+	}
+	.md-row p {
+		margin: 0;
 	}
 	.md-actions {
 		display: flex;
-		gap: 8px;
+		flex-wrap: wrap;
 		justify-content: center;
-		margin-top: 12px;
+		gap: 0.75rem;
+		margin-top: 1.25rem;
 	}
-	.md-btn {
-		padding: 8px 16px;
-		border: none;
-		border-radius: var(--r-1);
+	.md-button {
+		padding: 0.625rem 1.25rem;
+		border: 2px solid transparent;
+		border-radius: 2rem;
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
 	}
-	.md-btn--secondary {
-		background: var(--surface-2);
-		color: var(--fg-1);
+	.md-biscuit {
+		background: #10151f;
+		color: #f4f1ea;
 	}
-	.md-btn--danger {
-		background: #ef4444;
-		color: white;
+	.md-quiet {
+		border-color: currentColor;
+		background: none;
+		color: inherit;
+	}
+
+	.md-red {
+		width: 9rem;
+		height: 9rem;
+		border: 0.25rem solid #d9b45b;
+		border-radius: 50%;
+		background: #8c2f39;
+		box-shadow: 0 0 0 0.375rem #10151f;
+		color: #f4f1ea;
+		font: inherit;
+		font-size: 1.125rem;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.md-door:focus-visible,
+	.md-exhibit:focus-visible,
+	.md-button:focus-visible,
+	.md-red:focus-visible {
+		outline: 3px solid #a87b2d;
+		outline-offset: 3px;
 	}
 </style>

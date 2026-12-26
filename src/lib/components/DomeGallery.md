@@ -1,192 +1,123 @@
-# DomeGallery — Technical Logic Explainer
+# DomeGallery
 
 ## What Does It Do? (Plain English)
 
-A grid of image tiles arranged on the surface of an invisible sphere. Drag to spin the sphere; let go and it coasts to a stop with a touch of inertia, the way a globe on a desk does. Tap any tile and it flies out from where it sat to a centred lightbox, ready to read. Tap outside or press Escape and it flies back home.
-
-Think of it as a snow globe full of photographs — except instead of glass, the dome is built entirely from CSS 3D transforms (`rotateX`, `rotateY`, `translateZ`, `perspective`). There is no Three.js, no WebGL, and no canvas: every tile is a real `<img>` inside a regular DOM element, so they remain selectable, focusable, and indexable.
+DomeGallery is a globe covered in pictures, all the way to the top and bottom. Drag it any way you like. Let go while it's moving, and it carries on. Press a picture to see it large, with its description underneath.
 
 ## How It Works (Pseudo-Code)
 
 ```
-state:
-  rotation   = { x: 0, y: 0 }   // reactive — drives sphere transform
-  dragging   = false
-  moved      = false            // exceeded click vs drag threshold?
-  velocity   = { x: 0, y: 0 }   // updated every pointermove
-  enlarging  = false            // reactive — drives lightbox class
-  inertiaRAF = null             // active requestAnimationFrame id
+make 11 rows of places, from the middle of the globe to the top and bottom
+share the pictures out between them
+for each place:
+  turn to face its own way
+  move out from the middle, to the edge of the globe
+  trim the sides, to fit against its neighbours
 
-derive:
-  items = buildItems(images, segments)   // grid coords + photo data per tile
+when someone drags:
+  turn and tip the globe to match
+when they let go:
+  let it carry on, further if they were quick
 
-events:
-  on ResizeObserver:
-    radius = clamp(min, basis × fit, max); write --radius CSS var
-
-  on pointerdown over sphere:
-    if focused (lightbox open): ignore
-    stopInertia(); dragging = true; moved = false
-    capture pointer; lockScroll(); snapshot startRot/startPos
-
-  on pointermove (skip if !dragging):
-    update velocity (Δposition / Δtime)
-    if drag distance² > 16 px² → moved = true
-    rotation.x = clamp(start − dy/sensitivity, ±maxVerticalRotationDeg)
-    rotation.y = wrap(start + dx/sensitivity)
-    apply transform on sphere element
-
-  on pointerup:
-    if |velocity| significant: startInertia(vx, vy)
-    if !moved AND target was a tile: openItemFromElement(tile)
-    release pointer; unlockScroll()
-
-  on tile open:
-    capture tile rect; FLIP-style transform from tile → centre
-    enlarging = true; lockScroll()
-
-  on Escape / scrim click:
-    FLIP back to original tile rect; remove overlay; unlockScroll()
-
-inertia step (rAF):
-  vX *= friction; vY *= friction
-  apply rotation; recurse until |v| < threshold OR frames > maxFrames
+when someone presses a picture:
+  show it large, in the browser's own dialog
 ```
 
-## The Core Concept: Building a Sphere From Flat Tiles
+## The Core Concept: Turn, Then Step Out
 
-The "sphere" is a stack of plain rectangles, each rotated to the right latitude/longitude and pushed outward by `radius` so its centre lands on the imaginary spherical surface.
+Imagine standing in the middle of a room. Turn to face a direction, take four steps forward, and stick a photo there. Go back, turn a little more, and do it again. You end up with a ring of photos.
 
-```
-.stage          { perspective: 1200px; }            // viewer eye
-  └── .sphere   { transform: translateZ(-radius)
-                            rotateX(rotation.x)
-                            rotateY(rotation.y); }
-        ├── .item   transform: rotateY(longitude)
-        │                       rotateX(latitude)
-        │                       translateZ(radius);
-        ├── .item   …
-        └── .item   …
-```
-
-For each tile at grid position `(offsetX, offsetY)` with `segments` columns:
-
-```
-unit     = 360° / segments / 2     // half-step per grid unit
-rotateY  = unit × (offsetX + (sizeX − 1) / 2)    // longitude
-rotateX  = unit × (offsetY − (sizeY − 1) / 2)    // latitude
-```
-
-Why halve the step? The brick-stagger pattern increments grid X by 2 between columns and uses two interleaved Y arrays (`evenYs = [-4,-2,0,2,4]`, `oddYs = [-3,-1,1,3,5]`), which means consecutive *visual* columns are only one half-step apart. Halving the unit puts them on a continuous angular grid without overlaps.
-
-`translateZ(radius)` is the trick that turns a 2D layout into a sphere surface: each tile, after its rotations, points outward from the origin and is then pushed exactly `radius` units along its own local Z axis. The sphere itself is then translated `-radius` on Z so the *near* face of the dome sits at the viewer's eye position — that's why a tile at rotation `(0, 0)` appears flat against the screen.
-
-A staggered brick pattern (rather than a regular grid) is used so the tile seams do not line up into obvious horizontal/vertical bands when the dome rotates — the eye reads a brick pattern as "varied" and a uniform grid as "rigid".
-
-## Performance: Where the Frame Budget Goes
-
-The component holds a strict invariant: **only `rotation` and `enlarging` are reactive Svelte state**. Everything else (`dragging`, `velocity`, `lastMovePos`, RAF ids) is plain JS that mutates without triggering re-renders. When `rotation` changes, the sphere's `transform` is rewritten directly via DOM API, not via re-rendering children.
-
-Per drag-frame: two `clamp`/`wrap` calls and one `applyTransform` (one CSS `transform` string written on the sphere element). Per inertia frame: identical, plus one `requestAnimationFrame` schedule. The friction loop terminates on two conditions (velocity below threshold OR frame count over a maximum) so a stuck animation cannot run forever.
-
-Three CSS rules earn their keep:
+CSS does the same, and tilts up and down as well, so the ring becomes a globe:
 
 ```css
-.sphere { will-change: transform; }
-.item   { backface-visibility: hidden; }   /* skip rear-facing tiles */
-.stage  { contain: layout paint size; }    /* isolate from page layout */
+transform: rotateY(var(--across)) rotateX(var(--up)) translateZ(var(--depth));
 ```
 
-`backface-visibility: hidden` is the big one — half the tiles face away at any moment, and culling them at the GPU level halves the per-frame fill cost. `contain: layout paint size` means the rest of the page never has to lay out or repaint when the dome rotates.
+The pictures never move after that. Dragging only changes two numbers for the whole globe: how far round it has turned, and how far it has tipped.
 
-Image tags use the browser's standard lazy-decode path. Add `loading="lazy"` and `decoding="async"` on tiles that will start off-screen if you have many — the component itself does no lazy-loading, keeping it portable.
+## Getting to the Top
 
-## Accessibility Deep-Dive
+Square pictures don't fit on a globe. Near the top, the rows get shorter, so squares either overlap or leave holes. Peel an orange, and you'll see how to fix it: each piece gets narrower towards the end.
 
-- Each tile is a real focusable element with `role="button"`, `tabindex="0"`, and an `aria-label` derived from its `alt` text — Tab walks the tile set in DOM order regardless of where they sit visually.
-- `Enter` / `Space` opens the lightbox; `Escape` closes it; focus is restored to the originating tile.
-- The lightbox locks page scroll (`document.body` gets the `dg-scroll-lock` class). The lock is released only when both `enlarging` is false AND `dragging` is false — the two states share one lock so neither can leak.
-- For `prefers-reduced-motion: reduce`, set `dragDampening={0}` to suppress inertia coast and `enlargeTransitionMs={0}` for instant lightbox swaps.
-- The 16 px² click-vs-drag threshold matters for keyboard users too: `Enter`/`Space` never accidentally triggers drag logic, and mouse users with shaky hands get a small grace zone.
+So each picture has two widths, one for its top edge and one for its bottom edge, and `clip-path` trims it to that shape. Rows near the top have fewer pictures too. The last hole is round, and one round picture fills it.
+
+## Letting Go of a Spinning Globe
+
+There's no physics here. While you drag, the globe follows your finger. When you let go, we add more to both angles, depending on how fast you were going. A CSS transition covers that last part, and slows down as it gets there.
+
+Put a finger on it while it's still turning, and it stops where you caught it, because we read its angles from the screen. That press doesn't open a picture. The next one does.
+
+On a phone, a swipe up or down has to scroll the page, or people would get stuck. So a finger has to start sideways. After that it can go any way it likes.
+
+## Repeats, Without Repeating Yourself
+
+There are 136 places, and you probably have fewer pictures, so they repeat. Each place gets the picture whose nearest copy is furthest away, so you don't see two the same side by side.
+
+But nobody wants to Tab past the same mountain six times.
+
+Only the first copy of each picture can be reached with Tab or heard by a screen reader. The rest are there for looks, though you can still press them.
 
 ## State Flow Diagram
 
 ```
-              ┌────────────────────┐
-              │       IDLE         │
-              │  rotation = {0,0}  │
-              │  enlarging = false │
-              └─────────┬──────────┘
-                        │ pointerdown on sphere
-                        ▼
-              ┌────────────────────┐
-              │      DRAGGING      │
-              │  rotation updates  │
-              │  velocity tracked  │
-              │  scroll locked     │
-              └─────────┬──────────┘
-                        │ pointerup
-            ┌───────────┴────────────┐
-            │                        │
-   moved & |v| significant       !moved & on tile
-            │                        │
-            ▼                        ▼
-   ┌────────────────┐      ┌──────────────────┐
-   │   COASTING     │      │    ENLARGING     │
-   │  rAF friction  │      │  FLIP tile→centre│
-   └────────┬───────┘      └─────────┬────────┘
-            │ |v| < threshold         │ Escape / scrim
-            ▼                         ▼
-           IDLE                   FLIP back → IDLE
+             press and move                 let go
+  ┌───────┐ ───────────────► ┌──────────┐ ──────────► ┌──────────┐
+  │ still │                  │ dragging │             │ coasting │
+  └───────┘ ◄──┐             └──────────┘ ◄────────── └──────────┘
+      │        │                            grab it         │
+      │        └────────────────────────────────────────────┘
+      │ press a picture                 after a second
+      ▼
+  ┌───────────────┐
+  │ large picture │ ──► Escape, or press anywhere ──► still
+  └───────────────┘
 ```
 
 ## Props Reference
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `images` | `(string \| DomeGalleryImage)[]` | `[]` | Array of `{ src, alt }` objects or plain URL strings. Cycles to fill all grid slots. |
-| `fit` | `number` | `0.5` | Multiplier applied to the chosen container basis to derive the sphere radius. |
-| `fitBasis` | `'auto' \| 'min' \| 'max' \| 'width' \| 'height'` | `'auto'` | Which container dimension drives the radius calculation. |
-| `minRadius` | `number` | `600` | Lower bound on the sphere radius in pixels. |
-| `maxRadius` | `number` | `Infinity` | Upper bound on the sphere radius in pixels. |
-| `padFactor` | `number` | `0.25` | Padding applied around the viewer as a fraction of the basis dimension. |
-| `overlayBlurColor` | `string` | `'#060010'` | Colour used by the radial vignette that fades the dome edges. |
-| `maxVerticalRotationDeg` | `number` | `5` | Hard clamp on vertical (X-axis) rotation, in degrees. |
-| `dragSensitivity` | `number` | `20` | Pixels of pointer movement per degree of rotation; lower = more sensitive. |
-| `enlargeTransitionMs` | `number` | `300` | Duration of the FLIP open/close animation. |
-| `segments` | `number` | `35` | Number of grid columns; more = smaller, denser tiles. |
-| `dragDampening` | `number` | `0.8` | 0–1 inertia tuning: 0 = no coast, 1 = long coast. |
-| `openedImageWidth` | `string` | `'250px'` | Width of the enlarged image. |
-| `openedImageHeight` | `string` | `'350px'` | Height of the enlarged image. |
-| `imageBorderRadius` | `string` | `'30px'` | Border radius applied to grid tiles. |
-| `openedImageBorderRadius` | `string` | `'30px'` | Border radius applied to the enlarged image. |
-| `grayscale` | `boolean` | `true` | Apply a `grayscale(1)` filter to the tiles for an editorial look. |
+| `photos` | `{ src: string; alt: string }[]` | Needed | The pictures, and what's in each one. They repeat until the globe is covered. |
+| `label` | `string` | `'Photos'` | What the pictures are of, for screen readers. |
+
+## Moving From the Old Version
+
+| Before | Now |
+|--------|-----|
+| `images` | `photos`. Each one needs a `src` and an `alt`, not just an address. |
+| It filled a box with a height | It sets its own height. Take the box away. |
+| Pictures had rounded corners | They're trimmed to fit together, with straight edges. |
+| `grayscale`, on unless you turned it off | Gone. Pictures keep their colours. For grey ones, add `filter: grayscale(1)` to `li img`. |
+| `overlayBlurColor` | Gone. It's a whole globe now, so there are no edges to blur. |
+| `segments`, `fit`, `fitBasis`, `minRadius`, `maxRadius`, `padFactor` | Gone. To change the size, change `--size` in the styles. |
+| `dragSensitivity`, `dragDampening`, `maxVerticalRotationDeg` | Gone. It turns every way, and tips right up to the top and bottom. |
+| `enlargeTransitionMs`, `openedImageWidth`, `openedImageHeight`, `imageBorderRadius`, `openedImageBorderRadius` | Gone. They're all in the styles. |
 
 ## Edge Cases
 
-| Situation | Behaviour |
-|-----------|-----------|
-| Small viewport (mobile portrait) | `ResizeObserver` recalculates `--radius` against the smaller dimension; the dome shrinks proportionally and tiles remain readable. `touch-action: none` ensures vertical page scroll is not stolen by horizontal drags. |
-| Image fails to load | The browser's broken-image glyph appears in that tile; nothing else changes. Surrounding tiles continue to render and the dome remains interactive. |
-| Slow network | Tiles render their backing `<img>` immediately; pixels stream in as the network delivers them. Pre-decode by adding `decoding="async"` and `loading="lazy"` to image sources. |
-| `prefers-reduced-motion: reduce` | Pass `dragDampening={0}` to suppress inertia coast and `enlargeTransitionMs={0}` for instant lightbox swaps. The dome remains static unless dragged. |
-| Keyboard-only user | Tab walks tiles in DOM order; Enter/Space opens, Escape closes and restores focus to the originating tile. |
-| Click landed mid-coast | Pointer-down calls `stopInertia()` first, so a coasting dome can be caught and re-grabbed without delay. |
-| More / fewer images than tiles | More: `console.warn` and excess ignored. Fewer: array cycles; a swap-pass guarantees no two adjacent slots repeat. |
-| Dark mode page | Theme-agnostic — set `overlayBlurColor` to the page background to make the edge fade blend. Default `#060010` suits dark themes. |
-| Component unmount mid-drag | `$effect` cleanup cancels `inertiaRAF` and removes the scroll-lock class so unmounting cannot strand the page locked. |
+| Situation | What happens |
+|-----------|--------------|
+| There are no pictures | It leaves an empty space. |
+| There are more than 136 pictures | They get smaller to make room, so every picture is still there. |
+| Someone swipes up or down on a phone | The page scrolls as usual. To turn the globe, they start sideways. |
+| Someone tips it all the way | It stops at the top or bottom, so the pictures never end up upside down for good. |
+| Someone presses a picture while the globe is spinning | The globe stops. They press again to open one. |
+| Someone uses Tab | The globe turns to show the picture they're on. |
+| Someone prefers less motion | It still follows a drag, and stops where they let go. |
+| There's no JavaScript | The pictures sit in rows, once each. |
+| A picture isn't square | It's cropped on the globe, and shown whole when it's large. |
+| Your pictures are huge | They're all on the page at once, so use small ones. 600px squares are plenty. |
 
 ## Dependencies
 
-- **Svelte 5.x** — `$state`, `$derived`, `$effect`, and `$props`. Reactive state is deliberately limited to `rotation` and `enlarging`; everything else is plain JS for performance.
-- Zero external dependencies — no Three.js, no canvas, no animation library, no icon library. CSS 3D transforms, `ResizeObserver`, and the Pointer Events API are the only browser features used.
+None beyond Svelte 5.
 
 ## File Structure
 
 ```
-src/lib/components/DomeGallery.svelte         # implementation
-src/lib/components/DomeGallery.md             # this file (rendered inside ComponentPageShell)
-src/lib/components/DomeGallery.test.ts        # vitest unit tests
-src/routes/domegallery/+page.svelte           # demo page
-src/lib/types.ts                              # DomeGalleryProps + DomeGalleryImage + DomeGalleryItem
+src/lib/components/DomeGallery.svelte   # the component
+src/lib/components/DomeGallery.md       # this guide
+src/lib/components/DomeGallery.test.ts  # unit tests
+tests/domegallery.spec.ts               # tests in real browsers
+src/routes/domegallery/+page.svelte     # the demo page
 ```

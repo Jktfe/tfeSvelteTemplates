@@ -154,13 +154,14 @@
 </svg>
 
 <style>
-	/*
-	  Light defaults live on the element; the dark block below only flips the
-	  fallback chrome colour. An explicit `stroke` prop always wins via the
-	  --spark-stroke custom property.
-	*/
+	:global([data-theme='light']) .sparkline { color-scheme: light; }
+	:global([data-theme='dark']) .sparkline { color-scheme: dark; }
+	:global([data-theme='dark'] [data-theme='light']) .sparkline { color-scheme: light; }
+
 	.sparkline {
-		--spark-fallback: #2563eb;
+		color-scheme: light dark;
+		--spark-fallback: light-dark(#2563eb, #60a5fa);
+		--spark-dot-ring: light-dark(#ffffff, #0b1220);
 		display: inline-block;
 		width: 100%;
 		height: 100%;
@@ -189,7 +190,7 @@
 
 	.sparkline__dot {
 		fill: var(--spark-stroke, currentColor);
-		stroke: var(--spark-dot-ring, #ffffff);
+		stroke: var(--spark-dot-ring);
 		stroke-width: 1;
 		vector-effect: non-scaling-stroke;
 	}
@@ -200,15 +201,6 @@
 		}
 		to {
 			stroke-dashoffset: 0;
-		}
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.sparkline {
-			--spark-fallback: #60a5fa;
-		}
-		.sparkline__dot {
-			--spark-dot-ring: #0b1220;
 		}
 	}
 

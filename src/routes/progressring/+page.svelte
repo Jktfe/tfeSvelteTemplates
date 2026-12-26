@@ -99,7 +99,7 @@
 					>
 						{#snippet label()}
 							{#if uploadValue === 100}
-								<strong style="color: #16a34a;">Done</strong>
+								<strong>Done</strong>
 							{:else}
 								<strong>{uploadValue}%</strong>
 							{/if}
@@ -223,7 +223,7 @@
 	.pr-btn {
 		padding: 6px 12px;
 		background: var(--accent);
-		color: #fff;
+		color: var(--accent-on);
 		border: 0;
 		border-radius: var(--r-2);
 		font: 500 13px var(--font-sans);

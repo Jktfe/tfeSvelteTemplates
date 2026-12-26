@@ -122,6 +122,10 @@ Sparkline is a pure presentational component — its "state" is entirely derived
 
 - Zero external dependencies — pure Svelte 5.
 
+## Theming
+
+A parent with `data-theme="light"` or `data-theme="dark"` overrides the system. Set custom colours on `.sparkline`. Set `--spark-fallback` for the line and `--spark-dot-ring` for the outline around the final point. An explicit `stroke` overrides the default line colour. See [Theming](../../../docs/THEMING.md).
+
 ## File Structure
 
 ```

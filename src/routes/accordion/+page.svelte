@@ -5,72 +5,34 @@
 
 	const shell = catalogShellPropsForSlug('/accordion')!;
 
-	const faqs = [
-		{
-			id: 'shipping',
-			title: 'How long does shipping take?',
-			content:
-				'Standard delivery is 3–5 business days within the UK. Express delivery (1–2 days) is available at checkout for £4.99 extra. International shipping varies by destination.'
-		},
-		{
-			id: 'returns',
-			title: 'What is your returns policy?',
-			content:
-				'30 days, full refund, no questions asked. Return shipping is free for UK customers. Items must be unused and in original packaging. Refunds are processed within 5 working days.'
-		},
-		{
-			id: 'support',
-			title: 'How do I contact support?',
-			content:
-				'Email support@example.com or use the chat widget in the bottom-right corner of any page. Available 9am–6pm GMT, Monday to Friday.'
-		}
+	const questions = [
+		{ id: 'lonely', title: 'Is it lonely?', content: 'Not since the seagull.' },
+		{ id: 'day', title: 'What do you do all day?', content: 'I polish the lamp. Then I explain to the seagull that it’s a lamp, and not a rival.' },
+		{ id: 'sleep', title: 'Do you ever get used to a very bright light going round and round outside your bedroom window?', content: 'Yes, in about a week. You never get used to something tapping on the glass, wanting toast.' },
+		{ id: 'lunch', title: 'What’s for lunch?', content: 'It was going to be a sandwich. Please ask the seagull.' },
+		{ id: 'visit', title: 'Can we come and visit?', content: 'yes. come today. the keeper is fine. the keeper is having a lie down. do not bring the keeper anything. how many chips will you have' }
 	];
 
-	const settings = [
-		{
-			id: 'general',
-			title: 'General preferences',
-			content: 'Language, timezone, and date format settings. Changes apply immediately and sync across devices.'
-		},
-		{
-			id: 'notifications',
-			title: 'Notifications',
-			content: 'Configure email, push, and in-app notifications. You can mute specific channels during quiet hours.'
-		},
-		{
-			id: 'privacy',
-			title: 'Privacy & data',
-			content: 'Control how your data is used, manage cookie preferences, and download or delete your account history.'
-		}
+	const packing = [
+		{ id: 'weather', title: 'For the weather', open: true },
+		{ id: 'dark', title: 'For the dark' },
+		{ id: 'seagull', title: 'For the seagull' }
 	];
 
-	const features = [
-		{
-			id: 'a',
-			title: 'Single mode (default)',
-			content: 'Click a header to open it; opening another closes the previous one.'
-		},
-		{
-			id: 'b',
-			title: 'Multiple open',
-			content: 'Set the multiple prop and any number can be open at once.'
-		},
-		{
-			id: 'c',
-			title: 'Disabled items',
-			content: 'Mark an item disabled and the trigger becomes non-interactive.',
-			disabled: true
-		}
+	const booking = [
+		{ id: 'you', title: 'About you', open: true },
+		{ id: 'chips', title: 'About the chips' }
 	];
-
-	let lastEvent = $state('—');
-
-	function logToggle(id: string, isOpen: boolean) {
-		lastEvent = `${id} → ${isOpen ? 'opened' : 'closed'}`;
+	let guest = $state('');
+	let chips = $state('');
+	let sent = $state('');
+	function send(event: SubmitEvent) {
+		event.preventDefault();
+		sent = `Booked for ${guest}. The seagull has written down “${chips}” and underlined it.`;
 	}
 
 	const codeExplanation =
-		'The expand/collapse animation uses a CSS-only grid trick: each panel is a single grid row that animates between grid-template-rows: 0fr and 1fr. Because the inner content is auto-sized at 1fr, you get a real "open to fit content" animation without measuring heights in JavaScript or hard-coding max-height. Triggers are real buttons with aria-expanded and aria-controls so screen readers announce state correctly.';
+		'Each question is a <details> element, which browsers already know how to open and close. They all share a name, and that’s what makes opening one close the others. The smooth opening is CSS: the answer sits in a grid row that grows from 0fr to 1fr, so nobody has to measure how tall it is.';
 </script>
 
 <svelte:head>
@@ -78,48 +40,50 @@
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Keyboard', 'CSS-only', 'Disclosure']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Native HTML', 'Keyboard', 'Forms', 'Zero-dep']} {codeExplanation}>
 	{#snippet demo()}
-		<div class="acc-demo">
-			<section>
-				<h3>FAQ — single mode</h3>
-				<p class="note">Only one panel open at a time. Most recent event: <code>{lastEvent}</code></p>
-				<Accordion items={faqs} onToggle={logToggle} ariaLabel="Frequently asked questions" />
+		<div class="demo">
+			<section class="keeper">
+				<p class="heading">Questions people ask the lighthouse keeper</p>
+				<Accordion items={questions} />
 			</section>
 
-			<section>
-				<h3>Multiple open at once</h3>
-				<p class="note">
-					Pass <code>multiple</code> to allow several panels open simultaneously.
-				</p>
-				<Accordion items={faqs} multiple />
+			<section class="packing">
+				<p class="heading">What to pack, with several open at once</p>
+				<Accordion items={packing} multiple>
+					{#snippet answer(item)}
+						{#if item.id === 'weather'}
+							<ul>
+								<li>A coat.</li>
+								<li>Another coat, for when the first one blows away.</li>
+								<li>A torch, to look for the first one. It’s <a href="#torch">under “For the dark”</a>.</li>
+							</ul>
+						{:else if item.id === 'dark'}
+							<p id="torch">🔦 One torch. You’d think there would be enough light. It only ever points at the sea.</p>
+						{:else}
+							<p>Chips. This isn’t a suggestion.</p>
+						{/if}
+					{/snippet}
+				</Accordion>
+				<p class="hint">Follow the link, and the closed one opens by itself.</p>
 			</section>
 
-			<section>
-				<h3>Settings — always one open</h3>
-				<p class="note">
-					<code>preventCollapseLast</code> in single mode keeps the currently open panel expanded
-					until another panel is chosen.
-				</p>
-				<Accordion items={settings} preventCollapseLast />
-			</section>
-
-			<section>
-				<h3>Compact, borderless</h3>
-				<p class="note">
-					<code>size="sm"</code> + <code>bordered={false}</code> for sidebar contexts.
-				</p>
-				<Accordion items={faqs} size="sm" bordered={false} />
-			</section>
-
-			<section>
-				<h3>With disabled items</h3>
-				<p class="note">Disabled items are non-interactive and skipped by Tab navigation.</p>
-				<Accordion items={features} />
+			<section class="booking">
+				<p class="heading">In a form</p>
+				<form onsubmit={send}>
+					<Accordion items={booking}>
+						{#snippet answer(item)}
+							{#if item.id === 'you'}
+								<label>Your name <input bind:value={guest} required /></label>
+							{:else}
+								<label>How many, and are they still warm? <input bind:value={chips} required /></label>
+							{/if}
+						{/snippet}
+					</Accordion>
+					<button>Book a night</button>
+				</form>
+				<p role="status">{sent}</p>
+				<p class="hint">Miss one out, and it opens to show you.</p>
 			</section>
 		</div>
 	{/snippet}
@@ -127,90 +91,53 @@
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>items</code></td>
-					<td><code>AccordionItem[]</code></td>
-					<td>—</td>
-					<td>Required. Each item has <code>id</code>, <code>title</code>, <code>content</code>, optional <code>disabled</code>.</td>
-				</tr>
-				<tr>
-					<td><code>multiple</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Allow more than one panel open at once.</td>
-				</tr>
-				<tr>
-					<td><code>defaultOpen</code></td>
-					<td><code>string[]</code></td>
-					<td><code>[]</code></td>
-					<td>IDs that should start expanded.</td>
-				</tr>
-				<tr>
-					<td><code>preventCollapseLast</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>In single mode, prevents closing the last open panel.</td>
-				</tr>
-				<tr>
-					<td><code>size</code></td>
-					<td><code>'sm' | 'md'</code></td>
-					<td><code>'md'</code></td>
-					<td>Header padding and font size.</td>
-				</tr>
-				<tr>
-					<td><code>bordered</code></td>
-					<td><code>boolean</code></td>
-					<td><code>true</code></td>
-					<td>Outer border around the accordion.</td>
-				</tr>
-				<tr>
-					<td><code>ariaLabel</code></td>
-					<td><code>string</code></td>
-					<td><code>'Accordion'</code></td>
-					<td>Group label for assistive tech.</td>
-				</tr>
-				<tr>
-					<td><code>onToggle</code></td>
-					<td><code>(id, isOpen) =&gt; void</code></td>
-					<td>—</td>
-					<td>Fires whenever a panel opens or closes.</td>
-				</tr>
+				<tr><td><code>items</code></td><td><code>AccordionItem[]</code></td><td>—</td><td>Each has an <code>id</code> for your code, a <code>title</code> and its <code>content</code>. Add <code>open: true</code> for one that’s open to begin with.</td></tr>
+				<tr><td><code>multiple</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Lets several be open at once.</td></tr>
+				<tr><td><code>answer</code></td><td><code>Snippet&lt;[AccordionItem]&gt;</code></td><td>—</td><td>Draws each answer your own way, for links, lists and pictures. It’s given the item.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.acc-demo {
+	.demo {
 		display: grid;
-		gap: 2rem;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3rem;
+		max-width: 36rem;
+		margin-inline: auto;
 	}
-
-	.acc-demo h3 {
-		font-size: 0.95rem;
-		margin: 0 0 0.45rem;
-		color: var(--fg-1);
+	.heading { margin: 0 0 0.75rem; font-size: 1.125rem; font-weight: 600; }
+	.keeper { --accordion-colour: #d97706; }
+	.demo ul { margin: 0; padding-left: 1.25rem; list-style: disc; }
+	.demo p { margin: 0; }
+	.demo .heading { margin-bottom: 0.75rem; }
+	.demo .hint { margin-top: 0.75rem; font-size: 0.875rem; }
+	a { color: inherit; text-decoration: underline; }
+	input {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		margin: 0.5rem 0 0;
+		padding: 0.5rem;
+		border: 1px solid currentColor;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
 	}
-
-	.note {
-		margin: 0 0 0.85rem;
-		color: var(--fg-2);
-		font-size: 0.88rem;
-		line-height: 1.5;
-	}
-
-	.note code {
-		background: var(--surface-2, var(--surface));
-		padding: 0.1rem 0.35rem;
-		border-radius: 0.25rem;
-		font-size: 0.875em;
+	button {
+		min-height: 2.75rem;
+		margin: 1rem 0;
+		padding: 0 1rem;
+		border: 1px solid currentColor;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
 </style>

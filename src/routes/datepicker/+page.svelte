@@ -5,190 +5,85 @@
 
 	const shell = catalogShellPropsForSlug('/datepicker')!;
 
+	const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('sv');
+	const tomorrow = dayFromNow(1);
+
+	let gym = $state('');
+	const wait = $derived(gym ? Math.round((Date.parse(gym) - Date.parse(dayFromNow(0))) / 86_400_000) : 0);
+	const verdict = $derived.by(() => {
+		if (!gym) return 'Not today, obviously.';
+		if (wait === 1) return 'Tomorrow! You say that every day.';
+		if (wait < 14) return `${wait} days. Plenty of time to buy the shoes.`;
+		if (wait < 100) return `${wait} days of not going to the gym. Lovely.`;
+		return `${wait} days. By then, you'll need new shoes.`;
+	});
+
+	let french = $state('');
+
 	const codeExplanation =
-		'DatePicker is a zero-dependency, accessible single-date picker. A trigger button opens a role="grid" month popover with a roving tabindex: arrow keys move by day, PageUp/PageDown change month, Home/End jump to week edges, Enter/Space select, Escape closes. The value is a bindable ISO yyyy-mm-dd string, min/max disable out-of-range days, and Intl.DateTimeFormat drives the locale-aware labels and first day of week. "Today" is passed in as an ISO string rather than read from the clock, keeping it deterministic and SSR-safe.';
-
-	// Pinned today for stable, deterministic demos.
-	const today = '2026-06-06';
-
-	// Default variant — bindable so we can echo the live value.
-	let basicDate = $state('2026-06-15');
-
-	// Bounded variant — only this quarter is selectable.
-	let boundedDate = $state('2026-06-20');
-
-	// Locale variant — US English starts the week on Sunday.
-	let usDate = $state('2026-07-04');
+		"Every day is kept as text, such as '2026-06-15', so putting days in order is as easy as comparing words. The calendar is a table inside a dialog, and the browser looks after Escape and keeping it on top. It knows the names of the months and days in every language, too.";
 </script>
 
 <svelte:head>
-	<title>{shell.item.name} — TFE / Svelte Templates</title>
+	<title>DatePicker — TFE / Svelte Templates</title>
 	<meta name="description" content={shell.item.description} />
 </svelte:head>
 
-<ComponentPageShell
-	{...shell.props}
-	tags={['Svelte 5', 'A11y', 'Theme-aware', 'Keyboard', 'Intl', 'Zero-dep']}
-	{codeExplanation}
->
+<ComponentPageShell {...shell.props} tags={['Svelte 5', 'Form', 'Calendar', 'Dialog']} {codeExplanation}>
 	{#snippet demo()}
-		<section class="dp-demo-section">
-			<h3>Default picker</h3>
-			<p class="dp-demo-hint">
-				Click to open, then drive it from the keyboard: arrows move by day, PageUp/PageDown
-				change month, Enter or Space selects.
-			</p>
-			<div class="dp-demo-stage">
-				<DatePicker bind:value={basicDate} {today} label="Choose a date" />
-			</div>
-			<p class="dp-demo-state">Selected: <code>{basicDate || '(none)'}</code></p>
-		</section>
+		<div class="demo">
+			<section class="gym">
+				<h3>I'll start going to the gym on…</h3>
+				<DatePicker bind:value={gym} name="gym" min={tomorrow} label="Start going to the gym" />
+				<p role="status">{verdict}</p>
+			</section>
 
-		<section class="dp-demo-section">
-			<h3>Bounded range</h3>
-			<p class="dp-demo-hint">
-				<code>min</code> and <code>max</code> grey out and disable days outside the second
-				quarter of 2026.
-			</p>
-			<div class="dp-demo-stage">
-				<DatePicker
-					bind:value={boundedDate}
-					{today}
-					min="2026-04-01"
-					max="2026-06-30"
-					label="Choose a date in Q2"
-				/>
-			</div>
-			<p class="dp-demo-state">Selected: <code>{boundedDate || '(none)'}</code></p>
-		</section>
-
-		<section class="dp-demo-section">
-			<h3>US English locale</h3>
-			<p class="dp-demo-hint">
-				A different <code>locale</code> changes the labels and starts the week on Sunday — the
-				grid layout follows the locale's first day of week.
-			</p>
-			<div class="dp-demo-stage">
-				<DatePicker bind:value={usDate} {today} locale="en-US" label="Choose a date" />
-			</div>
-			<p class="dp-demo-state">Selected: <code>{usDate || '(none)'}</code></p>
-		</section>
-
-		<section class="dp-demo-section">
-			<h3>Empty &amp; disabled states</h3>
-			<p class="dp-demo-hint">
-				With no value the trigger shows the <code>placeholder</code>; the disabled picker
-				cannot open.
-			</p>
-			<div class="dp-demo-stage dp-demo-stage--row">
-				<DatePicker {today} placeholder="Pick a date…" label="Empty picker" />
-				<DatePicker value="2026-06-15" {today} disabled label="Disabled picker" />
-			</div>
-		</section>
+			<section>
+				<h3>The same promise, in French</h3>
+				<DatePicker bind:value={french} min={tomorrow} locale="fr-FR" label="Le sport" placeholder="Un jour, peut-être" />
+			</section>
+		</div>
 	{/snippet}
 
 	{#snippet api()}
 		<table>
 			<thead>
-				<tr>
-					<th>Prop</th>
-					<th>Type</th>
-					<th>Default</th>
-					<th>Description</th>
-				</tr>
+				<tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
 			</thead>
 			<tbody>
-				<tr>
-					<td><code>value</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Bindable selected date as an ISO <code>yyyy-mm-dd</code> string.</td>
-				</tr>
-				<tr>
-					<td><code>min</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Earliest selectable ISO date (inclusive).</td>
-				</tr>
-				<tr>
-					<td><code>max</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>Latest selectable ISO date (inclusive).</td>
-				</tr>
-				<tr>
-					<td><code>today</code></td>
-					<td><code>string</code></td>
-					<td><code>''</code></td>
-					<td>ISO date highlighted as today — passed in, not read from the clock.</td>
-				</tr>
-				<tr>
-					<td><code>locale</code></td>
-					<td><code>string</code></td>
-					<td><code>'en-GB'</code></td>
-					<td>BCP-47 locale for month/weekday labels and first day of week.</td>
-				</tr>
-				<tr>
-					<td><code>placeholder</code></td>
-					<td><code>string</code></td>
-					<td><code>'Select date'</code></td>
-					<td>Trigger text shown when no date is selected.</td>
-				</tr>
-				<tr>
-					<td><code>label</code></td>
-					<td><code>string</code></td>
-					<td><code>'Choose date'</code></td>
-					<td>Accessible name (<code>aria-label</code>) for the trigger button.</td>
-				</tr>
-				<tr>
-					<td><code>disabled</code></td>
-					<td><code>boolean</code></td>
-					<td><code>false</code></td>
-					<td>Disables the trigger; the popover cannot open.</td>
-				</tr>
+				<tr><td><code>value</code></td><td><code>string</code></td><td><code>''</code></td><td>The chosen day, such as <code>'2026-06-15'</code>. Use <code>bind:value</code>.</td></tr>
+				<tr><td><code>label</code></td><td><code>string</code></td><td><code>'Date'</code></td><td>What the day is for. Screen readers say it before the day.</td></tr>
+				<tr><td><code>placeholder</code></td><td><code>string</code></td><td><code>'Choose a day'</code></td><td>What the button says before a day is chosen.</td></tr>
+				<tr><td><code>name</code></td><td><code>string</code></td><td>—</td><td>What to call the day in a form.</td></tr>
+				<tr><td><code>min</code>, <code>max</code></td><td><code>string</code></td><td>no limit</td><td>The first and last days people can choose.</td></tr>
+				<tr><td><code>locale</code></td><td><code>string</code></td><td><code>'en-GB'</code></td><td>The language, and where the week starts.</td></tr>
+				<tr><td><code>disabled</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Stops the button from opening the calendar.</td></tr>
+				<tr><td><code>--date-color</code></td><td>CSS</td><td>indigo</td><td>The colour of the chosen day. Set it on whatever the picker is inside.</td></tr>
 			</tbody>
 		</table>
 	{/snippet}
 </ComponentPageShell>
 
 <style>
-	.dp-demo-section {
-		margin-bottom: 2rem;
+	.demo {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3rem;
+		color: var(--fg-1);
 	}
 
-	.dp-demo-section h3 {
-		margin: 0 0 0.35rem;
-		font-size: 1.05rem;
+	h3 {
+		margin: 0 0 1rem;
+		font-family: var(--font-display);
+		font-weight: 400;
+		font-size: 18px;
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
+	}
+	[role='status'] {
+		min-height: 1.5em;
+		margin: 1rem 0 0;
+		font-size: 1.25rem;
 		font-weight: 600;
-	}
-
-	.dp-demo-hint {
-		margin: 0 0 0.85rem;
-		font-size: 0.9rem;
-		opacity: 0.75;
-		max-width: 46ch;
-	}
-
-	.dp-demo-stage {
-		display: flex;
-		align-items: flex-start;
-	}
-
-	.dp-demo-stage--row {
-		flex-wrap: wrap;
-		gap: 1rem;
-	}
-
-	.dp-demo-state {
-		margin: 0.75rem 0 0;
-		font-size: 0.9rem;
-	}
-
-	.dp-demo-state code,
-	.dp-demo-hint code {
-		padding: 0.1rem 0.35rem;
-		border-radius: 0.3rem;
-		background: rgba(127, 127, 160, 0.16);
-		font-size: 0.85em;
 	}
 </style>

@@ -16,7 +16,7 @@
  * ============================================================
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 // Test that components can be imported without errors
 describe('Maps - Module Imports', () => {
@@ -32,11 +32,6 @@ describe('Maps - Module Imports', () => {
 
 	it('MapSearch module exports correctly', async () => {
 		const module = await import('./MapSearch.svelte');
-		expect(module.default).toBeDefined();
-	});
-
-	it('MapLive module exports correctly', async () => {
-		const module = await import('./MapLive.svelte');
 		expect(module.default).toBeDefined();
 	});
 });
@@ -66,7 +61,7 @@ describe('Maps - Type Definitions', () => {
 	});
 
 	it('GeoSearchResult type is valid', async () => {
-		const result: import('$lib/types').GeoSearchResult = {
+		const result: import('$lib/components/MapSearch.svelte').GeoSearchResult = {
 			displayName: 'London, UK',
 			position: { lat: 51.5074, lng: -0.1278 }
 		};
@@ -183,12 +178,12 @@ describe('Maps - Marker Data', () => {
 // Test HTML escaping (used for popup content)
 describe('Maps - XSS Protection', () => {
 	it('escapeHtml function exists', async () => {
-		const { escapeHtml } = await import('$lib/htmlUtils');
+		const { escapeHtml } = await import('$lib/components/htmlUtils');
 		expect(typeof escapeHtml).toBe('function');
 	});
 
 	it('escapes HTML special characters', async () => {
-		const { escapeHtml } = await import('$lib/htmlUtils');
+		const { escapeHtml } = await import('$lib/components/htmlUtils');
 
 		expect(escapeHtml('<script>')).not.toContain('<script>');
 		expect(escapeHtml('&')).toBe('&amp;');
@@ -198,44 +193,10 @@ describe('Maps - XSS Protection', () => {
 	});
 
 	it('preserves safe strings', async () => {
-		const { escapeHtml } = await import('$lib/htmlUtils');
+		const { escapeHtml } = await import('$lib/components/htmlUtils');
 
 		expect(escapeHtml('Hello World')).toBe('Hello World');
 		expect(escapeHtml('123 Main St')).toBe('123 Main St');
-	});
-});
-
-// Test search debounce logic
-describe('Maps - Search Debounce', () => {
-	it('debounce delays function calls', async () => {
-		vi.useFakeTimers();
-
-		let callCount = 0;
-		const debounce = (fn: () => void, delay: number) => {
-			let timer: ReturnType<typeof setTimeout>;
-			return () => {
-				clearTimeout(timer);
-				timer = setTimeout(fn, delay);
-			};
-		};
-
-		const debouncedFn = debounce(() => callCount++, 300);
-
-		// Call multiple times rapidly
-		debouncedFn();
-		debouncedFn();
-		debouncedFn();
-
-		// Not called yet
-		expect(callCount).toBe(0);
-
-		// Fast forward past debounce delay
-		vi.advanceTimersByTime(350);
-
-		// Now called exactly once
-		expect(callCount).toBe(1);
-
-		vi.useRealTimers();
 	});
 });
 
